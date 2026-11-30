@@ -1,0 +1,23 @@
+﻿{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "NexusAI",
+	"Description": "Modular AI framework. Designed to provide scalable, extensible, and reusable artificial intelligence systems for games of any genre, from individual agent behavior to large-scale AI simulations",
+	"Category": "Other",
+	"CreatedBy": "Wellsaik",
+	"CreatedByURL": "https://github.com/ArtemIyX",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"CanContainContent": true,
+	"IsBetaVersion": false,
+	"IsExperimentalVersion": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "NexusAI",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}
