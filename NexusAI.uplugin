@@ -18,6 +18,21 @@
 			"Name": "NexusAI",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NexusAIEditor",
+			"Type": "Editor",
+			"LoadingPhase": "PreDefault"
+		},
+		{
+			"Name": "NexusAITests",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NexusUtility",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	]
 }

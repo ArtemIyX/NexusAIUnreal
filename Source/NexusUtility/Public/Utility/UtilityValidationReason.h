@@ -1,0 +1,23 @@
+#pragma once
+
+namespace NexusUtility
+{
+enum class EUtilityValidationReason
+{
+	DiagnosticsLength,
+	BucketRankOrder,
+	BucketThreshold,
+	InertiaBonus,
+	SwitchMargin,
+	CandidateKeyOrder,
+	BucketIndex,
+	Weight,
+	ConsiderationCount,
+	ConsiderationBounds,
+	CurveSampleCount,
+	CurveSampleValue,
+	PreparedProfileMissing,
+	PreparedCandidateCount,
+	PreparedValueCount,
+};
+}
