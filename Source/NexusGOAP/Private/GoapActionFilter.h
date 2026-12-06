@@ -8,6 +8,8 @@
 #include <limits>
 #include <span>
 
+namespace NexusGOAP
+{
 struct FGoapAction;
 struct FGoapRequest;
 
@@ -32,3 +34,4 @@ private:
 	std::array<FGoapCondition, MaxWords> CommonPreconditions;
 	std::size_t ActionCount;
 };
+}

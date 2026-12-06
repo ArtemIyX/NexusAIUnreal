@@ -5,6 +5,8 @@
 
 #include "CoreTypes.h"
 
+namespace NexusGOAP::Tests
+{
 struct FGoapBenchmarkCase
 {
 	const TCHAR* Name;
@@ -14,3 +16,4 @@ struct FGoapBenchmarkCase
 	std::size_t ExpectedSteps;
 	std::size_t ExpectedAdmissions;
 };
+}

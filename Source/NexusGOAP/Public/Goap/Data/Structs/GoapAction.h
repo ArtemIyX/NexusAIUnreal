@@ -4,6 +4,8 @@
 #include "Goap/Data/Structs/GoapEffect.h"
 #include "Goap/GoapTypes.h"
 
+namespace NexusGOAP
+{
 struct FGoapAction
 {
 	FGoapActionId Id = 0;
@@ -11,3 +13,4 @@ struct FGoapAction
 	FGoapEffect Effect;
 	FGoapActionCost Cost = 1;
 };
+}

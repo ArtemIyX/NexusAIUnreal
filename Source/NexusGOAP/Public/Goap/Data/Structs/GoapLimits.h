@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <limits>
 
+namespace NexusGOAP
+{
 struct FGoapLimits
 {
 	static constexpr std::size_t DefaultDepth = 8;
@@ -20,3 +22,4 @@ struct FGoapLimits
 	std::size_t NodeBudget = DefaultNodeBudget;
 	FGoapPlanCost MaxCost = DefaultMaxCost;
 };
+}

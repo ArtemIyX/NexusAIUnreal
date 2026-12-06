@@ -8,6 +8,8 @@
 #include <bit>
 #include <limits>
 
+namespace NexusGOAP
+{
 FGoapActionGroups::FGoapActionGroups(const std::span<const FGoapAction>& Actions) noexcept
 {
 	NEXUSGOAP_CPU_SCOPE(NexusGOAP_PrepareActionGroups);
@@ -78,4 +80,5 @@ bool FGoapActionGroups::IsEquivalent(const FGoapAction& Left, const FGoapAction&
 		&& Left.Precondition.RequiredFalse == Right.Precondition.RequiredFalse
 		&& Left.Effect.SetMask == Right.Effect.SetMask && Left.Effect.ClearMask == Right.Effect.ClearMask
 		&& Left.Cost == Right.Cost;
+}
 }

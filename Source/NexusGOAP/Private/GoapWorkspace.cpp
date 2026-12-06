@@ -8,6 +8,8 @@
 #include <bit>
 #include <cassert>
 
+namespace NexusGOAP
+{
 FGoapWorkspace::FGoapWorkspace(const std::size_t InNodeCapacity)
 	: Nodes(std::min(InNodeCapacity, FGoapLimits::MaxSupportedNodes))
 	, Open(Nodes.size())
@@ -151,4 +153,5 @@ void FGoapWorkspace::SiftOpenDown() noexcept
 		Child = 2 * Parent + 1;
 	}
 	Open[Parent] = Last;
+}
 }

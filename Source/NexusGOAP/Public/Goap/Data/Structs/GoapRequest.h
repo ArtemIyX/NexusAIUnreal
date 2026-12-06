@@ -6,6 +6,8 @@
 
 #include <span>
 
+namespace NexusGOAP
+{
 struct FGoapAction;
 
 struct FGoapRequest
@@ -17,3 +19,4 @@ struct FGoapRequest
 	std::span<const FGoapAction> Actions;
 	FGoapLimits Limits;
 };
+}

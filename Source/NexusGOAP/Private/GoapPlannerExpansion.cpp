@@ -9,6 +9,8 @@
 
 #include <bit>
 
+namespace NexusGOAP
+{
 bool FGoapPlanner::Expand(const FExpansion& Expansion, const FGoapActionFilter* const Filter) noexcept
 {
 	++Expansion.Counters.ExpandedNodes;
@@ -123,4 +125,5 @@ bool FGoapPlanner::TryAdmit(const FExpansion& Expansion, const FGoapAction& Acti
 						static_cast<FGoapWorkspace::FIndex>(Expansion.ParentIndex)},
 		Slot);
 	return true;
+}
 }

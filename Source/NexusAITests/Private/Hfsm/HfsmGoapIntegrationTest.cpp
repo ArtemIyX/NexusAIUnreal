@@ -90,14 +90,14 @@ void FHfsmGoapIntegrationCases::RunInterrupted(
 bool FHfsmGoapIntegrationTest::RunTest(const FString&)
 {
 	using FAdapter = FHfsmGoapAdapter;
-	const FGoapRequest Request{FAdapter::HasLoot | FAdapter::HasMoney | FAdapter::HasFood | FAdapter::Fed,
+	const NexusGOAP::FGoapRequest Request{FAdapter::HasLoot | FAdapter::HasMoney | FAdapter::HasFood | FAdapter::Fed,
 		FAdapter::HasLoot, {FAdapter::Fed, 0}, FAdapter::Actions, {3, 4, 6}};
-	FGoapWorkspace Workspace{4};
+	NexusGOAP::FGoapWorkspace Workspace{4};
 	FAdapter::FPlan Plan{};
-	const FGoapResult Result = FGoapPlanner::Plan(Request, Workspace, Plan);
+	const NexusGOAP::FGoapResult Result = NexusGOAP::FGoapPlanner::Plan(Request, Workspace, Plan);
 	constexpr FAdapter::FPlan Expected{FAdapter::SellLoot, FAdapter::BuyFood, FAdapter::Eat};
 	if (!TestTrue(TEXT("Real GOAP produces SellLoot, BuyFood and Eat"),
-			Result.Status == EGoapStatus::Found && Result.StepCount == Expected.size() && Plan == Expected))
+			Result.Status == NexusGOAP::EGoapStatus::Found && Result.StepCount == Expected.size() && Plan == Expected))
 	{
 		return false;
 	}

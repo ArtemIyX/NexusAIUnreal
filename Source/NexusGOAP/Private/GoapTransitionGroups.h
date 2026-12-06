@@ -7,6 +7,8 @@
 #include <array>
 #include <span>
 
+namespace NexusGOAP
+{
 struct FGoapAction;
 
 class FGoapTransitionGroups
@@ -50,3 +52,4 @@ private:
 	bool bHasPrepared = false;
 	bool bIsWorthUsing = false;
 };
+}

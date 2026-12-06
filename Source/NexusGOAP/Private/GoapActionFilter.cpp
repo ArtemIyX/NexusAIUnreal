@@ -25,6 +25,8 @@
 #define NEXUSGOAP_AVX2
 #endif
 
+namespace NexusGOAP
+{
 FGoapActionFilter::FGoapActionFilter(const std::span<const FGoapAction>& Actions) noexcept
 	: ActionCount(Actions.size())
 {
@@ -140,6 +142,7 @@ NEXUSGOAP_AVX2 void FGoapActionFilter::CollectMatches(const FGoapFactMask State,
 			Word |= static_cast<FMatchWord>(bMatches) << (Index - First);
 		}
 	}
+}
 }
 
 #undef NEXUSGOAP_AVX2

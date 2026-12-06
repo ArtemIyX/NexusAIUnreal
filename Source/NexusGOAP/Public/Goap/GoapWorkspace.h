@@ -7,6 +7,8 @@
 #include <limits>
 #include <vector>
 
+namespace NexusGOAP
+{
 class FGoapPlanner;
 
 class FGoapWorkspace
@@ -52,3 +54,4 @@ private:
 	std::size_t NextFifoIndex = 0;
 	bool bUsesFifo = false;
 };
+}

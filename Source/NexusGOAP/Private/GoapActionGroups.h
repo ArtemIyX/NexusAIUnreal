@@ -6,6 +6,8 @@
 #include <array>
 #include <span>
 
+namespace NexusGOAP
+{
 struct FGoapAction;
 struct FGoapRequest;
 
@@ -42,3 +44,4 @@ private:
 	FGoapActionCost MaxDuplicateCost = 0;
 	bool bIsWorthUsing = false;
 };
+}

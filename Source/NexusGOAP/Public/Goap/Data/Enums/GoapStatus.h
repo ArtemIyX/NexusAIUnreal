@@ -1,5 +1,7 @@
 #pragma once
 
+namespace NexusGOAP
+{
 enum class EGoapStatus
 {
 	Found,              // The entire plan was written.
@@ -10,3 +12,4 @@ enum class EGoapStatus
 	WorkspaceTooSmall,  // A search requires capacity for the requested node budget.
 	OutputTooSmall      // A plan was found. The result gives its length and cost.
 };
+}

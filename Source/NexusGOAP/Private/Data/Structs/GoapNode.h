@@ -3,6 +3,8 @@
 #include "Goap/GoapWorkspace.h"
 #include "Goap/Data/Structs/GoapLimits.h"
 
+namespace NexusGOAP
+{
 struct FGoapWorkspace::FNode
 {
 	static constexpr std::size_t IndexBits = 10;
@@ -29,3 +31,4 @@ struct FGoapWorkspace::FNode
 	FIndex ParentIndex = NoNode;
 	FIndex VisitedSlot = NoNode;
 };
+}

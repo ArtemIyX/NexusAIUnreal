@@ -6,6 +6,8 @@
 
 #include <span>
 
+namespace NexusGOAP
+{
 class FGoapActionFilter;
 class FGoapActionGroups;
 class FGoapTransitionGroups;
@@ -52,3 +54,4 @@ private:
 	static void Publish(const FGoapWorkspace& Workspace, std::size_t GoalIndex, std::span<FGoapActionId> Output,
 		FGoapResult& Result) noexcept;
 };
+}

@@ -2,6 +2,8 @@
 
 #include "Goap/GoapPlanner.h"
 
+namespace NexusGOAP
+{
 struct FGoapPlanner::FExpansion
 {
 	const FGoapRequest& Request;
@@ -12,3 +14,4 @@ struct FGoapPlanner::FExpansion
 	FGoapPlanCost Cost;
 	std::size_t NextDepth;
 };
+}

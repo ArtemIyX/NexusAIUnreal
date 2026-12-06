@@ -80,7 +80,7 @@ FHfsmTaskResult FHfsmGoapAdapter::Advance(const FHfsmTaskArgs& Args) noexcept
 		++FallbackTicks;
 		return {EHfsmTaskStatus::Waiting, Receipt};
 	}
-	const FGoapActionId ActionId = Plan[Args.Binding];
+	const NexusGOAP::FGoapActionId ActionId = Plan[Args.Binding];
 	if (ActionId == BuyFood && WaitsForReceipt(Args.Events))
 	{
 		return {EHfsmTaskStatus::Waiting, Receipt};
@@ -88,10 +88,10 @@ FHfsmTaskResult FHfsmGoapAdapter::Advance(const FHfsmTaskArgs& Args) noexcept
 	return Execute(ActionId);
 }
 
-FHfsmTaskResult FHfsmGoapAdapter::Execute(const FGoapActionId ActionId) noexcept
+FHfsmTaskResult FHfsmGoapAdapter::Execute(const NexusGOAP::FGoapActionId ActionId) noexcept
 {
 	using NexusGOAP::Tests::FGoapTestAssertions;
-	const decltype(Actions.cbegin()) Action = std::ranges::find(Actions, ActionId, &FGoapAction::Id);
+	const decltype(Actions.cbegin()) Action = std::ranges::find(Actions, ActionId, &NexusGOAP::FGoapAction::Id);
 	if (Action == Actions.end() || ExecutedCount >= Executed.size()
 		|| !FGoapTestAssertions::Matches(Facts, Action->Precondition))
 	{

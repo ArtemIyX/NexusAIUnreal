@@ -6,6 +6,8 @@
 #include "GoapInsights.h"
 #include "GoapTransitionGroups.h"
 
+namespace NexusGOAP
+{
 bool FGoapPlanner::ExpandTransitions(const FExpansion& Expansion, FGoapTransitionGroups& Groups) noexcept
 {
 	// A search that stops after the root does not spend time preparing the fallback.
@@ -56,4 +58,5 @@ bool FGoapPlanner::ExpandTransitions(const FExpansion& Expansion, FGoapTransitio
 	// Replaying in input order preserves action ties, per-action cost prunes and budget stops.
 	const std::size_t WordCount = (Actions.size() + WordBits - 1) / WordBits;
 	return AdmitMatchingActions(Expansion, std::span<const std::uint64_t>{Candidates}.first(WordCount));
+}
 }

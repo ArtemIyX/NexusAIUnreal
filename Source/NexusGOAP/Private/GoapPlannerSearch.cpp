@@ -9,6 +9,8 @@
 
 #include <type_traits>
 
+namespace NexusGOAP
+{
 template <typename FActionMatcher>
 void FGoapPlanner::RunSearch(const FGoapRequest& Request, FGoapWorkspace& Workspace,
 	const std::span<FGoapActionId> Output, FGoapResult& Result, FActionMatcher* const Matcher) noexcept
@@ -82,4 +84,5 @@ void FGoapPlanner::SearchWithTransitionGroups(const FGoapRequest& Request, FGoap
 {
 	FGoapTransitionGroups Groups;
 	RunSearch(Request, Workspace, Output, Result, &Groups);
+}
 }

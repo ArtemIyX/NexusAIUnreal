@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <limits>
 
+namespace NexusGOAP
+{
 struct FGoapResult
 {
 	static constexpr std::size_t NoActionIndex = std::numeric_limits<std::size_t>::max();
@@ -21,3 +23,4 @@ struct FGoapResult
 	std::size_t InvalidActionIndex = NoActionIndex;
 	FGoapCounters Counters;
 };
+}
