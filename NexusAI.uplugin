@@ -58,6 +58,11 @@
 			"Name": "NexusConditionVM",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NexusReservations",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	]
 }
