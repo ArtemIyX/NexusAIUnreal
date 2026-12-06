@@ -28,5 +28,6 @@ public class NexusAITests : ModuleRules
                 "NexusConditionVM"
             }
         );
+        PrivateDependencyModuleNames.Add("NexusReservations");
     }
 }
