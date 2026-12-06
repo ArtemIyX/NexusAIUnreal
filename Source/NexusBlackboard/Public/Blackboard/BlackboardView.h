@@ -12,6 +12,7 @@ namespace Nexus::Blackboard
 class FBlackboardBoard;
 class FBlackboardLayout;
 enum class EBlackboardValueType : std::uint8_t;
+struct FBlackboardInt32Batch;
 struct FBlackboardKeyMetadata;
 struct FBlackboardKeyReference;
 template <typename T> class TBlackboardKey;
@@ -28,6 +29,12 @@ public:
 		const TBlackboardKey<std::int32_t>& Key, std::int32_t& OutValue) const noexcept;
 	[[nodiscard]] NEXUSBLACKBOARD_API EBlackboardAccessError Read(
 		const TBlackboardKey<float>& Key, float& OutValue) const noexcept;
+
+	// Reads the same resolved key from consecutive boards that the host initialized with InLayout.
+	// The output count determines how many boards to read. The output must lie outside the source pool.
+	// The host keeps both buffers alive and excludes producers for the duration of the read.
+	[[nodiscard]] static NEXUSBLACKBOARD_API EBlackboardAccessError ReadInt32Batch(
+		const FBlackboardLayout& InLayout, const FBlackboardInt32Batch& Batch) noexcept;
 
 private:
 	friend class FBlackboardBoard;

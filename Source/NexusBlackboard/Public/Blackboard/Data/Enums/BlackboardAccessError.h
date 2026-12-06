@@ -16,5 +16,6 @@ enum class EBlackboardAccessError : std::uint8_t
 	InvalidKey,
 	WriterMismatch,
 	InvalidValue,
+	OverlappingStorage,
 };
 }
