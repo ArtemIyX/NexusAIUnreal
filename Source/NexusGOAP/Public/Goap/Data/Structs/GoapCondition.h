@@ -2,7 +2,7 @@
 
 #include "Goap/GoapTypes.h"
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 struct FGoapCondition
 {

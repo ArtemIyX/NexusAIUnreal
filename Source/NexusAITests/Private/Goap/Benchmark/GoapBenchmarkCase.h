@@ -5,7 +5,7 @@
 
 #include "CoreTypes.h"
 
-namespace NexusGOAP::Tests
+namespace Nexus::GOAP::Tests
 {
 struct FGoapBenchmarkCase
 {

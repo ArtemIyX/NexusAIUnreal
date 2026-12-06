@@ -9,7 +9,7 @@
 
 #include <type_traits>
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 template <typename FActionMatcher>
 void FGoapPlanner::RunSearch(const FGoapRequest& Request, FGoapWorkspace& Workspace,

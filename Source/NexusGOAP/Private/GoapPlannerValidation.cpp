@@ -3,7 +3,7 @@
 #include "Goap/Data/Structs/GoapAction.h"
 #include "GoapInsights.h"
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 FGoapResult FGoapPlanner::Validate(
 	const FGoapRequest& Request, bool& bHasUniformCost, FGoapFactMask& WrittenFacts) noexcept

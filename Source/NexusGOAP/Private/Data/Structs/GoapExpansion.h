@@ -2,7 +2,7 @@
 
 #include "Goap/GoapPlanner.h"
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 struct FGoapPlanner::FExpansion
 {

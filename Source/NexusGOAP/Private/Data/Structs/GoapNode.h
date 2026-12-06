@@ -3,7 +3,7 @@
 #include "Goap/GoapWorkspace.h"
 #include "Goap/Data/Structs/GoapLimits.h"
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 struct FGoapWorkspace::FNode
 {

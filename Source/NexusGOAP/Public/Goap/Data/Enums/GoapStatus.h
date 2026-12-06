@@ -1,6 +1,6 @@
 #pragma once
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 enum class EGoapStatus
 {

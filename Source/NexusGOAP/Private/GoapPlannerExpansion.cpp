@@ -9,7 +9,7 @@
 
 #include <bit>
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 bool FGoapPlanner::Expand(const FExpansion& Expansion, const FGoapActionFilter* const Filter) noexcept
 {

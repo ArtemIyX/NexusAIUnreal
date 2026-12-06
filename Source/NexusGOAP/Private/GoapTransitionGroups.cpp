@@ -7,7 +7,7 @@
 #include <bit>
 #include <limits>
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 void FGoapTransitionGroups::Prepare(const std::span<const FGoapAction>& Actions) noexcept
 {

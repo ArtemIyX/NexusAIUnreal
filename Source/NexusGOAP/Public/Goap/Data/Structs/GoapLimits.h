@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <limits>
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 struct FGoapLimits
 {

@@ -6,7 +6,7 @@
 #include <array>
 #include <span>
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 struct FGoapAction;
 struct FGoapRequest;

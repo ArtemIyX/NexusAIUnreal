@@ -5,7 +5,7 @@
 #include "GoapInsights.h"
 #include "Data/Structs/GoapNode.h"
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 FGoapResult FGoapPlanner::Plan(
 	const FGoapRequest& Request, FGoapWorkspace& Workspace, const std::span<FGoapActionId> Output) noexcept

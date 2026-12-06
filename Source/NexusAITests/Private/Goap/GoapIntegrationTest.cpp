@@ -4,7 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace NexusGOAP::Tests
+namespace Nexus::GOAP::Tests
 {
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGoapIntegrationTest, "NexusAI.GOAP.Integration",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

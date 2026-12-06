@@ -25,7 +25,7 @@
 #define NEXUSGOAP_AVX2
 #endif
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 FGoapActionFilter::FGoapActionFilter(const std::span<const FGoapAction>& Actions) noexcept
 	: ActionCount(Actions.size())

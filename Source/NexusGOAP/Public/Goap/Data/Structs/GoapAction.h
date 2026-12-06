@@ -4,7 +4,7 @@
 #include "Goap/Data/Structs/GoapEffect.h"
 #include "Goap/GoapTypes.h"
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 struct FGoapAction
 {

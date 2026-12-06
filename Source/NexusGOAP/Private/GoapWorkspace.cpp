@@ -8,7 +8,7 @@
 #include <bit>
 #include <cassert>
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 FGoapWorkspace::FGoapWorkspace(const std::size_t InNodeCapacity)
 	: Nodes(std::min(InNodeCapacity, FGoapLimits::MaxSupportedNodes))

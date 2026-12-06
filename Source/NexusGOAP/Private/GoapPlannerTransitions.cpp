@@ -6,7 +6,7 @@
 #include "GoapInsights.h"
 #include "GoapTransitionGroups.h"
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 bool FGoapPlanner::ExpandTransitions(const FExpansion& Expansion, FGoapTransitionGroups& Groups) noexcept
 {

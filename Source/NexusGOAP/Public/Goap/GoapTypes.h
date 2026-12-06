@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 using FGoapFactMask = std::uint64_t;
 using FGoapActionId = std::uint32_t;

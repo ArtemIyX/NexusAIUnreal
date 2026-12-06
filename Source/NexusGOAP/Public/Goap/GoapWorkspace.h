@@ -7,7 +7,7 @@
 #include <limits>
 #include <vector>
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 class FGoapPlanner;
 

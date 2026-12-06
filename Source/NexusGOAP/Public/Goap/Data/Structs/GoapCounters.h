@@ -2,7 +2,7 @@
 
 #include <cstddef>
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 struct FGoapCounters
 {

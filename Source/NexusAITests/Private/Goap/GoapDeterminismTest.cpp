@@ -4,7 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace NexusGOAP::Tests
+namespace Nexus::GOAP::Tests
 {
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGoapDeterminismTest, "NexusAI.GOAP.Determinism",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

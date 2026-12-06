@@ -6,7 +6,7 @@
 
 #include <span>
 
-namespace NexusGOAP
+namespace Nexus::GOAP
 {
 class FGoapActionFilter;
 class FGoapActionGroups;
