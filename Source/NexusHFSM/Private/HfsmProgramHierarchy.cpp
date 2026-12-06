@@ -1,6 +1,6 @@
 #include "Hfsm/HfsmProgram.h"
 
-#include "HfsmStateLookup.h"
+#include "Data/Structs/HfsmStateLookup.h"
 
 FHfsmDiagnostic FHfsmProgram::BuildHierarchy(
 	const std::span<const FHfsmState> States, std::vector<FHfsmStateLookup>& Lookup, FHfsmStateId& Root)

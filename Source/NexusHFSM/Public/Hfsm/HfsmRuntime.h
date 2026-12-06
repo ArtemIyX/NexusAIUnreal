@@ -2,7 +2,7 @@
 
 #include "Hfsm/HfsmInstance.h"
 #include "Hfsm/HfsmProgram.h"
-#include "Hfsm/HfsmResult.h"
+#include "Hfsm/Data/Structs/HfsmResult.h"
 
 struct FHfsmCandidate;
 

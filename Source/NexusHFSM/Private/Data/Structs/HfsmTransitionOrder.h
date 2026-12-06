@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Hfsm/HfsmTransition.h"
+#include "Hfsm/Data/Structs/HfsmTransition.h"
 
 #include <span>
 

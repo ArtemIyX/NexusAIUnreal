@@ -1,6 +1,6 @@
 #include "Hfsm/HfsmRuntime.h"
 
-#include "HfsmStateLookup.h"
+#include "Data/Structs/HfsmStateLookup.h"
 
 void FHfsmRuntime::ChangePath(FHfsmInstance& Instance, const FHfsmStateId Target, const FHfsmEventMask Events) noexcept
 {

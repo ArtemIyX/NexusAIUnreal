@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Hfsm/HfsmStatus.h"
-#include "Hfsm/HfsmLimits.h"
+#include "Hfsm/Data/Enums/HfsmStatus.h"
+#include "Hfsm/Data/Structs/HfsmLimits.h"
 
 struct FHfsmResult
 {

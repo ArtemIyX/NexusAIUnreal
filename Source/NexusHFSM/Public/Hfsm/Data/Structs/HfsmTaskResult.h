@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Hfsm/HfsmTaskStatus.h"
+#include "Hfsm/Data/Enums/HfsmTaskStatus.h"
 #include "Hfsm/HfsmTypes.h"
 
 // WakeMask is nonzero only for Waiting. The runtime treats a malformed result as task failure.

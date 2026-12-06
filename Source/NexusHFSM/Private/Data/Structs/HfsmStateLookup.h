@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Hfsm/HfsmLimits.h"
+#include "Hfsm/Data/Structs/HfsmLimits.h"
 
 struct FHfsmStateLookup
 {

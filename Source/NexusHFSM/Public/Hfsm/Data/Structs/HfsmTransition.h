@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Hfsm/HfsmTrigger.h"
-#include "Hfsm/HfsmLimits.h"
+#include "Hfsm/Data/Enums/HfsmTrigger.h"
+#include "Hfsm/Data/Structs/HfsmLimits.h"
 
 struct FHfsmTransition
 {

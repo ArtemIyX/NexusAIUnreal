@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Hfsm/HfsmDiagnostic.h"
-#include "Hfsm/HfsmProgramDefinition.h"
+#include "Hfsm/Data/Structs/HfsmDiagnostic.h"
+#include "Hfsm/Data/Structs/HfsmProgramDefinition.h"
 
 #include <vector>
 

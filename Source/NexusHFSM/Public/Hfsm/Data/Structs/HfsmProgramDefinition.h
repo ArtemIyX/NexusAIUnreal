@@ -1,10 +1,10 @@
 #pragma once
 
 #include "Hfsm/HfsmGuard.h"
-#include "Hfsm/HfsmState.h"
-#include "Hfsm/HfsmTask.h"
-#include "Hfsm/HfsmTaskBinding.h"
-#include "Hfsm/HfsmTransition.h"
+#include "Hfsm/Data/Structs/HfsmState.h"
+#include "Hfsm/Data/Structs/HfsmTask.h"
+#include "Hfsm/Data/Structs/HfsmTaskBinding.h"
+#include "Hfsm/Data/Structs/HfsmTransition.h"
 
 #include <span>
 

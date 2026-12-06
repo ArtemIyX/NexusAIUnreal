@@ -1,8 +1,8 @@
 #pragma once
 
-#include "Hfsm/HfsmTable.h"
-#include "Hfsm/HfsmLimits.h"
-#include "Hfsm/HfsmValidationError.h"
+#include "Hfsm/Data/Enums/HfsmTable.h"
+#include "Hfsm/Data/Structs/HfsmLimits.h"
+#include "Hfsm/Data/Enums/HfsmValidationError.h"
 
 struct FHfsmDiagnostic
 {

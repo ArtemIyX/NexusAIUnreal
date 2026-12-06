@@ -1,7 +1,7 @@
 #include "Hfsm/HfsmProgram.h"
 
-#include "HfsmStateLookup.h"
-#include "HfsmTransitionOrder.h"
+#include "Data/Structs/HfsmStateLookup.h"
+#include "Data/Structs/HfsmTransitionOrder.h"
 
 #include <algorithm>
 #include <numeric>

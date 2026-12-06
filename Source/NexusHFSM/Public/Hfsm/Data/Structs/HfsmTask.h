@@ -1,8 +1,8 @@
 #pragma once
 
-#include "Hfsm/HfsmExitReason.h"
-#include "Hfsm/HfsmTaskArgs.h"
-#include "Hfsm/HfsmTaskResult.h"
+#include "Hfsm/Data/Enums/HfsmExitReason.h"
+#include "Hfsm/Data/Structs/HfsmTaskArgs.h"
+#include "Hfsm/Data/Structs/HfsmTaskResult.h"
 
 // A callback may use its context for the duration of the call. It must not
 // re-enter the same instance or retain the temporary argument view.

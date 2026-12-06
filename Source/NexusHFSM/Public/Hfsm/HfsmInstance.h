@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Hfsm/HfsmTaskStatus.h"
-#include "Hfsm/HfsmLimits.h"
+#include "Hfsm/Data/Enums/HfsmTaskStatus.h"
+#include "Hfsm/Data/Structs/HfsmLimits.h"
 
 #include <array>
 #include <span>

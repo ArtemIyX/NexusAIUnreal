@@ -1,6 +1,6 @@
 #include "Hfsm/HfsmRuntime.h"
 
-#include "HfsmStateLookup.h"
+#include "Data/Structs/HfsmStateLookup.h"
 
 EHfsmStatus FHfsmRuntime::TickPath(FHfsmInstance& Instance, const FHfsmEventMask Events) noexcept
 {

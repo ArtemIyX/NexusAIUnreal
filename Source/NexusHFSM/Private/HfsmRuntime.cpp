@@ -1,6 +1,6 @@
 #include "Hfsm/HfsmRuntime.h"
 
-#include "HfsmCandidate.h"
+#include "Data/Structs/HfsmCandidate.h"
 
 FHfsmResult FHfsmRuntime::Start(const FHfsmProgram& Program, FHfsmInstance& Instance, void* const Host) noexcept
 {

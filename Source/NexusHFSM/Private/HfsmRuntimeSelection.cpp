@@ -1,7 +1,7 @@
 #include "Hfsm/HfsmRuntime.h"
 
-#include "HfsmCandidate.h"
-#include "HfsmStateLookup.h"
+#include "Data/Structs/HfsmCandidate.h"
+#include "Data/Structs/HfsmStateLookup.h"
 
 FHfsmCandidate FHfsmRuntime::SelectTransition(const FHfsmInstance& Instance, const FHfsmEventMask Events) noexcept
 {
