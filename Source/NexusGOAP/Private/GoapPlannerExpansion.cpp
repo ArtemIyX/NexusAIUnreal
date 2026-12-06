@@ -3,6 +3,7 @@
 #include "Goap/GoapAction.h"
 #include "GoapActionFilter.h"
 #include "GoapExpansion.h"
+#include "GoapInsights.h"
 #include "GoapNode.h"
 
 #include <bit>
@@ -14,6 +15,7 @@ bool FGoapPlanner::Expand(const FExpansion& Expansion, const FGoapActionFilter* 
 	{
 		return ExpandFiltered(Expansion, *Filter);
 	}
+	NEXUSGOAP_CPU_SCOPE(NexusGOAP_ExpandScalar);
 	for (const FGoapAction& Action : Expansion.Request.Actions)
 	{
 		if (Matches(Expansion.State, Action.Precondition) && !TryAdmit(Expansion, Action))
@@ -26,8 +28,12 @@ bool FGoapPlanner::Expand(const FExpansion& Expansion, const FGoapActionFilter* 
 
 bool FGoapPlanner::ExpandFiltered(const FExpansion& Expansion, const FGoapActionFilter& Filter) noexcept
 {
+	NEXUSGOAP_CPU_SCOPE(NexusGOAP_ExpandAvx2);
 	FGoapActionFilter::FMatchWords Matches;
-	Filter.CollectMatches(Expansion.State, Matches);
+	{
+		NEXUSGOAP_CPU_SCOPE(NexusGOAP_FilterActions);
+		Filter.CollectMatches(Expansion.State, Matches);
+	}
 	for (std::size_t Word = 0; Word < Filter.GetWordCount(); ++Word)
 	{
 		FGoapActionFilter::FMatchWord Pending = Matches[Word];
@@ -47,6 +53,7 @@ bool FGoapPlanner::ExpandFiltered(const FExpansion& Expansion, const FGoapAction
 
 bool FGoapPlanner::TryAdmit(const FExpansion& Expansion, const FGoapAction& Action) noexcept
 {
+	NEXUSGOAP_CPU_DETAIL_SCOPE(NexusGOAP_TryAdmit);
 	const FGoapFactMask NextState = (Expansion.State & ~Action.Effect.ClearMask) | Action.Effect.SetMask;
 	if (NextState == Expansion.State)
 	{

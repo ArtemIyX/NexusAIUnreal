@@ -2,11 +2,13 @@
 
 #include "GoapActionFilter.h"
 #include "GoapExpansion.h"
+#include "GoapInsights.h"
 #include "GoapNode.h"
 
 void FGoapPlanner::Search(const FGoapRequest& Request, FGoapWorkspace& Workspace, const std::span<FGoapActionId> Output,
 	FGoapResult& Result, const FGoapActionFilter* const Filter) noexcept
 {
+	NEXUSGOAP_CPU_SCOPE(NexusGOAP_Search);
 	Workspace.Admit({Request.InitialState}, Workspace.FindVisitedSlot(Request.InitialState, 0));
 	while (Workspace.HasOpen())
 	{

@@ -1,9 +1,11 @@
 #include "Goap/GoapPlanner.h"
 
 #include "Goap/GoapAction.h"
+#include "GoapInsights.h"
 
 FGoapResult FGoapPlanner::Validate(const FGoapRequest& Request, bool& bHasUniformCost) noexcept
 {
+	NEXUSGOAP_CPU_SCOPE(NexusGOAP_Validate);
 	FGoapResult Result;
 	const FGoapFactMask DisallowedFacts = ~Request.AllowedFacts;
 	if (Request.Limits.MaxDepth > FGoapLimits::MaxSupportedDepth)

@@ -1,11 +1,13 @@
 #include "Goap/GoapPlanner.h"
 
 #include "GoapActionFilter.h"
+#include "GoapInsights.h"
 #include "GoapNode.h"
 
 FGoapResult FGoapPlanner::Plan(
 	const FGoapRequest& Request, FGoapWorkspace& Workspace, const std::span<FGoapActionId> Output) noexcept
 {
+	NEXUSGOAP_CPU_SCOPE(NexusGOAP_Plan);
 	bool bHasUniformCost = false;
 	FGoapResult Result = Validate(Request, bHasUniformCost);
 	if (Result.Status == EGoapStatus::InvalidRequest)
@@ -42,6 +44,7 @@ FGoapResult FGoapPlanner::Plan(
 void FGoapPlanner::Publish(const FGoapWorkspace& Workspace, const std::size_t GoalIndex,
 	const std::span<FGoapActionId> Output, FGoapResult& Result) noexcept
 {
+	NEXUSGOAP_CPU_SCOPE(NexusGOAP_Publish);
 	const FGoapWorkspace::FNode& Goal = Workspace.Nodes[GoalIndex];
 	const std::size_t Depth = Goal.GetDepth();
 	Result.StepCount = Depth;

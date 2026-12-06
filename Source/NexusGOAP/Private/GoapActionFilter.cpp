@@ -2,6 +2,7 @@
 
 #include "Goap/GoapAction.h"
 #include "Goap/GoapRequest.h"
+#include "GoapInsights.h"
 
 #include <algorithm>
 #include <bit>
@@ -27,6 +28,7 @@
 FGoapActionFilter::FGoapActionFilter(const std::span<const FGoapAction>& Actions) noexcept
 	: ActionCount(Actions.size())
 {
+	NEXUSGOAP_CPU_SCOPE(NexusGOAP_PrepareFilter);
 	for (std::size_t First = 0; First < ActionCount; First += BitsPerWord)
 	{
 		FGoapCondition Common{~FGoapFactMask{0}, ~FGoapFactMask{0}};

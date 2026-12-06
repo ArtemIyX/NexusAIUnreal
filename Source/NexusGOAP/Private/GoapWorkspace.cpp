@@ -1,6 +1,7 @@
 #include "Goap/GoapWorkspace.h"
 
 #include "Goap/GoapLimits.h"
+#include "GoapInsights.h"
 #include "GoapNode.h"
 
 #include <algorithm>
@@ -29,6 +30,7 @@ std::size_t FGoapWorkspace::GetVisitedCapacity(const std::size_t NodeCapacity, c
 void FGoapWorkspace::Reset(
 	const FGoapFactMask AllowedFacts, const std::size_t MaxDepth, const bool bHasUniformCost) noexcept
 {
+	NEXUSGOAP_CPU_SCOPE(NexusGOAP_ResetWorkspace);
 	NodeCount = 0;
 	OpenCount = 0;
 	NextFifoIndex = 0;
@@ -48,6 +50,7 @@ void FGoapWorkspace::Reset(
 
 std::size_t FGoapWorkspace::FindHashedSlot(const FGoapFactMask State, const std::size_t Depth) const noexcept
 {
+	NEXUSGOAP_CPU_DETAIL_SCOPE(NexusGOAP_FindHashedSlot);
 	assert(!Visited.empty());
 	// SplitMix64's finalizer distributes both sparse and high-bit fact masks.
 	constexpr FGoapFactMask DepthMultiplier = 0x9e3779b97f4a7c15ULL;
@@ -75,6 +78,7 @@ std::size_t FGoapWorkspace::FindHashedSlot(const FGoapFactMask State, const std:
 
 void FGoapWorkspace::Admit(const FNode& Node, const std::size_t Slot) noexcept
 {
+	NEXUSGOAP_CPU_DETAIL_SCOPE(NexusGOAP_Admit);
 	assert(NodeCount < Nodes.size());
 	const FIndex NodeIndex = static_cast<FIndex>(NodeCount++);
 	FNode& Record = Nodes[NodeIndex];
@@ -96,6 +100,7 @@ bool FGoapWorkspace::ComesBefore(const std::size_t Left, const std::size_t Right
 
 void FGoapWorkspace::PushOpen(const std::size_t NodeIndex) noexcept
 {
+	NEXUSGOAP_CPU_DETAIL_SCOPE(NexusGOAP_PushHeap);
 	assert(OpenCount < Open.size());
 	std::size_t Child = OpenCount++;
 	while (Child > 0)
@@ -113,6 +118,7 @@ void FGoapWorkspace::PushOpen(const std::size_t NodeIndex) noexcept
 
 std::size_t FGoapWorkspace::PopHeap() noexcept
 {
+	NEXUSGOAP_CPU_DETAIL_SCOPE(NexusGOAP_PopHeap);
 	assert(OpenCount > 0);
 	const std::size_t NodeIndex = Open.front();
 	--OpenCount;
