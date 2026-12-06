@@ -2,9 +2,9 @@
 
 #include "GoapActionFilter.h"
 #include "GoapActionGroups.h"
-#include "GoapExpansion.h"
+#include "Data/Structs/GoapExpansion.h"
 #include "GoapInsights.h"
-#include "GoapNode.h"
+#include "Data/Structs/GoapNode.h"
 #include "GoapTransitionGroups.h"
 
 #include <type_traits>

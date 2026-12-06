@@ -1,9 +1,9 @@
 #pragma once
 
-#include "Goap/GoapCounters.h"
-#include "Goap/GoapStatus.h"
+#include "Goap/Data/Structs/GoapCounters.h"
+#include "Goap/Data/Enums/GoapStatus.h"
 #include "Goap/GoapTypes.h"
-#include "Goap/GoapValidationReason.h"
+#include "Goap/Data/Enums/GoapValidationReason.h"
 
 #include <cstddef>
 #include <limits>

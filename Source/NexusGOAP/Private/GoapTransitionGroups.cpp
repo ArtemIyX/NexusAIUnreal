@@ -1,6 +1,6 @@
 #include "GoapTransitionGroups.h"
 
-#include "Goap/GoapAction.h"
+#include "Goap/Data/Structs/GoapAction.h"
 #include "GoapInsights.h"
 
 #include <algorithm>

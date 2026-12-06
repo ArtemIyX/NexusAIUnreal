@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Goap/GoapLimits.h"
+#include "Goap/Data/Structs/GoapLimits.h"
 #include "Goap/GoapTypes.h"
 
 #include <array>

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Goap/GoapCondition.h"
-#include "Goap/GoapEffect.h"
+#include "Goap/Data/Structs/GoapCondition.h"
+#include "Goap/Data/Structs/GoapEffect.h"
 #include "Goap/GoapTypes.h"
 
 struct FGoapAction

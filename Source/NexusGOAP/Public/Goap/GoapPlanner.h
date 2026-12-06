@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Goap/GoapRequest.h"
-#include "Goap/GoapResult.h"
+#include "Goap/Data/Structs/GoapRequest.h"
+#include "Goap/Data/Structs/GoapResult.h"
 #include "Goap/GoapWorkspace.h"
 
 #include <span>

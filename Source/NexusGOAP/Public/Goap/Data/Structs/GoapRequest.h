@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Goap/GoapCondition.h"
-#include "Goap/GoapLimits.h"
+#include "Goap/Data/Structs/GoapCondition.h"
+#include "Goap/Data/Structs/GoapLimits.h"
 #include "Goap/GoapTypes.h"
 
 #include <span>

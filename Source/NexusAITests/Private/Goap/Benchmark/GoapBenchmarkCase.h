@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Goap/GoapRequest.h"
-#include "Goap/GoapStatus.h"
+#include "Goap/Data/Structs/GoapRequest.h"
+#include "Goap/Data/Enums/GoapStatus.h"
 
 #include "CoreTypes.h"
 

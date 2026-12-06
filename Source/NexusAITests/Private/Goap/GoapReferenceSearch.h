@@ -2,8 +2,8 @@
 
 #include "GoapReferenceNode.h"
 
-#include "Goap/GoapRequest.h"
-#include "Goap/GoapResult.h"
+#include "Goap/Data/Structs/GoapRequest.h"
+#include "Goap/Data/Structs/GoapResult.h"
 
 #include <map>
 #include <set>

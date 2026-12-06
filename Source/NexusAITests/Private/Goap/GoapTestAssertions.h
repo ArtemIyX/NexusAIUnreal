@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Goap/GoapAction.h"
+#include "Goap/Data/Structs/GoapAction.h"
 #include "Goap/GoapPlanner.h"
 
 #include "Misc/AutomationTest.h"

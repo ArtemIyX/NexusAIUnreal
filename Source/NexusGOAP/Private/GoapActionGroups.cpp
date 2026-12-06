@@ -1,7 +1,7 @@
 #include "GoapActionGroups.h"
 
-#include "Goap/GoapAction.h"
-#include "Goap/GoapRequest.h"
+#include "Goap/Data/Structs/GoapAction.h"
+#include "Goap/Data/Structs/GoapRequest.h"
 #include "GoapInsights.h"
 
 #include <algorithm>

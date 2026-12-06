@@ -1,8 +1,8 @@
 #include "Goap/GoapWorkspace.h"
 
-#include "Goap/GoapLimits.h"
+#include "Goap/Data/Structs/GoapLimits.h"
 #include "GoapInsights.h"
-#include "GoapNode.h"
+#include "Data/Structs/GoapNode.h"
 
 #include <algorithm>
 #include <bit>

@@ -1,8 +1,8 @@
 #include "Goap/GoapPlanner.h"
 
-#include "Goap/GoapAction.h"
+#include "Goap/Data/Structs/GoapAction.h"
 #include "GoapActionFilter.h"
-#include "GoapExpansion.h"
+#include "Data/Structs/GoapExpansion.h"
 #include "GoapInsights.h"
 #include "GoapTransitionGroups.h"
 

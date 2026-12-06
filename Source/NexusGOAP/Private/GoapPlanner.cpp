@@ -3,7 +3,7 @@
 #include "GoapActionFilter.h"
 #include "GoapActionGroups.h"
 #include "GoapInsights.h"
-#include "GoapNode.h"
+#include "Data/Structs/GoapNode.h"
 
 FGoapResult FGoapPlanner::Plan(
 	const FGoapRequest& Request, FGoapWorkspace& Workspace, const std::span<FGoapActionId> Output) noexcept

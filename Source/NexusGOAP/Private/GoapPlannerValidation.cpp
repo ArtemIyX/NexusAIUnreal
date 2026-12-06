@@ -1,6 +1,6 @@
 #include "Goap/GoapPlanner.h"
 
-#include "Goap/GoapAction.h"
+#include "Goap/Data/Structs/GoapAction.h"
 #include "GoapInsights.h"
 
 FGoapResult FGoapPlanner::Validate(

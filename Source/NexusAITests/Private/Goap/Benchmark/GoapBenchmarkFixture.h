@@ -2,7 +2,7 @@
 
 #include "GoapBenchmarkCase.h"
 
-#include "Goap/GoapAction.h"
+#include "Goap/Data/Structs/GoapAction.h"
 
 #include <array>
 

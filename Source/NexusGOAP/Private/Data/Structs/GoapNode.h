@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Goap/GoapWorkspace.h"
-#include "Goap/GoapLimits.h"
+#include "Goap/Data/Structs/GoapLimits.h"
 
 struct FGoapWorkspace::FNode
 {
