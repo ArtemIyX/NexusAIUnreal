@@ -6,6 +6,8 @@
 
 #include <span>
 
+class FGoapActionFilter;
+
 class FGoapPlanner
 {
 public:
@@ -16,12 +18,21 @@ public:
 		const FGoapRequest& Request, FGoapWorkspace& Workspace, std::span<FGoapActionId> Output) noexcept;
 
 private:
-	[[nodiscard]] static FGoapResult Validate(const FGoapRequest& Request) noexcept;
+	[[nodiscard]] static FGoapResult Validate(const FGoapRequest& Request, bool& bHasUniformCost) noexcept;
 	[[nodiscard]] static EGoapValidationReason ValidateAction(
 		const FGoapRequest& Request, std::size_t ActionIndex) noexcept;
-	[[nodiscard]] static bool Matches(FGoapFactMask State, const FGoapCondition& Condition) noexcept;
-	[[nodiscard]] static bool Expand(const FGoapRequest& Request, FGoapWorkspace& Workspace, std::size_t NodeIndex,
-		FGoapCounters& Counters) noexcept;
+	[[nodiscard]] static bool Matches(const FGoapFactMask State, const FGoapCondition& Condition) noexcept
+	{
+		return (State & Condition.RequiredTrue) == Condition.RequiredTrue && (State & Condition.RequiredFalse) == 0;
+	}
+	struct FExpansion;
+	static void Search(const FGoapRequest& Request, FGoapWorkspace& Workspace, std::span<FGoapActionId> Output,
+		FGoapResult& Result, const FGoapActionFilter* Filter) noexcept;
+	static void SearchWide(const FGoapRequest& Request, FGoapWorkspace& Workspace, std::span<FGoapActionId> Output,
+		FGoapResult& Result) noexcept;
+	[[nodiscard]] static bool Expand(const FExpansion& Expansion, const FGoapActionFilter* Filter) noexcept;
+	[[nodiscard]] static bool ExpandFiltered(const FExpansion& Expansion, const FGoapActionFilter& Filter) noexcept;
+	[[nodiscard]] static bool TryAdmit(const FExpansion& Expansion, const FGoapAction& Action) noexcept;
 	static void Publish(const FGoapWorkspace& Workspace, std::size_t GoalIndex, std::span<FGoapActionId> Output,
 		FGoapResult& Result) noexcept;
 };

@@ -6,25 +6,47 @@
 #include <algorithm>
 #include <bit>
 #include <cassert>
-#include <tuple>
 
 FGoapWorkspace::FGoapWorkspace(const std::size_t InNodeCapacity)
 	: Nodes(std::min(InNodeCapacity, FGoapLimits::MaxSupportedNodes))
 	, Open(Nodes.size())
-	, Visited(Nodes.empty() ? 0 : std::bit_ceil(2 * Nodes.size()), NoNode)
+	, HashSlotCount(Nodes.empty() ? 0 : std::bit_ceil(2 * Nodes.size()))
+	, Visited(GetVisitedCapacity(Nodes.size(), HashSlotCount), NoNode)
 {
+	static_assert((FGoapLimits::MaxSupportedDepth + 1) * FGoapLimits::MaxSupportedNodes <= NoNode);
+	static_assert(sizeof(FNode) <= 24);
 }
 
 FGoapWorkspace::~FGoapWorkspace() = default;
 
-void FGoapWorkspace::Reset() noexcept
+std::size_t FGoapWorkspace::GetVisitedCapacity(const std::size_t NodeCapacity, const std::size_t HashCapacity) noexcept
+{
+	// Small workspaces use the compact hash table to keep setup and reset cheap.
+	constexpr std::size_t MinDenseNodeCapacity = 128;
+	return NodeCapacity < MinDenseNodeCapacity ? HashCapacity : NodeCapacity * (FGoapLimits::MaxSupportedDepth + 1);
+}
+
+void FGoapWorkspace::Reset(
+	const FGoapFactMask AllowedFacts, const std::size_t MaxDepth, const bool bHasUniformCost) noexcept
 {
 	NodeCount = 0;
 	OpenCount = 0;
-	std::fill(Visited.begin(), Visited.end(), NoNode);
+	NextFifoIndex = 0;
+	bUsesFifo = bHasUniformCost;
+	DenseStride = 0;
+
+	constexpr std::size_t MaxDenseFactBits = 10;
+	const std::size_t FactBits = static_cast<std::size_t>(std::bit_width(AllowedFacts));
+	const std::size_t Stride = FactBits <= MaxDenseFactBits ? std::size_t{1} << FactBits : 0;
+	const std::size_t DenseSlots = Stride * (MaxDepth + 1);
+	if (Stride != 0 && DenseSlots <= Visited.size())
+	{
+		DenseStride = Stride;
+	}
+	std::fill_n(Visited.begin(), DenseStride != 0 ? DenseSlots : HashSlotCount, NoNode);
 }
 
-std::size_t FGoapWorkspace::FindVisitedSlot(const FGoapFactMask State, const std::size_t Depth) const noexcept
+std::size_t FGoapWorkspace::FindHashedSlot(const FGoapFactMask State, const std::size_t Depth) const noexcept
 {
 	assert(!Visited.empty());
 	// SplitMix64's finalizer distributes both sparse and high-bit fact masks.
@@ -36,13 +58,13 @@ std::size_t FGoapWorkspace::FindVisitedSlot(const FGoapFactMask State, const std
 	Hash = (Hash ^ (Hash >> 27)) * MixSecond;
 	Hash ^= Hash >> 31;
 
-	const std::size_t SlotMask = Visited.size() - 1;
+	const std::size_t SlotMask = HashSlotCount - 1;
 	std::size_t Slot = static_cast<std::size_t>(Hash) & SlotMask;
 	// At most one slot per admitted node is occupied, so probing reaches an empty slot.
 	while (Visited[Slot] != NoNode)
 	{
 		const FNode& Existing = Nodes[Visited[Slot]];
-		if (Existing.State == State && Existing.Depth == Depth)
+		if (Existing.State == State && Existing.GetDepth() == Depth)
 		{
 			break;
 		}
@@ -54,15 +76,22 @@ std::size_t FGoapWorkspace::FindVisitedSlot(const FGoapFactMask State, const std
 void FGoapWorkspace::Admit(const FNode& Node, const std::size_t Slot) noexcept
 {
 	assert(NodeCount < Nodes.size());
-	const std::size_t NodeIndex = NodeCount++;
-	Nodes[NodeIndex] = Node;
+	const FIndex NodeIndex = static_cast<FIndex>(NodeCount++);
+	FNode& Record = Nodes[NodeIndex];
+	Record = Node;
+	Record.Priority |= NodeIndex;
+	Record.VisitedSlot = static_cast<FIndex>(Slot);
 	Visited[Slot] = NodeIndex;
-	PushOpen(NodeIndex);
+	// Equal edge costs give equal costs within each depth, so admission order is the queue order.
+	if (!bUsesFifo)
+	{
+		PushOpen(NodeIndex);
+	}
 }
 
 bool FGoapWorkspace::ComesBefore(const std::size_t Left, const std::size_t Right) const noexcept
 {
-	return std::tie(Nodes[Left].Cost, Nodes[Left].Depth, Left) < std::tie(Nodes[Right].Cost, Nodes[Right].Depth, Right);
+	return Nodes[Left].Priority < Nodes[Right].Priority;
 }
 
 void FGoapWorkspace::PushOpen(const std::size_t NodeIndex) noexcept
@@ -79,10 +108,10 @@ void FGoapWorkspace::PushOpen(const std::size_t NodeIndex) noexcept
 		Open[Child] = Open[Parent];
 		Child = Parent;
 	}
-	Open[Child] = NodeIndex;
+	Open[Child] = static_cast<FIndex>(NodeIndex);
 }
 
-std::size_t FGoapWorkspace::PopOpen() noexcept
+std::size_t FGoapWorkspace::PopHeap() noexcept
 {
 	assert(OpenCount > 0);
 	const std::size_t NodeIndex = Open.front();
@@ -96,7 +125,7 @@ std::size_t FGoapWorkspace::PopOpen() noexcept
 
 void FGoapWorkspace::SiftOpenDown() noexcept
 {
-	const std::size_t Last = Open[OpenCount];
+	const FIndex Last = Open[OpenCount];
 	std::size_t Parent = 0;
 	std::size_t Child = 1;
 	while (Child < OpenCount)

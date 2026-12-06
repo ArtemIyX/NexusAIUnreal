@@ -1,0 +1,126 @@
+#include "GoapReferenceSearch.h"
+
+#include "Benchmark/GoapBenchmarkFixture.h"
+#include "GoapTestAssertions.h"
+
+#include <array>
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace NexusGOAP::Tests
+{
+class FGoapParityFixture
+{
+public:
+	static void Compare(FAutomationTestBase& Test, const FGoapRequest& Request, FGoapWorkspace& Workspace,
+		std::size_t OutputSize = FGoapLimits::MaxSupportedDepth);
+	static void CompareGeneratedDomains(FAutomationTestBase& Test, FGoapWorkspace& Workspace);
+	static void CompareVectorTail(FAutomationTestBase& Test, FGoapWorkspace& Workspace);
+
+private:
+	static constexpr std::size_t WideActions = 67;
+	static constexpr std::size_t NarrowActions = 11;
+	static constexpr std::size_t FactCount = 5;
+	using FFacts = std::array<FGoapFactMask, FactCount>;
+	using FActions = std::array<FGoapAction, WideActions>;
+
+	static void Populate(FActions& Actions, const FFacts& Facts, std::size_t Variant);
+};
+
+void FGoapParityFixture::Compare(
+	FAutomationTestBase& Test, const FGoapRequest& Request, FGoapWorkspace& Workspace, const std::size_t OutputSize)
+{
+	using FOutput = std::array<FGoapActionId, FGoapLimits::MaxSupportedDepth>;
+	FOutput ExpectedOutput{};
+	for (std::size_t Index = 0; Index < ExpectedOutput.size(); ++Index)
+	{
+		ExpectedOutput[Index] = FGoapTestAssertions::Unwritten + static_cast<FGoapActionId>(Index);
+	}
+	FOutput ActualOutput = ExpectedOutput;
+	const FGoapResult Expected =
+		FGoapReferenceSearch::Plan(Request, std::span<FGoapActionId>{ExpectedOutput}.first(OutputSize));
+	const FGoapResult Actual =
+		FGoapPlanner::Plan(Request, Workspace, std::span<FGoapActionId>{ActualOutput}.first(OutputSize));
+	FGoapTestAssertions::ExpectSameResult(Test, Actual, Expected);
+	Test.TestEqual(TEXT("Validation reason"), static_cast<int>(Actual.ValidationReason),
+		static_cast<int>(Expected.ValidationReason));
+	Test.TestEqual(TEXT("Invalid action index"), Actual.InvalidActionIndex, Expected.InvalidActionIndex);
+	Test.TestTrue(TEXT("Entire output buffer matches reference"), ActualOutput == ExpectedOutput);
+}
+
+void FGoapParityFixture::Populate(FActions& Actions, const FFacts& Facts, const std::size_t Variant)
+{
+	for (std::size_t Index = 0; Index < Actions.size(); ++Index)
+	{
+		const FGoapFactMask Required = Facts[(Index + Variant) % FactCount];
+		const FGoapFactMask Other = Facts[(Index / FactCount + Index + Variant + 1) % FactCount];
+		const FGoapFactMask Affected = Facts[(Index / FactCount + Variant * 3) % FactCount];
+		const FGoapCondition Precondition{Index % 3 == 0 ? 0 : Required, Other & ~Required};
+		const FGoapEffect Effect{Index % 2 == 0 ? Affected : 0, Index % 2 == 0 ? 0 : Affected};
+		const FGoapActionCost Cost = Variant % 2 == 0 ? 1 : static_cast<FGoapActionCost>(1 + Index % 5);
+		Actions[Index] = {static_cast<FGoapActionId>(Index), Precondition, Effect, Cost};
+	}
+}
+
+void FGoapParityFixture::CompareGeneratedDomains(FAutomationTestBase& Test, FGoapWorkspace& Workspace)
+{
+	constexpr std::size_t DomainCount = 24;
+	constexpr FGoapFactMask HighestBit = FGoapFactMask{1} << 63;
+	for (std::size_t Variant = 0; Variant < DomainCount; ++Variant)
+	{
+		const FFacts Facts{1, 2, 4, 8, Variant % 3 == 0 ? HighestBit : 16};
+		FActions Actions{};
+		Populate(Actions, Facts, Variant);
+		const FGoapFactMask Allowed = Facts[0] | Facts[1] | Facts[2] | Facts[3] | Facts[4];
+		const std::size_t Count = Variant % 3 == 1 ? NarrowActions : WideActions;
+		const std::span<const FGoapAction> View = std::span<const FGoapAction>{Actions}.first(Count);
+		const FGoapFactMask Start = Facts[Variant % FactCount];
+		const FGoapCondition Goal{Facts[(Variant + 2) % FactCount], Facts[(Variant + 4) % FactCount]};
+		const FGoapRequest Request{
+			Allowed, Start, Goal, View, {4 + Variant % 3, 16 + Variant % 4 * 16, 2 + Variant % 9}};
+		Compare(Test, Request, Workspace);
+		Compare(Test, Request, Workspace, 1);
+	}
+}
+
+void FGoapParityFixture::CompareVectorTail(FAutomationTestBase& Test, FGoapWorkspace& Workspace)
+{
+	constexpr FGoapFactMask Start = FGoapFactMask{1} << 63;
+	constexpr FGoapFactMask Absent = FGoapFactMask{1} << 62;
+	constexpr FGoapFactMask Goal = 16;
+	constexpr std::array<FGoapFactMask, 6> Route{Start, 1, 2, 4, 8, Goal};
+	constexpr std::array<std::size_t, 5> ActionIndices{0, 63, 64, 65, 66};
+	FActions Actions{};
+	for (std::size_t Index = 0; Index < Actions.size(); ++Index)
+	{
+		Actions[Index] = {static_cast<FGoapActionId>(Index), {Absent, 0}, {}, 1};
+	}
+	for (std::size_t Step = 0; Step < ActionIndices.size(); ++Step)
+	{
+		FGoapAction& Action = Actions[ActionIndices[Step]];
+		Action.Precondition = {Route[Step], Route[Step + 1]};
+		Action.Effect = {Route[Step + 1], Route[Step]};
+	}
+	const FGoapRequest Request{Start | Absent | 31, Start, {Goal, Start}, Actions, {5, 32, 5}};
+	Compare(Test, Request, Workspace);
+	Compare(Test, Request, Workspace, 4);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGoapOptimizationParityTest, "NexusAI.GOAP.OptimizationParity",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGoapOptimizationParityTest::RunTest(const FString&)
+{
+	const FGoapBenchmarkFixture Benchmark;
+	FGoapWorkspace Workspace{FGoapLimits::MaxSupportedNodes};
+	for (const FGoapBenchmarkCase& Case : Benchmark.MakeCases())
+	{
+		FGoapParityFixture::Compare(*this, Case.Request, Workspace);
+	}
+	FGoapParityFixture::CompareGeneratedDomains(*this, Workspace);
+	FGoapParityFixture::CompareVectorTail(*this, Workspace);
+	return true;
+}
+}
+
+#endif

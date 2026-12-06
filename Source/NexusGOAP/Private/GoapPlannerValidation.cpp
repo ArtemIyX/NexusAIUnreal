@@ -2,7 +2,7 @@
 
 #include "Goap/GoapAction.h"
 
-FGoapResult FGoapPlanner::Validate(const FGoapRequest& Request) noexcept
+FGoapResult FGoapPlanner::Validate(const FGoapRequest& Request, bool& bHasUniformCost) noexcept
 {
 	FGoapResult Result;
 	const FGoapFactMask DisallowedFacts = ~Request.AllowedFacts;
@@ -33,9 +33,12 @@ FGoapResult FGoapPlanner::Validate(const FGoapRequest& Request) noexcept
 	}
 	else
 	{
+		const FGoapActionCost FirstCost = Request.Actions.empty() ? 0 : Request.Actions.front().Cost;
+		FGoapActionCost CostDifferences = 0;
 		for (std::size_t Index = 0; Index < Request.Actions.size(); ++Index)
 		{
 			const EGoapValidationReason Reason = ValidateAction(Request, Index);
+			CostDifferences |= Request.Actions[Index].Cost ^ FirstCost;
 			if (Reason != EGoapValidationReason::None)
 			{
 				Result.ValidationReason = Reason;
@@ -43,6 +46,7 @@ FGoapResult FGoapPlanner::Validate(const FGoapRequest& Request) noexcept
 				break;
 			}
 		}
+		bHasUniformCost = CostDifferences == 0;
 	}
 	if (Result.ValidationReason != EGoapValidationReason::None)
 	{
