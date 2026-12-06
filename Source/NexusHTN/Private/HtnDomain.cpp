@@ -1,5 +1,6 @@
 #include "Htn/HtnDomain.h"
 #include "HtnDomainValidation.h"
+#include "HtnInsights.h"
 #include "Data/Structs/HtnGuardMasks.h"
 #include "Data/Structs/HtnMethodOrder.h"
 
@@ -21,6 +22,8 @@ bool FHtnMethodOrder::operator()(const FHtnMethodId Left, const FHtnMethodId Rig
 
 FHtnDiagnostic FHtnDomain::Prepare(const FHtnDomainDefinition& Definition)
 {
+	NEXUSHTN_CPU_SCOPE(NexusHTN_Prepare);
+
 	if (bIsPrepared)
 	{
 		return {EHtnValidationError::AlreadyPrepared};

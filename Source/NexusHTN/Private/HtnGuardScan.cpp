@@ -1,4 +1,5 @@
 #include "HtnGuardScan.h"
+#include "HtnInsights.h"
 #include "Data/Structs/HtnGuardRange.h"
 
 #include <bit>
@@ -48,6 +49,8 @@ FHtnIndex FHtnGuardScan::FindFirst(
 FHtnIndex FHtnGuardScan::FindFirstScalar(
 	const FHtnGuardRange& Range, const FHtnFactMask Facts, const FHtnIndex First) noexcept
 {
+	NEXUSHTN_CPU_DETAIL_SCOPE(NexusHTN_PackedScalar);
+
 	for (FHtnIndex Index = First; Index < Range.Count; ++Index)
 	{
 		if ((Facts & Range.Care[Index]) == Range.Expected[Index])
@@ -72,6 +75,8 @@ bool FHtnGuardScan::CanUseAvx2() noexcept
 NEXUSHTN_TARGET_AVX2 FHtnIndex FHtnGuardScan::FindFirstAvx2(
 	const FHtnGuardRange& Range, const FHtnFactMask Facts) noexcept
 {
+	NEXUSHTN_CPU_DETAIL_SCOPE(NexusHTN_AVX2);
+
 	const __m256i Snapshot = _mm256_set1_epi64x(std::bit_cast<std::int64_t>(Facts));
 	FHtnIndex Index = 0;
 	for (; Range.Count - Index >= VectorWidth; Index += VectorWidth)

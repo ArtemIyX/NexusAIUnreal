@@ -1,5 +1,6 @@
 #include "HtnPlannerSearch.h"
 #include "HtnGuardScan.h"
+#include "HtnInsights.h"
 #include "Data/Structs/HtnChoice.h"
 #include "Data/Structs/HtnGuardMasks.h"
 #include "Data/Structs/HtnGuardRange.h"
@@ -88,6 +89,8 @@ bool FHtnPlannerSearch::Matches(const FHtnCondition& Condition, const FHtnFactMa
 
 template <bool bHasPackedGuards> bool FHtnPlannerSearch::DispatchPrimitive(const FHtnTaskId Id) noexcept
 {
+	NEXUSHTN_CPU_DETAIL_SCOPE(NexusHTN_DispatchPrimitive);
+
 	const FHtnPrimitive& Primitive = Domain.GetPrimitives()[Id];
 	if (!Matches(Primitive.Condition, Facts))
 	{
@@ -107,6 +110,8 @@ template <bool bHasPackedGuards> bool FHtnPlannerSearch::DispatchPrimitive(const
 template <bool bHasPackedGuards>
 bool FHtnPlannerSearch::DispatchCompound(const FHtnTaskId Id, const FHtnDepth Depth) noexcept
 {
+	NEXUSHTN_CPU_DETAIL_SCOPE(NexusHTN_DispatchCompound);
+
 	if (ChoiceCount == Workspace.Choices.size())
 	{
 		return Exhaust(EHtnStatus::WorkspaceTooSmall, EHtnLimitKind::Choices);
@@ -123,6 +128,8 @@ bool FHtnPlannerSearch::DispatchCompound(const FHtnTaskId Id, const FHtnDepth De
 
 template <bool bHasPackedGuards> bool FHtnPlannerSearch::AdvanceChoice() noexcept
 {
+	NEXUSHTN_CPU_SCOPE(NexusHTN_AdvanceChoice);
+
 	while (ChoiceCount != 0)
 	{
 		FHtnChoice& Choice = Workspace.Choices[ChoiceCount - 1];
@@ -162,6 +169,8 @@ template <bool bHasPackedGuards> bool FHtnPlannerSearch::AdvanceChoice() noexcep
 
 FHtnMethodId FHtnPlannerSearch::InspectPackedMethods(FHtnChoice& Choice) noexcept
 {
+	NEXUSHTN_CPU_SCOPE(NexusHTN_InspectPackedMethods);
+
 	const FHtnMethodId First = Choice.NextMethod;
 	const FHtnIndex Count = std::min(Choice.EndMethod - First, Limits.MaxOperations - Result.Stats.Operations);
 	const FHtnGuardMasks& Masks = *Domain.GuardMasks;
@@ -177,6 +186,8 @@ FHtnMethodId FHtnPlannerSearch::InspectPackedMethods(FHtnChoice& Choice) noexcep
 
 void FHtnPlannerSearch::Restore(const FHtnChoice& Choice) noexcept
 {
+	NEXUSHTN_CPU_DETAIL_SCOPE(NexusHTN_Restore);
+
 	Facts = Choice.Facts;
 	AgendaCursor = Choice.AgendaCursor;
 	ArenaCount = Choice.ArenaCount;
@@ -186,6 +197,8 @@ void FHtnPlannerSearch::Restore(const FHtnChoice& Choice) noexcept
 
 bool FHtnPlannerSearch::ExpandMethod(const FHtnChoice& Choice, const FHtnMethodId Id) noexcept
 {
+	NEXUSHTN_CPU_SCOPE(NexusHTN_ExpandMethod);
+
 	const FHtnMethod& Method = Domain.GetMethods()[Id];
 	if (TraceCount == Workspace.Trace.size())
 	{
@@ -210,6 +223,8 @@ bool FHtnPlannerSearch::ExpandMethod(const FHtnChoice& Choice, const FHtnMethodI
 
 void FHtnPlannerSearch::Push(const FHtnTaskRef& Task, const FHtnDepth Depth) noexcept
 {
+	NEXUSHTN_CPU_DETAIL_SCOPE(NexusHTN_PushAgenda);
+
 	// Nodes below the watermark remain immutable so a restored cursor can reach consumed siblings.
 	Workspace.Agenda[ArenaCount] = {Task, Depth, AgendaCursor};
 	AgendaCursor = ArenaCount;
@@ -219,6 +234,8 @@ void FHtnPlannerSearch::Push(const FHtnTaskRef& Task, const FHtnDepth Depth) noe
 
 void FHtnPlannerSearch::Publish(const FHtnPlanOutput& Output) noexcept
 {
+	NEXUSHTN_CPU_SCOPE(NexusHTN_Publish);
+
 	Result.StepCount = StepCount;
 	Result.TraceCount = TraceCount;
 	if (StepCount > Output.Steps.size() || TraceCount > Output.Trace.size())
