@@ -1,11 +1,14 @@
 #include "Hfsm/HfsmRuntime.h"
 
+#include "HfsmInsights.h"
+
 #include "Data/Structs/HfsmStateLookup.h"
 
 namespace Nexus::HFSM
 {
 EHfsmStatus FHfsmRuntime::TickPath(FHfsmInstance& Instance, const FHfsmEventMask Events) noexcept
 {
+	NEXUSHFSM_CPU_SCOPE(NexusHFSM_TickPath);
 	bool bNeedsStep = false;
 	for (std::size_t Depth = 0; Depth < Instance.PathSize; ++Depth)
 	{
@@ -18,6 +21,7 @@ EHfsmStatus FHfsmRuntime::TickPath(FHfsmInstance& Instance, const FHfsmEventMask
 
 FHfsmEventMask FHfsmRuntime::CollectParkedEvents(const FHfsmInstance& Instance) noexcept
 {
+	NEXUSHFSM_CPU_DETAIL_SCOPE(NexusHFSM_CollectParkedEvents);
 	const FHfsmProgram& Program = *Instance.Program;
 	FHfsmEventMask Result = 0;
 	for (const FHfsmStateId StateId : Instance.GetActivePath())
@@ -75,6 +79,7 @@ void FHfsmRuntime::TickTask(FHfsmInstance& Instance, const FHfsmTaskArgs& Args) 
 	}
 
 	const FHfsmProgram& Program = *Instance.Program;
+	NEXUSHFSM_CPU_DETAIL_SCOPE(NexusHFSM_TickRunnableTask);
 	const FHfsmTaskResult Result = Program.Tasks[Program.Bindings[Args.Binding].Task].Tick(Instance.Host, Args);
 	const bool bIsWaiting = Result.Status == EHfsmTaskStatus::Waiting && Result.WakeMask != 0;
 	const bool bIsNonWaiting = Result.WakeMask == 0

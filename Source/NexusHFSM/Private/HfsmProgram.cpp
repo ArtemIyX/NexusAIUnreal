@@ -1,5 +1,7 @@
 #include "Hfsm/HfsmProgram.h"
 
+#include "HfsmInsights.h"
+
 #include "Data/Structs/HfsmStateLookup.h"
 #include "Data/Structs/HfsmTransitionOrder.h"
 
@@ -13,6 +15,7 @@ FHfsmProgram::~FHfsmProgram() = default;
 
 FHfsmDiagnostic FHfsmProgram::Prepare(const FHfsmProgramDefinition& Definition)
 {
+	NEXUSHFSM_CPU_SCOPE(NexusHFSM_Prepare);
 	if (IsPrepared())
 	{
 		return {EHfsmValidationError::AlreadyPrepared};

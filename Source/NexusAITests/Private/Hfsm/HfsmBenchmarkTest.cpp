@@ -1,24 +1,34 @@
 #include "HfsmBenchmarkCase.h"
 
+#include "Hfsm/HfsmReadyFilter.h"
+
 #include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <memory>
 #include <vector>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/MiscTrace.h"
+
 namespace Nexus::HFSM::Tests
 {
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHfsmBenchmarkTest, "NexusAI.Performance.HFSM.Baseline",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::PerfFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FHfsmInsightsTest, "NexusAI.Insights.HFSM", EAutomationTestFlags::EditorContext | EAutomationTestFlags::PerfFilter)
 
 class FHfsmBenchmarkRunner
 {
 public:
-	static void Run(FAutomationTestBase& Test, const FHfsmBenchmarkCase& Workload, std::size_t AgentCount);
+	static void Run(FAutomationTestBase& Test, const FHfsmBenchmarkCase& Workload, std::size_t AgentCount,
+		bool bIsCapturing = false);
+	static void CaptureReadyFilter(FAutomationTestBase& Test);
 
 private:
 	using FAgents = std::vector<std::unique_ptr<FHfsmInstance>>;
@@ -36,7 +46,11 @@ private:
 	static void Exit(void* Context, const FHfsmTaskArgs& Args, EHfsmExitReason Reason) noexcept;
 
 	[[nodiscard]] static FHfsmProgramDefinition MakeProgram(bool bHasTransitions);
-	[[nodiscard]] static std::size_t RunBatch(const FAgents& Agents, FHfsmEventMask Events);
+	[[nodiscard]] static std::size_t RunBatch(const FAgents& Agents, FHfsmEventMask Events, std::size_t SweepCount);
+	static void CaptureSteps(
+		FAutomationTestBase& Test, const FHfsmBenchmarkCase& Workload, const FAgents& Agents, FHfsmEventMask Events);
+	static void MeasureSteps(
+		FAutomationTestBase& Test, const FHfsmBenchmarkCase& Workload, const FAgents& Agents, FHfsmEventMask Events);
 };
 
 void FHfsmBenchmarkRunner::Enter(void*, const FHfsmTaskArgs&) noexcept {}
@@ -67,10 +81,11 @@ FHfsmProgramDefinition FHfsmBenchmarkRunner::MakeProgram(const bool bHasTransiti
 	return {States, Bindings, Tasks, {}, ActiveTransitions};
 }
 
-std::size_t FHfsmBenchmarkRunner::RunBatch(const FAgents& Agents, const FHfsmEventMask Events)
+std::size_t FHfsmBenchmarkRunner::RunBatch(
+	const FAgents& Agents, const FHfsmEventMask Events, const std::size_t SweepCount)
 {
 	std::size_t LeafSum = 0;
-	for (std::size_t Sweep = 0; Sweep < Sweeps; ++Sweep)
+	for (std::size_t Sweep = 0; Sweep < SweepCount; ++Sweep)
 	{
 		for (const std::unique_ptr<FHfsmInstance>& Agent : Agents)
 		{
@@ -80,8 +95,8 @@ std::size_t FHfsmBenchmarkRunner::RunBatch(const FAgents& Agents, const FHfsmEve
 	return LeafSum;
 }
 
-void FHfsmBenchmarkRunner::Run(
-	FAutomationTestBase& Test, const FHfsmBenchmarkCase& Workload, const std::size_t AgentCount)
+void FHfsmBenchmarkRunner::Run(FAutomationTestBase& Test, const FHfsmBenchmarkCase& Workload,
+	const std::size_t AgentCount, const bool bIsCapturing)
 {
 	FHfsmProgram Program;
 	if (!Test.TestTrue(TEXT("Benchmark program prepares"),
@@ -92,7 +107,7 @@ void FHfsmBenchmarkRunner::Run(
 	FHfsmTaskResult TickResult = Workload.TickResult;
 	FAgents Agents;
 	Agents.reserve(AgentCount);
-	const FHfsmEventMask Events = Workload.bHasTransitions ? Flip : 0;
+	const FHfsmEventMask Events = Workload.bHasTransitions ? Flip : Workload.StepEvents;
 	const EHfsmStatus ExpectedStatus =
 		TickResult.Status == EHfsmTaskStatus::Waiting ? EHfsmStatus::Waiting : EHfsmStatus::Running;
 
@@ -107,13 +122,32 @@ void FHfsmBenchmarkRunner::Run(
 												 && Warm.ActiveLeaf == (Workload.bHasTransitions ? Second : First));
 	}
 
+	if (bIsCapturing)
+	{
+		CaptureSteps(Test, Workload, Agents, Events);
+	}
+	else
+	{
+		MeasureSteps(Test, Workload, Agents, Events);
+	}
+
+	for (const std::unique_ptr<FHfsmInstance>& Agent : Agents)
+	{
+		Test.TestTrue(TEXT("Benchmark instance stops cleanly"), FHfsmRuntime::Stop(*Agent).Status == EHfsmStatus::Idle);
+	}
+}
+
+void FHfsmBenchmarkRunner::MeasureSteps(
+	FAutomationTestBase& Test, const FHfsmBenchmarkCase& Workload, const FAgents& Agents, const FHfsmEventMask Events)
+{
 	std::array<double, Samples> Times{};
 	std::size_t Checksum = 0;
+	const std::size_t AgentCount = Agents.size();
 	const std::size_t BatchSteps = Sweeps * AgentCount;
 	for (double& Time : Times)
 	{
 		const double Begin = FPlatformTime::Seconds();
-		Checksum += RunBatch(Agents, Events);
+		Checksum += RunBatch(Agents, Events, Sweeps);
 		Time = (FPlatformTime::Seconds() - Begin) * MicrosPerSecond / static_cast<double>(BatchSteps);
 	}
 	const std::size_t Expected =
@@ -126,11 +160,63 @@ void FHfsmBenchmarkRunner::Run(
 	Test.AddInfo(FString::Printf(TEXT("NexusHFSM %s agents=%llu instance_bytes=%llu median_us=%.4f p95_us=%.4f"),
 		Workload.Label, static_cast<unsigned long long>(AgentCount), static_cast<unsigned long long>(InstanceBytes),
 		Times[Median], Times[P95]));
+}
 
-	for (const std::unique_ptr<FHfsmInstance>& Agent : Agents)
+void FHfsmBenchmarkRunner::CaptureSteps(
+	FAutomationTestBase& Test, const FHfsmBenchmarkCase& Workload, const FAgents& Agents, const FHfsmEventMask Events)
+{
+	const FString Region = FString::Printf(TEXT("NexusHFSM_%s"), Workload.Label);
+	constexpr std::size_t CaptureSweeps = 16;
+	std::size_t Checksum = 0;
+	TRACE_BEGIN_REGION(*Region)
 	{
-		Test.TestTrue(TEXT("Benchmark instance stops cleanly"), FHfsmRuntime::Stop(*Agent).Status == EHfsmStatus::Idle);
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Region);
+		Checksum = RunBatch(Agents, Events, CaptureSweeps);
 	}
+	TRACE_END_REGION(*Region)
+	const std::size_t Steps = CaptureSweeps * Agents.size();
+	const std::size_t Expected = Workload.bHasTransitions ? (Steps / 2) * (First + Second) : Steps * First;
+	Test.TestTrue(TEXT("Traced path sequence matches workload"), Checksum == Expected);
+}
+
+void FHfsmBenchmarkRunner::CaptureReadyFilter(FAutomationTestBase& Test)
+{
+	constexpr std::size_t Agents = FHfsmReadyFilter::MaxAgents;
+	constexpr std::size_t WakeStride = 16;
+	constexpr std::size_t Batches = 1024;
+	std::array<FHfsmEventMask, Agents> Interests{};
+	std::array<FHfsmEventMask, Agents> Events{};
+	Interests.fill(Flip);
+	for (std::size_t Index = 0; Index < Events.size(); Index += WakeStride)
+	{
+		Events[Index] = Flip;
+	}
+	const FHfsmReadinessBatch Batch{Interests, Events};
+	constexpr const TCHAR* Region = TEXT("NexusHFSM_BatchSparse");
+	std::size_t ReadyCount = 0;
+	TRACE_BEGIN_REGION(Region)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(Region);
+		for (std::size_t Index = 0; Index < Batches; ++Index)
+		{
+			ReadyCount += static_cast<std::size_t>(std::popcount(FHfsmReadyFilter::GetReadyMask(Batch).value_or(0)));
+		}
+	}
+	TRACE_END_REGION(Region)
+	Test.TestTrue(
+		TEXT("Traced batches produce the expected sparse mask"), ReadyCount == Batches * (Agents / WakeStride));
+}
+
+bool FHfsmInsightsTest::RunTest(const FString&)
+{
+	constexpr FHfsmEventMask Wake = 2;
+	constexpr std::size_t Agents = 1024;
+	FHfsmBenchmarkRunner::Run(*this, {TEXT("Runnable"), {EHfsmTaskStatus::Running}}, Agents, true);
+	FHfsmBenchmarkRunner::Run(*this, {TEXT("Waiting"), {EHfsmTaskStatus::Waiting, Wake}}, Agents, true);
+	FHfsmBenchmarkRunner::Run(*this, {TEXT("ParkedWake"), {EHfsmTaskStatus::Waiting, Wake}, false, Wake}, Agents, true);
+	FHfsmBenchmarkRunner::Run(*this, {TEXT("TransitionHeavy"), {EHfsmTaskStatus::Running}, true}, Agents, true);
+	FHfsmBenchmarkRunner::CaptureReadyFilter(*this);
+	return true;
 }
 
 bool FHfsmBenchmarkTest::RunTest(const FString&)

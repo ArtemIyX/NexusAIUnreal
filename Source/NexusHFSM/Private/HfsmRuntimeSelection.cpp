@@ -1,5 +1,7 @@
 #include "Hfsm/HfsmRuntime.h"
 
+#include "HfsmInsights.h"
+
 #include "Data/Structs/HfsmCandidate.h"
 #include "Data/Structs/HfsmStateLookup.h"
 
@@ -7,6 +9,7 @@ namespace Nexus::HFSM
 {
 FHfsmCandidate FHfsmRuntime::SelectTransition(const FHfsmInstance& Instance, const FHfsmEventMask Events) noexcept
 {
+	NEXUSHFSM_CPU_SCOPE(NexusHFSM_SelectTransition);
 	const FHfsmProgram& Program = *Instance.Program;
 	std::array<FHfsmCandidate, FHfsmLimits::MaxDepth> Candidates{};
 	for (std::size_t Depth = 0; Depth < Instance.PathSize; ++Depth)
@@ -114,6 +117,7 @@ bool FHfsmRuntime::PassesGuard(
 		return true;
 	}
 
+	NEXUSHFSM_CPU_DETAIL_SCOPE(NexusHFSM_EvaluateGuard);
 	const FHfsmGuard Guard = Program.Guards[Transition.Guard];
 	while (true)
 	{

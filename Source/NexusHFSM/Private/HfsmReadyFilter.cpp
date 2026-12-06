@@ -1,5 +1,7 @@
 #include "Hfsm/HfsmReadyFilter.h"
 
+#include "HfsmInsights.h"
+
 #if (defined(_M_X64) || defined(__x86_64__)) && !defined(NEXUSHFSM_DISABLE_SIMD)
 #define NEXUSHFSM_HAS_AVX2_KERNEL 1
 #include <immintrin.h>
@@ -19,6 +21,7 @@ namespace Nexus::HFSM
 {
 std::optional<FHfsmReadyMask> FHfsmReadyFilter::GetReadyMask(const FHfsmReadinessBatch& Batch) noexcept
 {
+	NEXUSHFSM_CPU_SCOPE(NexusHFSM_ReadyFilter);
 	const std::size_t Count = Batch.Events.size();
 	if (Count != Batch.EventInterests.size() || Count > MaxAgents)
 	{
@@ -39,10 +42,12 @@ std::optional<FHfsmReadyMask> FHfsmReadyFilter::GetReadyMask(const FHfsmReadines
 		static const bool bHasAvx2 = DetectAvx2();
 		if (bHasAvx2)
 		{
+			NEXUSHFSM_CPU_DETAIL_SCOPE(NexusHFSM_ReadyAvx2);
 			return MustStep | MatchEventsAvx2(Batch);
 		}
 	}
 #endif
+	NEXUSHFSM_CPU_DETAIL_SCOPE(NexusHFSM_ReadyScalar);
 	return MustStep | MatchEventsScalar(Batch, 0);
 }
 

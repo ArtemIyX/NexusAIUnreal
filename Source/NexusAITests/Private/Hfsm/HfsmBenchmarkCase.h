@@ -13,6 +13,7 @@ struct FHfsmBenchmarkCase
 	const TCHAR* Label;
 	FHfsmTaskResult TickResult;
 	bool bHasTransitions = false;
+	FHfsmEventMask StepEvents = 0;
 };
 }
 

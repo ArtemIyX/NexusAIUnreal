@@ -1,11 +1,14 @@
 #include "Hfsm/HfsmRuntime.h"
 
+#include "HfsmInsights.h"
+
 #include "Data/Structs/HfsmStateLookup.h"
 
 namespace Nexus::HFSM
 {
 void FHfsmRuntime::ChangePath(FHfsmInstance& Instance, const FHfsmStateId Target, const FHfsmEventMask Events) noexcept
 {
+	NEXUSHFSM_CPU_SCOPE(NexusHFSM_ChangePath);
 	const FHfsmProgram& Program = *Instance.Program;
 	const FHfsmStateLookup& TargetLookup = Program.Lookup[Target];
 	FHfsmStateId StateId = TargetLookup.InitialLeaf;
@@ -33,6 +36,7 @@ void FHfsmRuntime::ChangePath(FHfsmInstance& Instance, const FHfsmStateId Target
 
 void FHfsmRuntime::EnterState(FHfsmInstance& Instance, const FHfsmStateId StateId, const FHfsmEventMask Events) noexcept
 {
+	NEXUSHFSM_CPU_DETAIL_SCOPE(NexusHFSM_EnterState);
 	const FHfsmProgram& Program = *Instance.Program;
 	const FHfsmState& State = Program.States[StateId];
 	Instance.ActivePath[Instance.PathSize] = StateId;
@@ -50,6 +54,7 @@ void FHfsmRuntime::ExitSuffix(FHfsmInstance& Instance, const std::size_t Retaine
 	const EHfsmExitReason Reason) noexcept
 {
 	const FHfsmProgram& Program = *Instance.Program;
+	NEXUSHFSM_CPU_DETAIL_SCOPE(NexusHFSM_ExitSuffix);
 	while (Instance.PathSize > RetainedDepth)
 	{
 		const std::size_t Depth = Instance.PathSize - 1;

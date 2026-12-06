@@ -1,5 +1,7 @@
 #include "Hfsm/HfsmRuntime.h"
 
+#include "HfsmInsights.h"
+
 #include "Data/Structs/HfsmCandidate.h"
 
 namespace Nexus::HFSM
@@ -27,6 +29,7 @@ FHfsmResult FHfsmRuntime::Start(const FHfsmProgram& Program, FHfsmInstance& Inst
 
 FHfsmResult FHfsmRuntime::Step(FHfsmInstance& Instance, const FHfsmEventMask Events) noexcept
 {
+	NEXUSHFSM_CPU_SCOPE(NexusHFSM_Step);
 	if (Instance.Program == nullptr)
 	{
 		return {};
@@ -34,6 +37,7 @@ FHfsmResult FHfsmRuntime::Step(FHfsmInstance& Instance, const FHfsmEventMask Eve
 
 	if (Instance.bIsParked && (Instance.ParkedEvents & Events) == 0)
 	{
+		NEXUSHFSM_CPU_DETAIL_SCOPE(NexusHFSM_ParkedEarlyOut);
 		return {EHfsmStatus::Waiting, GetActiveLeaf(Instance)};
 	}
 
