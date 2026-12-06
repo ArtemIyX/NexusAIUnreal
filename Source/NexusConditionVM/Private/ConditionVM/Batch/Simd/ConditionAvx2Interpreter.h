@@ -3,11 +3,13 @@
 #include "ConditionVM/Batch/ConditionBatchPlatform.h"
 
 #if NEXUSCONDITIONVM_HAS_AVX2
+#include "ConditionAvx2Ops.h"
 #include "ConditionAvx2Stack.h"
 #include "ConditionVM/Batch/ConditionBatchPacket.h"
 #include "ConditionVM/Batch/ConditionBatchStaging.h"
 #include "ConditionVM/Bytecode/ConditionInstruction.h"
 #include "ConditionVM/Data/Enums/ConditionOpcode.h"
+#include "ConditionVM/ConditionVmInsights.h"
 
 #include <cstring>
 #include <immintrin.h>
@@ -70,6 +72,39 @@ private:
 		return Value;
 	}
 
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+	[[nodiscard]] NEXUSCONDITIONVM_AVX2_INLINE bool LoadFullFloatPacket(
+		const FConditionInstruction& Instruction, FConditionBatchPacket::FInputs Inputs, __m256i& OutValue) noexcept
+	{
+		NEXUSCONDITIONVM_CPU_DETAIL_SCOPE(NexusConditionVM_BlackboardStaging);
+		const bool bIsSquad = Instruction.Opcode == EConditionOpcode::LoadSquadFloat32;
+		__m256i Value;
+		if (bIsSquad && Inputs.SharedSquad != nullptr)
+		{
+			std::int32_t Word;
+			std::memcpy(&Word, Inputs.SharedSquad + Instruction.Immediate, sizeof(Word));
+			Value = _mm256_set1_epi32(Word);
+		}
+		else
+		{
+			const FConditionBatchBindings::FBases& Bases = bIsSquad ? Inputs.Squad : Inputs.Agent;
+			FConditionBatchPacket::FWords Words;
+			for (std::size_t Lane = 0; Lane < Bases.size(); ++Lane)
+			{
+				std::memcpy(&Words[Lane], Bases[Lane] + Instruction.Immediate, sizeof(Words[Lane]));
+			}
+			Value = LoadWords(Words);
+		}
+
+		// Preflight validated all pointers. Check raw bits before a lane can use them as a float.
+		const __m256i Exponent = _mm256_set1_epi32(0x7F800000);
+		const __m256i Invalid = _mm256_cmpeq_epi32(_mm256_and_si256(Value, Exponent), Exponent);
+		ActiveLanes = FConditionBatchPacket::AllLanes ^ FConditionAvx2Ops::ExtractLaneMask(Invalid);
+		OutValue = _mm256_andnot_si256(Invalid, Value);
+		return ActiveLanes != 0;
+	}
+#endif
+
 	[[nodiscard]] NEXUSCONDITIONVM_AVX2_INLINE bool LoadBoardOperand(
 		const FConditionInstruction& Instruction, FConditionBatchPacket::FInputs Inputs, __m256i& OutValue) noexcept
 	{
@@ -79,6 +114,12 @@ private:
 			const std::uint32_t* const Words = Inputs.ColumnWords + Instruction.Column * Inputs.ColumnStride;
 			std::memcpy(&OutValue, Words, sizeof(OutValue));
 			return true;
+		}
+		if (ActiveLanes == FConditionBatchPacket::AllLanes
+			&& (Instruction.Opcode == EConditionOpcode::LoadAgentFloat32
+				|| Instruction.Opcode == EConditionOpcode::LoadSquadFloat32))
+		{
+			return LoadFullFloatPacket(Instruction, Inputs, OutValue);
 		}
 #endif
 		FConditionBatchPacket::FWords Words;

@@ -14,6 +14,7 @@
 #include "ConditionVM/Data/Structs/ConditionTraceResult.h"
 
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -101,6 +102,9 @@ public:
 	[[nodiscard]] FConditionInstructionIndex GetBatchFusionCount() const noexcept { return BatchFusionCount; }
 
 private:
+	[[nodiscard]] static std::optional<bool> FoldLiteralBoolean(
+		std::span<const FConditionInstruction> Pending) noexcept;
+
 	[[nodiscard]] static FConditionInstructionIndex AssignBatchColumns(
 		std::span<FConditionInstruction> Pending) noexcept;
 
@@ -131,5 +135,6 @@ private:
 	FConditionStackDepth MaxStackDepth = 0;
 	bool bIsPrepared = false;
 	bool bIsBranchless = false;
+	std::optional<bool> BatchLiteralResult;
 };
 }

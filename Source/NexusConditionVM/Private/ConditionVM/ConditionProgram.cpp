@@ -1,10 +1,12 @@
 #include "ConditionVM/ConditionProgram.h"
 
 #include "ConditionVM/Batch/ConditionBatchFusionPlanner.h"
+#include "ConditionVM/Batch/ConditionBatchPlatform.h"
 #include "ConditionVM/Bytecode/ConditionBlackboardBinder.h"
 #include "ConditionVM/Bytecode/ConditionDecoder.h"
 #include "ConditionVM/Bytecode/ConditionInstruction.h"
 #include "ConditionVM/Bytecode/ConditionStackVerifier.h"
+#include "ConditionVM/Scalar/ConditionInterpreter.h"
 
 #include <utility>
 
@@ -69,6 +71,13 @@ FConditionPrepareDiagnostic FConditionProgram::Prepare(
 	}
 	BatchFusionCount = bHasBranch ? 0 : FConditionBatchFusionPlanner::Mark(Pending);
 	BatchColumnCount = bHasBranch ? 0 : AssignBatchColumns(Pending);
+#if NEXUSCONDITIONVM_BATCH_MODE == 2
+	if (!bHasBranch && Definition.ResultKind == EConditionResultKind::Bool && PendingBindings.Agent == nullptr
+		&& PendingBindings.Squad == nullptr)
+	{
+		BatchLiteralResult = FoldLiteralBoolean(Pending);
+	}
+#endif
 	Instructions = std::move(Pending);
 	Layouts = PendingBindings;
 	ResultKind = Definition.ResultKind;
@@ -76,6 +85,31 @@ FConditionPrepareDiagnostic FConditionProgram::Prepare(
 	bIsBranchless = !bHasBranch;
 	bIsPrepared = true;
 	return {};
+}
+
+std::optional<bool> FConditionProgram::FoldLiteralBoolean(const std::span<const FConditionInstruction> Pending) noexcept
+{
+	// Preparation has no floating-point environment requirement.
+	for (const FConditionInstruction& Instruction : Pending)
+	{
+		const EConditionOpcode Opcode = Instruction.Opcode;
+		const bool bIsComparison =
+			Opcode >= EConditionOpcode::CompareLess && Opcode <= EConditionOpcode::CompareNotEqual;
+		const bool bIsLogical = Opcode >= EConditionOpcode::And && Opcode <= EConditionOpcode::Not;
+		if (Opcode != EConditionOpcode::PushBool && Opcode != EConditionOpcode::PushInt32
+			&& Opcode != EConditionOpcode::Return && !bIsComparison && !bIsLogical)
+		{
+			return std::nullopt;
+		}
+	}
+	const FConditionContext Context;
+	FConditionInterpreter Interpreter(Context);
+	FConditionValue Value;
+	if (Interpreter.Evaluate(Pending, Value).Error != EConditionEvalError::None)
+	{
+		return std::nullopt;
+	}
+	return std::get<bool>(Value);
 }
 
 FConditionInstructionIndex FConditionProgram::GetInstructionCount() const noexcept

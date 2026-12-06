@@ -80,6 +80,19 @@ bool FConditionProgram::EvaluateBatchTyped(const std::span<const FConditionConte
 		std::is_same_v<T, bool> ? EConditionResultKind::Bool : EConditionResultKind::Float32;
 	constexpr std::size_t Width = FConditionBatchPacket::LaneCount;
 	const bool bHasMatchingProgram = bIsPrepared && ResultKind == Kind;
+#if NEXUSCONDITIONVM_BATCH_MODE == 2
+	if constexpr (std::is_same_v<T, bool>)
+	{
+		if (BatchLiteralResult.has_value())
+		{
+			for (std::size_t Lane = 0; Lane < Contexts.size(); ++Lane)
+			{
+				Output.StoreSuccess(Lane, *BatchLiteralResult);
+			}
+			return true;
+		}
+	}
+#endif
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
 	const bool bCanVectorize = Contexts.size() >= Width && bHasMatchingProgram && FConditionBatchBackend::CanUseAvx2();
 #else

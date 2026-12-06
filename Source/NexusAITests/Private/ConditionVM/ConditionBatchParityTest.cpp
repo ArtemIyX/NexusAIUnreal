@@ -19,6 +19,7 @@ class FConditionBatchParity
 {
 public:
 	template <typename T> [[nodiscard]] static bool Check(EConditionBatchWorkload Workload);
+	[[nodiscard]] static bool CheckLiteralAndEventResults();
 
 private:
 	template <typename T>
@@ -103,9 +104,56 @@ template <typename T> bool FConditionBatchParity::IsSame(const T Left, const T R
 	}
 }
 
+bool FConditionBatchParity::CheckLiteralAndEventResults()
+{
+	using EOp = EConditionOpcode;
+	constexpr std::array<std::uint8_t, 3> LiteralFalse{
+		static_cast<std::uint8_t>(EOp::PushBool), 0, static_cast<std::uint8_t>(EOp::Return)};
+	constexpr std::array<std::uint8_t, 6> Event{
+		static_cast<std::uint8_t>(EOp::EventSet), 1, 0, 0, 0, static_cast<std::uint8_t>(EOp::Return)};
+	constexpr std::size_t LaneCount = 8;
+	FConditionProgram LiteralProgram;
+	FConditionProgram EventProgram;
+	if (LiteralProgram
+				.Prepare({FConditionAbi::Version, EConditionResultKind::Bool, std::as_bytes(std::span{LiteralFalse})})
+				.Error
+			!= EConditionPrepareError::None
+		|| EventProgram.Prepare({FConditionAbi::Version, EConditionResultKind::Bool, std::as_bytes(std::span{Event})})
+				   .Error
+			   != EConditionPrepareError::None)
+	{
+		return false;
+	}
+	std::array<FConditionContext, LaneCount> Contexts{};
+	std::array<FConditionBatchLane<bool>, LaneCount> LiteralLanes{};
+	std::array<bool, LaneCount> EventValues{};
+	for (std::size_t Lane = 0; Lane < LaneCount; ++Lane)
+	{
+		Contexts[Lane].PendingEvents = static_cast<std::uint32_t>(Lane % 2);
+		LiteralLanes[Lane] = {true, {EConditionEvalError::DivisionByZero}};
+	}
+	const FConditionBatchValuesResult EventResult = EventProgram.EvaluateBatchValues(Contexts, EventValues);
+	if (!LiteralProgram.EvaluateBatch(Contexts, LiteralLanes) || !EventResult.bHasValueCapacity
+		|| EventResult.FailureCount != 0)
+	{
+		return false;
+	}
+	for (std::size_t Lane = 0; Lane < LaneCount; ++Lane)
+	{
+		if (LiteralLanes[Lane].Value || LiteralLanes[Lane].Diagnostic.Error != EConditionEvalError::None
+			|| EventValues[Lane] != (Contexts[Lane].PendingEvents != 0))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool FConditionBatchParityTest::RunTest(const FString&)
 {
-	bool bHasPassed = TestTrue(TEXT("Bool literals agree with scalar including packet tails"),
+	bool bHasPassed = TestTrue(TEXT("False literals clear lane diagnostics and event results remain lane-dependent"),
+		FConditionBatchParity::CheckLiteralAndEventResults());
+	bHasPassed &= TestTrue(TEXT("Bool literals agree with scalar including packet tails"),
 		FConditionBatchParity::Check<bool>(EConditionBatchWorkload::LiteralBool));
 	bHasPassed &= TestTrue(TEXT("Agent and Squad Bool and Int32/Float comparisons agree with scalar"),
 		FConditionBatchParity::Check<bool>(EConditionBatchWorkload::BlackboardBool));
