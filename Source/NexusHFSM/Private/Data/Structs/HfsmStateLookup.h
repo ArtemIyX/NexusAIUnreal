@@ -13,5 +13,6 @@ struct FHfsmStateLookup
 	FHfsmEventMask TransitionEvents = 0;
 	bool bHasChild = false;
 	bool bHasPollingTransition = false;
+	bool bHasPathTransitions = false;
 };
 }

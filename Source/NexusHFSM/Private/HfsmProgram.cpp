@@ -40,6 +40,10 @@ FHfsmDiagnostic FHfsmProgram::Prepare(const FHfsmProgramDefinition& Definition)
 	std::vector<FHfsmGuard> NextGuards(Definition.Guards.begin(), Definition.Guards.end());
 	std::vector<FHfsmTransition> NextTransitions(Definition.Transitions.begin(), Definition.Transitions.end());
 	std::vector<FHfsmTransitionId> NextRankedTransitions = BuildTransitions(NextTransitions, NextLookup);
+	if (!NextTransitions.empty())
+	{
+		BuildPathTransitionFlags(NextStates, NextLookup);
+	}
 	States.swap(NextStates);
 	Bindings.swap(NextBindings);
 	Tasks.swap(NextTasks);

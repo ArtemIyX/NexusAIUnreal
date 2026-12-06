@@ -12,7 +12,8 @@ void FHfsmRuntime::ChangePath(FHfsmInstance& Instance, const FHfsmStateId Target
 	const FHfsmProgram& Program = *Instance.Program;
 	const FHfsmStateLookup& TargetLookup = Program.Lookup[Target];
 	FHfsmStateId StateId = TargetLookup.InitialLeaf;
-	const std::size_t DesiredSize = Program.Lookup[StateId].Depth;
+	const FHfsmStateLookup& LeafLookup = Program.Lookup[StateId];
+	const std::size_t DesiredSize = LeafLookup.Depth;
 	std::array<FHfsmStateId, FHfsmLimits::MaxDepth> Desired{};
 	for (std::size_t Depth = DesiredSize; Depth > 0; --Depth)
 	{
@@ -32,6 +33,7 @@ void FHfsmRuntime::ChangePath(FHfsmInstance& Instance, const FHfsmStateId Target
 	{
 		EnterState(Instance, Desired[Depth], Events);
 	}
+	Instance.bHasActiveTransitions = LeafLookup.bHasPathTransitions;
 }
 
 void FHfsmRuntime::EnterState(FHfsmInstance& Instance, const FHfsmStateId StateId, const FHfsmEventMask Events) noexcept

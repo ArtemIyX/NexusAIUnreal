@@ -35,6 +35,7 @@ private:
 		std::span<const FHfsmState> States, std::vector<FHfsmStateLookup>& Lookup, FHfsmStateId& Root);
 	[[nodiscard]] static std::vector<FHfsmTransitionId> BuildTransitions(
 		std::span<const FHfsmTransition> Definition, std::vector<FHfsmStateLookup>& Lookup);
+	static void BuildPathTransitionFlags(std::span<const FHfsmState> States, std::vector<FHfsmStateLookup>& Lookup);
 	[[nodiscard]] bool IsPrepared() const noexcept { return !States.empty(); }
 
 	std::vector<FHfsmState> States;

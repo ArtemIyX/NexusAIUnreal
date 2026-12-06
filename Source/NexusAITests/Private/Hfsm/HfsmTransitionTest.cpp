@@ -16,6 +16,7 @@ class FHfsmTransitionCases
 public:
 	static void RunRanking(FAutomationTestBase& Test);
 	static void RunPathChanges(FAutomationTestBase& Test);
+	static void RunTransitionFreePath(FAutomationTestBase& Test);
 
 private:
 	static bool RejectGuard(const void* Context, const FHfsmGuardArgs& Args) noexcept;
@@ -148,10 +149,47 @@ void FHfsmTransitionCases::RunPathChanges(FAutomationTestBase& Test)
 		FHfsmRuntime::Stop(Instance).Status == EHfsmStatus::Idle && Host.IsClean());
 }
 
+void FHfsmTransitionCases::RunTransitionFreePath(FAutomationTestBase& Test)
+{
+	using FHost = FHfsmTestHost;
+	constexpr std::array<FHfsmTransition, 1> Transitions{{
+		{FHost::Branch, FHost::Other, EHfsmTrigger::Event, FHost::Wake},
+	}};
+	FHfsmProgram Program;
+	if (!Test.TestTrue(TEXT("One-branch transition program prepares"),
+			Program.Prepare(FHost::MakeProgram(Transitions)).Error == EHfsmValidationError::None))
+	{
+		return;
+	}
+
+	FHost Host;
+	FHfsmInstance Instance{Program.GetRequiredBindingCount()};
+	for (const int Pass : {1, 2})
+	{
+		Test.TestTrue(FString::Printf(TEXT("Pass %d starts on the branch with a transition"), Pass),
+			FHfsmRuntime::Start(Program, Instance, &Host).ActiveLeaf == FHost::Leaf);
+		const FHfsmResult Moved = FHfsmRuntime::Step(Instance, FHost::Wake);
+		Test.TestTrue(TEXT("Leaf still evaluates its ancestor's transition"),
+			Moved.Transition == 0 && Moved.ActiveLeaf == FHost::Other);
+		Host.Trace.clear();
+		const FHfsmResult Stayed = FHfsmRuntime::Step(Instance, FHost::Wake);
+		constexpr std::array<FHfsmTraceEntry, 2> Ticks{{
+			{FHost::Ticked, FHost::Root, FHost::RootBinding, FHost::Wake},
+			{FHost::Ticked, FHost::Other, FHost::OtherBinding, FHost::Wake},
+		}};
+		Test.TestTrue(TEXT("Transition-free path still ticks its active tasks in order"),
+			Stayed.Transition == FHfsmLimits::InvalidId && Stayed.ActiveLeaf == FHost::Other
+				&& std::ranges::equal(Host.Trace, Ticks));
+		Test.TestTrue(TEXT("Transition-free path stops cleanly"),
+			FHfsmRuntime::Stop(Instance).Status == EHfsmStatus::Idle && Host.IsClean());
+	}
+}
+
 bool FHfsmTransitionTest::RunTest(const FString&)
 {
 	FHfsmTransitionCases::RunRanking(*this);
 	FHfsmTransitionCases::RunPathChanges(*this);
+	FHfsmTransitionCases::RunTransitionFreePath(*this);
 	return true;
 }
 }

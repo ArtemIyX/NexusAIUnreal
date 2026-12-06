@@ -78,4 +78,18 @@ FHfsmDiagnostic FHfsmProgram::BuildHierarchy(
 	}
 	return {};
 }
+
+void FHfsmProgram::BuildPathTransitionFlags(
+	const std::span<const FHfsmState> States, std::vector<FHfsmStateLookup>& Lookup)
+{
+	for (FHfsmStateId StateId = 0; StateId < States.size(); ++StateId)
+	{
+		FHfsmStateId Source = StateId;
+		while (Source != FHfsmLimits::InvalidId && Lookup[Source].TransitionCount == 0)
+		{
+			Source = States[Source].Parent;
+		}
+		Lookup[StateId].bHasPathTransitions = Source != FHfsmLimits::InvalidId;
+	}
+}
 }

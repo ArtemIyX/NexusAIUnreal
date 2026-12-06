@@ -48,5 +48,6 @@ private:
 	std::size_t PathSize = 0;
 	FHfsmEventMask ParkedEvents = 0;
 	bool bIsParked = false;
+	bool bHasActiveTransitions = false;
 };
 }

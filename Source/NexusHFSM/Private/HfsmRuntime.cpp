@@ -41,7 +41,8 @@ FHfsmResult FHfsmRuntime::Step(FHfsmInstance& Instance, const FHfsmEventMask Eve
 		return {EHfsmStatus::Waiting, GetActiveLeaf(Instance)};
 	}
 
-	const FHfsmCandidate Candidate = SelectTransition(Instance, Events);
+	const FHfsmCandidate Candidate =
+		Instance.bHasActiveTransitions ? SelectTransition(Instance, Events) : FHfsmCandidate{};
 	Instance.PendingCompletions.fill(EHfsmTaskStatus::Inactive);
 	if (Candidate.Transition != FHfsmLimits::InvalidId)
 	{
@@ -68,6 +69,7 @@ FHfsmResult FHfsmRuntime::Stop(FHfsmInstance& Instance, const EHfsmExitReason Re
 		Instance.Program = nullptr;
 		Instance.Host = nullptr;
 		Instance.bIsParked = false;
+		Instance.bHasActiveTransitions = false;
 		Instance.ParkedEvents = 0;
 	}
 	return {};
