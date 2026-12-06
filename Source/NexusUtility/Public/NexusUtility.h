@@ -5,7 +5,7 @@
 
 namespace Nexus::Utility
 {
-class FNexusUtilityModule : public IModuleInterface
+class NEXUSUTILITY_API FNexusUtilityModule : public IModuleInterface
 {
 public:
     virtual void StartupModule() override;
