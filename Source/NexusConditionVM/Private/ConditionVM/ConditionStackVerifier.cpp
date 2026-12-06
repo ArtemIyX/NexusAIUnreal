@@ -6,7 +6,7 @@
 
 namespace Nexus::ConditionVM
 {
-FConditionPrepareDiagnostic FConditionStackVerifier::Verify(const std::span<const FConditionInstruction> Instructions,
+FConditionPrepareDiagnostic FConditionStackVerifier::Verify(const std::span<FConditionInstruction> Instructions,
 	const EConditionResultKind ResultKind, FConditionStackDepth& OutMaxDepth) noexcept
 {
 	FIncoming Incoming{};
@@ -16,7 +16,7 @@ FConditionPrepareDiagnostic FConditionStackVerifier::Verify(const std::span<cons
 	FConditionStackDepth MaxDepth = 0;
 	for (FConditionInstructionIndex Index = 0; Index < Instructions.size(); ++Index)
 	{
-		const FConditionInstruction& Instruction = Instructions[Index];
+		FConditionInstruction& Instruction = Instructions[Index];
 		FConditionStackState State = Incoming[Index];
 		if (!State.bIsReachable)
 		{

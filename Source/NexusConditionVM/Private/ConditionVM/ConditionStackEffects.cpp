@@ -4,8 +4,8 @@
 
 namespace Nexus::ConditionVM
 {
-EConditionPrepareError FConditionStackVerifier::Apply(const FConditionInstruction& Instruction,
-	const EConditionValueType ReturnType, FConditionStackState& State) noexcept
+EConditionPrepareError FConditionStackVerifier::Apply(
+	FConditionInstruction& Instruction, const EConditionValueType ReturnType, FConditionStackState& State) noexcept
 {
 	switch (Instruction.Opcode)
 	{
@@ -28,7 +28,7 @@ EConditionPrepareError FConditionStackVerifier::Apply(const FConditionInstructio
 		case EConditionOpcode::CompareGreaterEqual:
 		case EConditionOpcode::CompareEqual:
 		case EConditionOpcode::CompareNotEqual:
-			return ApplyComparison(State, Instruction.Opcode);
+			return ApplyComparison(State, Instruction);
 		case EConditionOpcode::Add:
 		case EConditionOpcode::Subtract:
 		case EConditionOpcode::Multiply:
@@ -98,7 +98,7 @@ EConditionPrepareError FConditionStackVerifier::ApplyTyped(
 }
 
 EConditionPrepareError FConditionStackVerifier::ApplyComparison(
-	FConditionStackState& State, const EConditionOpcode Opcode) noexcept
+	FConditionStackState& State, FConditionInstruction& Instruction) noexcept
 {
 	if (State.Depth < Binary)
 	{
@@ -107,11 +107,12 @@ EConditionPrepareError FConditionStackVerifier::ApplyComparison(
 	const EConditionValueType Left = State.Types[State.Depth - Binary];
 	const EConditionValueType Right = State.Types[State.Depth - Unary];
 	if (Left != Right
-		|| (Left == EConditionValueType::Bool && Opcode != EConditionOpcode::CompareEqual
-			&& Opcode != EConditionOpcode::CompareNotEqual))
+		|| (Left == EConditionValueType::Bool && Instruction.Opcode != EConditionOpcode::CompareEqual
+			&& Instruction.Opcode != EConditionOpcode::CompareNotEqual))
 	{
 		return EConditionPrepareError::StackTypeMismatch;
 	}
+	Instruction.ComparisonType = Left;
 	--State.Depth;
 	State.Types[State.Depth - Unary] = EConditionValueType::Bool;
 	return EConditionPrepareError::None;

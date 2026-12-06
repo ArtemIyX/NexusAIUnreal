@@ -39,7 +39,10 @@ FConditionPrepareDiagnostic FConditionDecoder::Decode(
 		{
 			return {EConditionPrepareError::NonTerminalReturn, Start, Opcode};
 		}
-		const FConditionInstruction Instruction{Start, Opcode, FConditionInstruction::InvalidTarget, Immediate, {}};
+		FConditionInstruction Instruction;
+		Instruction.Offset = Start;
+		Instruction.Opcode = Opcode;
+		Instruction.Immediate = Immediate;
 		const FConditionPrepareDiagnostic Literal = CheckLiteral(Instruction);
 		if (Literal.Error != EConditionPrepareError::None)
 		{

@@ -14,7 +14,7 @@ struct FConditionInstruction;
 class FConditionStackVerifier
 {
 public:
-	[[nodiscard]] static FConditionPrepareDiagnostic Verify(std::span<const FConditionInstruction> Instructions,
+	[[nodiscard]] static FConditionPrepareDiagnostic Verify(std::span<FConditionInstruction> Instructions,
 		EConditionResultKind ResultKind, FConditionStackDepth& OutMaxDepth) noexcept;
 
 private:
@@ -23,12 +23,12 @@ private:
 	static constexpr FConditionStackDepth Binary = 2;
 
 	[[nodiscard]] static EConditionPrepareError Apply(
-		const FConditionInstruction& Instruction, EConditionValueType ReturnType, FConditionStackState& State) noexcept;
+		FConditionInstruction& Instruction, EConditionValueType ReturnType, FConditionStackState& State) noexcept;
 	[[nodiscard]] static EConditionPrepareError Push(FConditionStackState& State, EConditionValueType Type) noexcept;
 	[[nodiscard]] static EConditionPrepareError ApplyTyped(
 		FConditionStackState& State, EConditionValueType Type, FConditionStackDepth Arity) noexcept;
 	[[nodiscard]] static EConditionPrepareError ApplyComparison(
-		FConditionStackState& State, EConditionOpcode Opcode) noexcept;
+		FConditionStackState& State, FConditionInstruction& Instruction) noexcept;
 	[[nodiscard]] static FConditionPrepareDiagnostic Propagate(const FConditionInstruction& Instruction,
 		FConditionInstructionIndex Index, const FConditionStackState& Source, FIncoming& Incoming) noexcept;
 	[[nodiscard]] static bool Merge(const FConditionStackState& Source, FConditionStackState& Destination) noexcept;

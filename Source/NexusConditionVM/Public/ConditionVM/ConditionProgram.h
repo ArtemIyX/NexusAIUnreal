@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ConditionVM/ConditionApi.h"
+#include "ConditionVM/Data/Structs/ConditionBatchLane.h"
 #include "ConditionVM/Data/Structs/ConditionContext.h"
 #include "ConditionVM/Data/Structs/ConditionInstructionInfo.h"
 #include "ConditionVM/Data/Structs/ConditionLayoutBindings.h"
@@ -55,7 +56,27 @@ public:
 	[[nodiscard]] NEXUSCONDITIONVM_API FConditionTraceResult EvaluateTraced(
 		const FConditionContext& Context, float& OutResult, std::span<FConditionTraceEntry> Trace) const noexcept;
 
+	// False indicates insufficient output capacity and leaves all lanes unchanged.
+	// Each evaluated lane receives a diagnostic. Failed lanes retain their previous value.
+	// All input views must remain valid during the call, with disjoint output and Blackboard storage.
+	[[nodiscard]] NEXUSCONDITIONVM_API bool EvaluateBatch(
+		std::span<const FConditionContext> Contexts, std::span<FConditionBatchLane<bool>> OutLanes) const noexcept;
+	[[nodiscard]] NEXUSCONDITIONVM_API bool EvaluateBatch(
+		std::span<const FConditionContext> Contexts, std::span<FConditionBatchLane<float>> OutLanes) const noexcept;
+
+	// Reports SIMD eligibility on this build and host. Individual packets may use scalar evaluation.
+	[[nodiscard]] NEXUSCONDITIONVM_API bool CanUseBatchSimd() const noexcept;
+
 private:
+	template <typename T>
+	[[nodiscard]] bool EvaluateBatchTyped(
+		std::span<const FConditionContext> Contexts, std::span<FConditionBatchLane<T>> OutLanes) const noexcept;
+	template <typename T>
+	void EvaluateBatchScalar(
+		std::span<const FConditionContext> Contexts, std::span<FConditionBatchLane<T>> OutLanes) const noexcept;
+	[[nodiscard]] bool CheckPacketInputs(
+		std::span<const FConditionContext> Contexts, EConditionResultKind Kind) const noexcept;
+
 	[[nodiscard]] FConditionEvalDiagnostic CheckInputs(
 		const FConditionContext& Context, EConditionResultKind Kind) const noexcept;
 
@@ -70,5 +91,6 @@ private:
 	EConditionResultKind ResultKind = EConditionResultKind::Bool;
 	FConditionStackDepth MaxStackDepth = 0;
 	bool bIsPrepared = false;
+	bool bIsBranchless = false;
 };
 }

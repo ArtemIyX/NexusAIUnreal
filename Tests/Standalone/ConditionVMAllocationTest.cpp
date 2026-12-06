@@ -24,6 +24,8 @@ private:
 	using FTrace = std::array<FConditionTraceEntry, 4>;
 	static constexpr std::size_t Iterations = 512;
 	static constexpr std::size_t CallsPerIteration = 10;
+	static constexpr std::size_t BatchCallsPerIteration = 3;
+	static constexpr std::size_t BatchSize = 9;
 	static constexpr std::size_t AlignedCalibrationBytes = 64;
 	static constexpr float Sentinel = 99.0F;
 
@@ -32,6 +34,7 @@ private:
 	[[nodiscard]] bool Exercise();
 	[[nodiscard]] bool CheckBool();
 	[[nodiscard]] bool CheckFloat();
+	[[nodiscard]] bool CheckBatch() const;
 
 	Blackboard::FBlackboardLayout Layout;
 	Blackboard::FBlackboardBoard Board;
@@ -140,14 +143,48 @@ bool FConditionAllocationTest::CheckFloat()
 		&& Entries[Failure.Written - 1].Error == EEval::DivisionByZero;
 }
 
+bool FConditionAllocationTest::CheckBatch() const
+{
+	std::array<FConditionContext, BatchSize> Inputs{};
+	Inputs.fill({Board.GetView(), {}});
+	std::array<FConditionBatchLane<bool>, BatchSize> Booleans{};
+	std::array<FConditionBatchLane<float>, BatchSize> Floats{};
+	if (!BoolProgram.EvaluateBatch(Inputs, std::span{Booleans})
+		|| !FloatProgram.EvaluateBatch(Inputs, std::span{Floats}))
+	{
+		return false;
+	}
+	for (std::size_t Lane = 0; Lane < BatchSize; ++Lane)
+	{
+		if (!Booleans[Lane].Value || Booleans[Lane].Diagnostic.Error != EEval::None || Floats[Lane].Value != 1.0F
+			|| Floats[Lane].Diagnostic.Error != EEval::None)
+		{
+			return false;
+		}
+		Floats[Lane].Value = Sentinel;
+	}
+	if (!FailingFloatProgram.EvaluateBatch(Inputs, std::span{Floats}))
+	{
+		return false;
+	}
+	for (const FConditionBatchLane<float>& Lane : Floats)
+	{
+		if (Lane.Value != Sentinel || Lane.Diagnostic.Error != EEval::DivisionByZero)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool FConditionAllocationTest::Exercise()
 {
 	const std::array<std::byte, Blackboard::FBlackboardAbi::StrideAlignment> Published = Storage;
 	bool bIsResult = true;
 	float Result = Sentinel;
 	const FConditionContext Context{Board.GetView(), {}};
-	return CheckBool() && CheckFloat() && FloatProgram.Evaluate(Context, bIsResult).Error == EEval::ResultKindMismatch
-		&& bIsResult
+	return CheckBool() && CheckFloat() && CheckBatch()
+		&& FloatProgram.Evaluate(Context, bIsResult).Error == EEval::ResultKindMismatch && bIsResult
 		&& BoolProgram.EvaluateTraced(Context, Result, Entries).Diagnostic.Error == EEval::ResultKindMismatch
 		&& Result == Sentinel && Storage == Published;
 }
@@ -170,8 +207,10 @@ bool FConditionAllocationTest::Run()
 		}
 	}
 	const std::size_t Observed = AllocationCount - Before;
-	std::printf("Condition VM allocation probe: %zu evaluations, %zu post-provisioning allocations\n",
-		Iterations * CallsPerIteration, Observed);
+	std::printf("Condition VM allocation probe: %zu individual and %zu batch calls (%zu batch lanes), "
+				"%zu post-provisioning allocations\n",
+		Iterations * CallsPerIteration, Iterations * BatchCallsPerIteration,
+		Iterations * BatchCallsPerIteration * BatchSize, Observed);
 	return Observed == 0;
 }
 }

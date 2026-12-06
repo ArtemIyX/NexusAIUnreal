@@ -1,0 +1,39 @@
+#pragma once
+
+#include "ConditionBatchPlatform.h"
+
+#if NEXUSCONDITIONVM_HAS_AVX2
+#include "ConditionValueType.h"
+#include "ConditionVM/Data/Enums/ConditionOpcode.h"
+
+#include <immintrin.h>
+
+namespace Nexus::ConditionVM
+{
+class FConditionAvx2Ops
+{
+public:
+	static constexpr int TrueMask = -1;
+
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i Not(const __m256i Bits) noexcept
+	{
+		return _mm256_xor_si256(Bits, _mm256_set1_epi32(TrueMask));
+	}
+
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i Compare(
+		EConditionOpcode Opcode, EConditionValueType Type, __m256i Left, __m256i Right) noexcept;
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET bool ApplyFloatBinary(
+		EConditionOpcode Opcode, __m256i LeftBits, __m256i RightBits, __m256i& OutBits) noexcept;
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i ApplyFloatUnary(
+		EConditionOpcode Opcode, __m256i Bits) noexcept;
+
+private:
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i CompareInteger(
+		EConditionOpcode Opcode, __m256i Left, __m256i Right) noexcept;
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i CompareFloat(
+		EConditionOpcode Opcode, __m256 Left, __m256 Right) noexcept;
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256 ComputeFloatBinary(
+		EConditionOpcode Opcode, __m256 Left, __m256 Right) noexcept;
+};
+}
+#endif

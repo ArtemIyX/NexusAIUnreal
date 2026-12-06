@@ -57,10 +57,20 @@ FConditionPrepareDiagnostic FConditionProgram::Prepare(
 		return Diagnostic;
 	}
 
+	bool bHasBranch = false;
+	for (const FConditionInstruction& Instruction : Pending)
+	{
+		if (Instruction.Target != FConditionInstruction::InvalidTarget)
+		{
+			bHasBranch = true;
+			break;
+		}
+	}
 	Instructions = std::move(Pending);
 	Layouts = PendingBindings;
 	ResultKind = Definition.ResultKind;
 	MaxStackDepth = PendingMaxDepth;
+	bIsBranchless = !bHasBranch;
 	bIsPrepared = true;
 	return {};
 }

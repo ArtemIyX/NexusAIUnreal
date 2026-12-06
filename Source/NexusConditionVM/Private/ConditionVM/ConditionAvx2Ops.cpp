@@ -1,0 +1,123 @@
+#include "ConditionAvx2Ops.h"
+
+#if NEXUSCONDITIONVM_HAS_AVX2
+#include <cassert>
+
+namespace Nexus::ConditionVM
+{
+NEXUSCONDITIONVM_AVX2_TARGET __m256i FConditionAvx2Ops::Compare(
+	const EConditionOpcode Opcode, const EConditionValueType Type, const __m256i Left, const __m256i Right) noexcept
+{
+	return Type == EConditionValueType::Float32
+			 ? CompareFloat(Opcode, _mm256_castsi256_ps(Left), _mm256_castsi256_ps(Right))
+			 : CompareInteger(Opcode, Left, Right);
+}
+
+NEXUSCONDITIONVM_AVX2_TARGET __m256i FConditionAvx2Ops::CompareInteger(
+	const EConditionOpcode Opcode, const __m256i Left, const __m256i Right) noexcept
+{
+	switch (Opcode)
+	{
+		case EConditionOpcode::CompareLess:
+			return _mm256_cmpgt_epi32(Right, Left);
+		case EConditionOpcode::CompareLessEqual:
+			return Not(_mm256_cmpgt_epi32(Left, Right));
+		case EConditionOpcode::CompareGreater:
+			return _mm256_cmpgt_epi32(Left, Right);
+		case EConditionOpcode::CompareGreaterEqual:
+			return Not(_mm256_cmpgt_epi32(Right, Left));
+		case EConditionOpcode::CompareEqual:
+			return _mm256_cmpeq_epi32(Left, Right);
+		case EConditionOpcode::CompareNotEqual:
+			return Not(_mm256_cmpeq_epi32(Left, Right));
+		default:
+			assert(false);
+			return _mm256_setzero_si256();
+	}
+}
+
+NEXUSCONDITIONVM_AVX2_TARGET __m256i FConditionAvx2Ops::CompareFloat(
+	const EConditionOpcode Opcode, const __m256 Left, const __m256 Right) noexcept
+{
+	switch (Opcode)
+	{
+		case EConditionOpcode::CompareLess:
+			return _mm256_castps_si256(_mm256_cmp_ps(Left, Right, _CMP_LT_OQ));
+		case EConditionOpcode::CompareLessEqual:
+			return _mm256_castps_si256(_mm256_cmp_ps(Left, Right, _CMP_LE_OQ));
+		case EConditionOpcode::CompareGreater:
+			return _mm256_castps_si256(_mm256_cmp_ps(Left, Right, _CMP_GT_OQ));
+		case EConditionOpcode::CompareGreaterEqual:
+			return _mm256_castps_si256(_mm256_cmp_ps(Left, Right, _CMP_GE_OQ));
+		case EConditionOpcode::CompareEqual:
+			return _mm256_castps_si256(_mm256_cmp_ps(Left, Right, _CMP_EQ_OQ));
+		case EConditionOpcode::CompareNotEqual:
+			return _mm256_castps_si256(_mm256_cmp_ps(Left, Right, _CMP_NEQ_OQ));
+		default:
+			assert(false);
+			return _mm256_setzero_si256();
+	}
+}
+
+NEXUSCONDITIONVM_AVX2_TARGET bool FConditionAvx2Ops::ApplyFloatBinary(
+	const EConditionOpcode Opcode, const __m256i LeftBits, const __m256i RightBits, __m256i& OutBits) noexcept
+{
+	const __m256 Left = _mm256_castsi256_ps(LeftBits);
+	const __m256 Right = _mm256_castsi256_ps(RightBits);
+	if (Opcode == EConditionOpcode::Divide
+		&& _mm256_movemask_ps(_mm256_cmp_ps(Right, _mm256_setzero_ps(), _CMP_EQ_OQ)) != 0)
+	{
+		return false;
+	}
+	const __m256i Bits = _mm256_castps_si256(ComputeFloatBinary(Opcode, Left, Right));
+	constexpr int ExponentBits = 0x7F800000;
+	const __m256i ExponentMask = _mm256_set1_epi32(ExponentBits);
+	const __m256i NonFinite = _mm256_cmpeq_epi32(_mm256_and_si256(Bits, ExponentMask), ExponentMask);
+	if (_mm256_movemask_ps(_mm256_castsi256_ps(NonFinite)) != 0)
+	{
+		return false;
+	}
+	OutBits = Bits;
+	return true;
+}
+
+NEXUSCONDITIONVM_AVX2_TARGET __m256 FConditionAvx2Ops::ComputeFloatBinary(
+	const EConditionOpcode Opcode, const __m256 Left, const __m256 Right) noexcept
+{
+	switch (Opcode)
+	{
+		case EConditionOpcode::Add:
+			return _mm256_add_ps(Left, Right);
+		case EConditionOpcode::Subtract:
+			return _mm256_sub_ps(Left, Right);
+		case EConditionOpcode::Multiply:
+			return _mm256_mul_ps(Left, Right);
+		case EConditionOpcode::Divide:
+			return _mm256_div_ps(Left, Right);
+		case EConditionOpcode::Min:
+			return _mm256_blendv_ps(Left, Right, _mm256_cmp_ps(Right, Left, _CMP_LT_OQ));
+		case EConditionOpcode::Max:
+			return _mm256_blendv_ps(Left, Right, _mm256_cmp_ps(Left, Right, _CMP_LT_OQ));
+		default:
+			assert(false);
+			return Left;
+	}
+}
+
+NEXUSCONDITIONVM_AVX2_TARGET __m256i FConditionAvx2Ops::ApplyFloatUnary(
+	const EConditionOpcode Opcode, const __m256i Bits) noexcept
+{
+	if (Opcode == EConditionOpcode::Abs)
+	{
+		constexpr int MagnitudeBits = 0x7FFFFFFF;
+		return _mm256_and_si256(Bits, _mm256_set1_epi32(MagnitudeBits));
+	}
+	assert(Opcode == EConditionOpcode::Clamp01);
+	const __m256 Value = _mm256_castsi256_ps(Bits);
+	const __m256 Zero = _mm256_setzero_ps();
+	const __m256 One = _mm256_set1_ps(1.0F);
+	const __m256 Lower = _mm256_blendv_ps(Zero, Value, _mm256_cmp_ps(Value, Zero, _CMP_GT_OQ));
+	return _mm256_castps_si256(_mm256_blendv_ps(Lower, One, _mm256_cmp_ps(Lower, One, _CMP_GT_OQ)));
+}
+}
+#endif
