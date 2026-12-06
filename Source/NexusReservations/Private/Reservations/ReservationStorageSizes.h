@@ -13,5 +13,6 @@ struct FReservationStorageSizes
 	std::size_t AtomicIndices = 0;
 	std::size_t WheelBuckets = 0;
 	std::size_t WheelSlots = 0;
+	std::size_t OwnerBuckets = 0;
 };
 }

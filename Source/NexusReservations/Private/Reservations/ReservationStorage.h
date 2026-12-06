@@ -2,6 +2,7 @@
 
 #include "ReservationClock.h"
 #include "ReservationExpiryEntry.h"
+#include "ReservationOwnerBucket.h"
 #include "ReservationRecord.h"
 #include "ReservationRecordEdit.h"
 #include "ReservationRecordRead.h"
@@ -37,6 +38,7 @@ public:
 	std::vector<FReservationWorkerArena> Workers;
 	std::vector<FReservationSlotIndex> ExpiryHeads;
 	std::vector<FReservationExpiryEntry> ExpiryEntries;
+	std::vector<FReservationOwnerBucket> OwnerBuckets;
 	FReservationMaintenanceStats MaintenanceStats;
 	FReservationSlotIndex StableSlotCount = 0;
 	FReservationTick CurrentTick = 0;

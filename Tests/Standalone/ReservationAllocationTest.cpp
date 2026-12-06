@@ -35,6 +35,7 @@ private:
 	static constexpr std::uint32_t WorkerCount = 2;
 
 	[[nodiscard]] static bool Calibrate();
+	[[nodiscard]] static bool CheckOwnerLookupAllocations();
 	[[nodiscard]] static FReservationConfig MakeConfig(
 		EReservationMode Mode, std::uint32_t Capacity, std::uint64_t Incarnation);
 	[[nodiscard]] static bool CheckResource(const FReservationTable& Table, std::uint32_t Occupied);
@@ -188,6 +189,54 @@ bool FReservationAllocationTest::CheckRetry(std::size_t& OutAllocations)
 
 #endif
 
+bool FReservationAllocationTest::CheckOwnerLookupAllocations()
+{
+	constexpr FReservationSlotIndex Slots = 64;
+	constexpr std::array Modes{EReservationOwnerLookup::Auto, EReservationOwnerLookup::IndexedScalar,
+		EReservationOwnerLookup::Avx2, EReservationOwnerLookup::Avx512};
+	constexpr std::array Resources{FReservationResourceDefinition{Key, Slots}};
+	FReservationIncarnation Incarnation = 200;
+	for (const EReservationOwnerLookup Mode : Modes)
+	{
+		FReservationTable Table;
+		FReservationConfig Config = MakeConfig(EReservationMode::Serial, Slots, Incarnation++);
+		Config.OwnerLookup = Mode;
+		const EStatus Result = Table.Initialize(Config, Resources);
+		if (Result == EStatus::UnsupportedConfiguration
+			&& (Mode == EReservationOwnerLookup::Avx2 || Mode == EReservationOwnerLookup::Avx512))
+		{
+			continue;
+		}
+		if (Result != EStatus::Success)
+		{
+			return false;
+		}
+		std::array<FReservationOwner, Slots / 2> Owners{};
+		for (FReservationSlotIndex Slot = 0; Slot < Slots; ++Slot)
+		{
+			const FReservationOwner Owner{static_cast<FReservationOwnerId>(Slot) + 1, 1};
+			FReservationHandle Handle{};
+			if (Table.TryClaim({Key, Owner, Lease}, Handle) != EStatus::Acquired)
+			{
+				return false;
+			}
+			if (Slot < Owners.size())
+			{
+				Owners[Slot] = Owner;
+			}
+		}
+		const std::size_t Before = AllocationCount.load(std::memory_order_relaxed);
+		if (Table.BeginTick(1, Owners) != EStatus::Success || !CheckResource(Table, Slots / 2)
+			|| Table.AuditOwners(Owners) != EStatus::Success || !CheckResource(Table, 0)
+			|| AllocationCount.load(std::memory_order_relaxed) != Before)
+		{
+			return false;
+		}
+	}
+	std::puts("Reservation bulk owner invalidation and audit: zero allocations in all supported indexed modes");
+	return true;
+}
+
 bool FReservationAllocationTest::Run()
 {
 	FReservationAllocationTest Test;
@@ -207,6 +256,10 @@ bool FReservationAllocationTest::Run()
 		}
 	}
 	const std::size_t Observed = AllocationCount.load(std::memory_order_relaxed) - Before;
+	if (!CheckOwnerLookupAllocations())
+	{
+		return false;
+	}
 	std::printf("Reservation allocation probe: %zu serial and %zu parallel cycles, %zu post-provisioning allocations\n",
 		Iterations, Iterations, Observed);
 #if defined(NEXUSRESERVATIONS_TEST_HOOKS) && NEXUSRESERVATIONS_TEST_HOOKS

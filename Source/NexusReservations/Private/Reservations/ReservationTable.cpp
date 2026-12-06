@@ -1,5 +1,6 @@
 #include "Reservations/ReservationTable.h"
 
+#include "ReservationOwnerIndex.h"
 #include "ReservationProvisioner.h"
 #include "ReservationStorage.h"
 #include "ReservationValidation.h"
@@ -25,7 +26,7 @@ EReservationStatus FReservationTable::Initialize(
 	{
 		return EReservationStatus::InvalidInput;
 	}
-	if (!FReservationValidation::IsSupportedConfig(Config))
+	if (!FReservationValidation::IsSupportedConfig(Config) || !FReservationOwnerIndex::IsSupported(Config.OwnerLookup))
 	{
 		return EReservationStatus::UnsupportedConfiguration;
 	}
@@ -74,6 +75,7 @@ std::size_t FReservationTable::GetEstimatedStorageBytes() const noexcept
 		 + Storage->Workers.capacity() * sizeof(FReservationWorkerArena)
 		 + Storage->ExpiryHeads.capacity() * sizeof(FReservationSlotIndex)
 		 + Storage->ExpiryEntries.capacity() * sizeof(FReservationExpiryEntry)
+		 + Storage->OwnerBuckets.capacity() * sizeof(FReservationOwnerBucket)
 		 + (Storage->Published == nullptr ? 0 : Storage->Keys.size() * sizeof(FReservationStorage::FPublishedIndex));
 }
 }
