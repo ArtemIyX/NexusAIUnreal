@@ -72,7 +72,18 @@ bool FReservationProvisioningTest::RunTest(const FString&)
 		Table.TryClaim({FirstKey, Owner, 1}, Claim) == EStatus::Acquired && Claim.ResourceIndex == 0
 			&& Claim.SlotIndex == 0 && Claim.Incarnation == Incarnation);
 
+	const FReservationResourceState Prior = State;
+	constexpr FReservationKey Unknown{2, 2};
+	std::array<FReservationSlotSnapshot, 1> Short{};
+	Short[0].Key = SecondKey;
+	std::size_t Written = SlotCount;
+	bHasPassed &= TestTrue(TEXT("Rejected queries and undersized snapshots preserve caller outputs"),
+		Table.GetResourceState(Unknown, State) == EStatus::UnknownResource && State.Capacity == Prior.Capacity
+			&& State.Occupied == Prior.Occupied && State.Free == Prior.Free && State.Retired == Prior.Retired
+			&& Table.GetSnapshot(Short, Written) == EStatus::InsufficientOutput && Written == SlotCount
+			&& Short[0].Key == SecondKey);
 	FReservationTable Empty;
+	Config.Incarnation = Incarnation + 1;
 	bHasPassed &= TestTrue(TEXT("Empty tables provide a usable zero-resource configuration"),
 		Empty.Initialize(Config, {}) == EStatus::Success && Empty.GetResourceCount() == 0 && Empty.GetSlotCount() == 0
 			&& Empty.GetResourceState(FirstKey, State) == EStatus::UnknownResource);

@@ -14,6 +14,7 @@ bool FReservationConcurrencyTest::RunPause()
 	using EPause = EReservationPublicationPauseState;
 	constexpr std::array<FReservationResourceDefinition, 1> Resources{{{SharedKey, SharedCapacity}}};
 	FReservationConfig Config = MakeConfig();
+	Config.Incarnation += 1;
 	Config.PublicationAttempts = 1;
 	FReservationPublicationPause Pause;
 	constexpr std::uint32_t PausedWorker = 0;
