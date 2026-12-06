@@ -15,6 +15,23 @@ class FConditionAvx2Stack
 public:
 	[[nodiscard]] bool HasOneValue() const noexcept { return Depth == 1; }
 
+	[[nodiscard]] NEXUSCONDITIONVM_AVX2_INLINE __m256i Pop() noexcept
+	{
+		const __m256i Value = GetTop();
+		--Depth;
+#if NEXUSCONDITIONVM_BATCH_MODE == 2
+		if (Depth != 0)
+		{
+			Top = Second;
+		}
+		if (Depth >= PairDepth)
+		{
+			Second = Spills[Depth - PairDepth];
+		}
+#endif
+		return Value;
+	}
+
 	[[nodiscard]] NEXUSCONDITIONVM_AVX2_INLINE __m256i GetTop() const noexcept
 	{
 		assert(Depth != 0);

@@ -17,10 +17,19 @@ namespace Nexus::ConditionVM
 {
 NEXUSCONDITIONVM_AVX2_ENTRY bool FConditionBatchBackend::Evaluate(
 	const std::span<const FConditionInstruction> Instructions, FConditionBatchPacket::FInputs Inputs,
-	FConditionBatchPacket::FWords& OutWords) noexcept
+	FConditionBatchPacket::FWords& OutWords, const bool bIsBranchless) noexcept
 {
 	NEXUSCONDITIONVM_CPU_SCOPE(NexusConditionVM_VectorPacket);
 	FConditionAvx2Interpreter Interpreter;
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+	if (!bIsBranchless)
+	{
+		return Interpreter.EvaluateUniform(Instructions, Inputs, OutWords);
+	}
+#else
+	assert(bIsBranchless);
+	static_cast<void>(bIsBranchless);
+#endif
 	return Interpreter.Evaluate(Instructions, Inputs, OutWords);
 }
 
@@ -57,6 +66,48 @@ NEXUSCONDITIONVM_AVX2_TARGET bool FConditionAvx2Interpreter::Evaluate(
 	}
 	return false;
 }
+
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+NEXUSCONDITIONVM_AVX2_TARGET bool FConditionAvx2Interpreter::EvaluateUniform(
+	const std::span<const FConditionInstruction> Instructions, FConditionBatchPacket::FInputs Inputs,
+	FConditionBatchPacket::FWords& OutWords) noexcept
+{
+	constexpr int AllLanes = (1 << FConditionBatchPacket::LaneCount) - 1;
+	for (FConditionInstructionIndex Index = 0; Index < Instructions.size();)
+	{
+		const FConditionInstruction& Instruction = Instructions[Index];
+		if (Instruction.Opcode == EConditionOpcode::Return)
+		{
+			assert(Stack.HasOneValue());
+			const __m256i Result = Stack.GetTop();
+			std::memcpy(OutWords.data(), &Result, sizeof(Result));
+			return true;
+		}
+		if (Instruction.Opcode == EConditionOpcode::Jump)
+		{
+			Index = Instruction.Target;
+			continue;
+		}
+		if (Instruction.Opcode == EConditionOpcode::JumpIfFalse || Instruction.Opcode == EConditionOpcode::JumpIfTrue)
+		{
+			const int TrueLanes = _mm256_movemask_ps(_mm256_castsi256_ps(Stack.Pop()));
+			if (TrueLanes != 0 && TrueLanes != AllLanes)
+			{
+				return false;
+			}
+			const bool bIsTrue = TrueLanes == AllLanes;
+			Index = bIsTrue == (Instruction.Opcode == EConditionOpcode::JumpIfTrue) ? Instruction.Target : Index + 1;
+			continue;
+		}
+		if (!Step(Instruction, Inputs))
+		{
+			return false;
+		}
+		++Index;
+	}
+	return false;
+}
+#endif
 
 NEXUSCONDITIONVM_AVX2_INLINE bool FConditionAvx2Interpreter::Step(
 	const FConditionInstruction& Instruction, FConditionBatchPacket::FInputs Inputs) noexcept

@@ -14,7 +14,11 @@ namespace Nexus::ConditionVM
 {
 bool FConditionProgram::CanUseBatchSimd() const noexcept
 {
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+	return bIsPrepared && FConditionBatchBackend::CanUseAvx2();
+#else
 	return bIsPrepared && bIsBranchless && FConditionBatchBackend::CanUseAvx2();
+#endif
 }
 
 bool FConditionProgram::EvaluateBatch(const std::span<const FConditionContext> Contexts,
@@ -73,7 +77,7 @@ bool FConditionProgram::EvaluateBatchTyped(const std::span<const FConditionConte
 		const FConditionBatchPacket::FInputs Inputs = Packet;
 		const bool bHasValidInputs = CheckPacketInputs(Packet, Kind);
 #endif
-		if (!bHasValidInputs || !FConditionBatchBackend::Evaluate(Instructions, Inputs, Words))
+		if (!bHasValidInputs || !FConditionBatchBackend::Evaluate(Instructions, Inputs, Words, bIsBranchless))
 		{
 			EvaluateBatchScalar(Packet, Output, Index);
 			continue;

@@ -29,7 +29,7 @@ def validate(rows, mode, contracts):
         contract = tuple(row[name] for name in relevant)
         if contract != contracts.setdefault(key, contract):
             raise RuntimeError(f"Workload or parity mismatch for {mode}/{key}")
-        expects_simd = mode != "scalar" and row["workload"] != "short_circuit"
+        expects_simd = mode == "optimized" or (mode == "checked" and row["workload"] != "short_circuit")
         if row["simd_capable"] != str(int(expects_simd)):
             raise RuntimeError(f"Unexpected SIMD capability for {mode}/{key}")
         median, p95 = (float(row[timing]) for timing in TIMINGS)

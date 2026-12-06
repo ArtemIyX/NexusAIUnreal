@@ -21,6 +21,11 @@ public:
 	[[nodiscard]] NEXUSCONDITIONVM_AVX2_TARGET bool Evaluate(std::span<const FConditionInstruction> Instructions,
 		FConditionBatchPacket::FInputs Inputs, FConditionBatchPacket::FWords& OutWords) noexcept;
 
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+	[[nodiscard]] NEXUSCONDITIONVM_AVX2_TARGET bool EvaluateUniform(std::span<const FConditionInstruction> Instructions,
+		FConditionBatchPacket::FInputs Inputs, FConditionBatchPacket::FWords& OutWords) noexcept;
+#endif
+
 private:
 	[[nodiscard]] NEXUSCONDITIONVM_AVX2_INLINE bool Step(
 		const FConditionInstruction& Instruction, FConditionBatchPacket::FInputs Inputs) noexcept;
