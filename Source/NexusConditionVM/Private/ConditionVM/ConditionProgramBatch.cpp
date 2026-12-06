@@ -1,5 +1,6 @@
 #include "ConditionVM/ConditionProgram.h"
 
+#include "ConditionAvx512Backend.h"
 #include "ConditionBatchBackend.h"
 #include "ConditionBatchBindings.h"
 #include "ConditionBatchOutput.h"
@@ -7,7 +8,6 @@
 #include "ConditionInstruction.h"
 #include "ConditionVmInsights.h"
 
-#include <bit>
 #include <type_traits>
 
 namespace Nexus::ConditionVM
@@ -81,8 +81,27 @@ bool FConditionProgram::EvaluateBatchTyped(const std::span<const FConditionConte
 	const bool bCanVectorize = Contexts.size() >= Width && ResultKind == Kind && CanUseBatchSimd();
 	const std::size_t PacketEnd = bCanVectorize ? Contexts.size() - Contexts.size() % Width : 0;
 	std::size_t Index = 0;
-	for (; Index < PacketEnd; Index += Width)
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+	constexpr std::size_t WideWidth = FConditionAvx512Backend::LaneCount;
+	const bool bCanUseWide =
+		!bUseColumns && bCanVectorize && bIsBranchless && PacketEnd >= WideWidth && FConditionAvx512Backend::CanUse();
+#endif
+	while (Index < PacketEnd)
 	{
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+		if (bCanUseWide && Index % WideWidth == 0 && PacketEnd - Index >= WideWidth)
+		{
+			const FConditionAvx512Backend::FContexts WidePacket = Contexts.subspan(Index).first<WideWidth>();
+			FConditionAvx512Backend::FWords WideWords;
+			if (FConditionAvx512Backend::Evaluate(Instructions, Layouts, WidePacket, WideWords))
+			{
+				Output.StoreWords(Index, WideWords);
+				Index += WideWidth;
+				continue;
+			}
+			// Retry a rejected wide packet in AVX2 packets so isolated faults retain vector results.
+		}
+#endif
 		const FConditionBatchPacket::FContexts Packet = Contexts.subspan(Index).first<Width>();
 		FConditionBatchPacket::FWords Words;
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
@@ -107,6 +126,13 @@ bool FConditionProgram::EvaluateBatchTyped(const std::span<const FConditionConte
 		if (FailedLanes == FConditionBatchPacket::AllLanes)
 		{
 			EvaluateBatchScalar(Packet, Output, Index);
+			Index += Width;
+			continue;
+		}
+		if (FailedLanes == 0)
+		{
+			Output.StoreWords(Index, Words);
+			Index += Width;
 			continue;
 		}
 		for (std::size_t Lane = 0; Lane < Width; ++Lane)
@@ -118,15 +144,9 @@ bool FConditionProgram::EvaluateBatchTyped(const std::span<const FConditionConte
 				continue;
 			}
 #endif
-			if constexpr (std::is_same_v<T, bool>)
-			{
-				Output.StoreSuccess(Index + Lane, Words[Lane] != 0);
-			}
-			else
-			{
-				Output.StoreSuccess(Index + Lane, std::bit_cast<float>(Words[Lane]));
-			}
+			Output.StoreWord(Index + Lane, Words[Lane]);
 		}
+		Index += Width;
 	}
 	EvaluateBatchScalar(Contexts.subspan(Index), Output, Index);
 	return true;
