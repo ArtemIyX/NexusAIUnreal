@@ -19,12 +19,21 @@ struct FConditionInstruction;
 class FConditionAvx2Interpreter
 {
 public:
-	[[nodiscard]] NEXUSCONDITIONVM_AVX2_TARGET bool Evaluate(std::span<const FConditionInstruction> Instructions,
-		FConditionBatchPacket::FInputs Inputs, FConditionBatchPacket::FWords& OutWords) noexcept;
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+	explicit FConditionAvx2Interpreter(const FConditionBatchPacket::FMask FailedLanes) noexcept
+		: ActiveLanes(FConditionBatchPacket::AllLanes ^ FailedLanes)
+	{
+	}
+#endif
+
+	[[nodiscard]] NEXUSCONDITIONVM_AVX2_TARGET FConditionBatchPacket::FMask Evaluate(
+		std::span<const FConditionInstruction> Instructions, FConditionBatchPacket::FInputs Inputs,
+		FConditionBatchPacket::FWords& OutWords) noexcept;
 
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
-	[[nodiscard]] NEXUSCONDITIONVM_AVX2_TARGET bool EvaluateUniform(std::span<const FConditionInstruction> Instructions,
-		FConditionBatchPacket::FInputs Inputs, FConditionBatchPacket::FWords& OutWords) noexcept;
+	[[nodiscard]] NEXUSCONDITIONVM_AVX2_TARGET FConditionBatchPacket::FMask EvaluateUniform(
+		std::span<const FConditionInstruction> Instructions, FConditionBatchPacket::FInputs Inputs,
+		FConditionBatchPacket::FWords& OutWords) noexcept;
 #endif
 
 private:
@@ -33,7 +42,7 @@ private:
 #if NEXUSCONDITIONVM_BATCH_MODE == 2
 	[[nodiscard]] NEXUSCONDITIONVM_AVX2_TARGET bool StepFused(
 		std::span<const FConditionInstruction> Group, FConditionBatchPacket::FInputs Inputs) noexcept;
-	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_INLINE bool LoadFusedOperand(
+	[[nodiscard]] NEXUSCONDITIONVM_AVX2_INLINE bool LoadFusedOperand(
 		const FConditionInstruction& Instruction, FConditionBatchPacket::FInputs Inputs, __m256i& OutValue) noexcept;
 	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_INLINE __m256i FinishPair(
 		std::span<const FConditionInstruction> Group, __m256i Left, __m256i Right) noexcept;
@@ -51,7 +60,7 @@ private:
 		return Value;
 	}
 
-	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_INLINE bool LoadBoardOperand(
+	[[nodiscard]] NEXUSCONDITIONVM_AVX2_INLINE bool LoadBoardOperand(
 		const FConditionInstruction& Instruction, FConditionBatchPacket::FInputs Inputs, __m256i& OutValue) noexcept
 	{
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
@@ -63,7 +72,12 @@ private:
 		}
 #endif
 		FConditionBatchPacket::FWords Words;
-		if (!FConditionBatchStaging::Load(Instruction, Inputs, Words))
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+		ActiveLanes &= ~FConditionBatchStaging::Load(Instruction, Inputs, Words, ActiveLanes);
+		if (ActiveLanes == 0)
+#else
+		if (FConditionBatchStaging::Load(Instruction, Inputs, Words) != 0)
+#endif
 		{
 			return false;
 		}
@@ -72,6 +86,9 @@ private:
 	}
 
 	FConditionAvx2Stack Stack;
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+	FConditionBatchPacket::FMask ActiveLanes;
+#endif
 };
 }
 #endif

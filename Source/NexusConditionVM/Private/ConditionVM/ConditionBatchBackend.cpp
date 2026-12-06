@@ -21,10 +21,10 @@ bool FConditionBatchBackend::CanUseAvx2() noexcept
 }
 
 #if !NEXUSCONDITIONVM_HAS_AVX2
-bool FConditionBatchBackend::Evaluate(std::span<const FConditionInstruction>, FConditionBatchPacket::FInputs,
-	FConditionBatchPacket::FWords&, bool) noexcept
+FConditionBatchPacket::FMask FConditionBatchBackend::Evaluate(std::span<const FConditionInstruction>,
+	FConditionBatchPacket::FInputs, FConditionBatchPacket::FWords&, bool) noexcept
 {
-	return false;
+	return FConditionBatchPacket::AllLanes;
 }
 #endif
 

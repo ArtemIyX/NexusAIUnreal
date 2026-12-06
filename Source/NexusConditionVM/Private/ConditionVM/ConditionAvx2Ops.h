@@ -3,6 +3,7 @@
 #include "ConditionBatchPlatform.h"
 
 #if NEXUSCONDITIONVM_HAS_AVX2
+#include "ConditionBatchPacket.h"
 #include "ConditionValueType.h"
 #include "ConditionVM/Data/Enums/ConditionOpcode.h"
 
@@ -22,8 +23,21 @@ public:
 
 	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i Compare(
 		EConditionOpcode Opcode, EConditionValueType Type, __m256i Left, __m256i Right) noexcept;
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i ExpandLaneMask(
+		FConditionBatchPacket::FMask Mask) noexcept;
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET FConditionBatchPacket::FMask ExtractLaneMask(
+		const __m256i Bits) noexcept
+	{
+		return static_cast<FConditionBatchPacket::FMask>(_mm256_movemask_ps(_mm256_castsi256_ps(Bits)));
+	}
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET FConditionBatchPacket::FMask ApplyFloatBinary(
+		EConditionOpcode Opcode, __m256i LeftBits, __m256i RightBits, __m256i& OutBits,
+		FConditionBatchPacket::FMask ActiveLanes) noexcept;
+#else
 	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET bool ApplyFloatBinary(
 		EConditionOpcode Opcode, __m256i LeftBits, __m256i RightBits, __m256i& OutBits) noexcept;
+#endif
 	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i ApplyFloatUnary(
 		EConditionOpcode Opcode, __m256i Bits) noexcept;
 

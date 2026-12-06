@@ -95,19 +95,29 @@ bool FConditionProgram::EvaluateBatchTyped(const std::span<const FConditionConte
 				Inputs.ColumnStride = Contexts.size();
 			}
 		}
-		const bool bHasValidInputs =
-			(bUseColumns && Inputs.ColumnWords != nullptr) || FConditionBatchStaging::Bind(Layouts, Inputs);
+		const bool bHasValidInputs = (bUseColumns && Inputs.ColumnWords != nullptr)
+								  || FConditionBatchStaging::Bind(Layouts, Inputs) != FConditionBatchPacket::AllLanes;
 #else
 		const FConditionBatchPacket::FInputs Inputs = Packet;
 		const bool bHasValidInputs = CheckPacketInputs(Packet, Kind);
 #endif
-		if (!bHasValidInputs || !FConditionBatchBackend::Evaluate(Instructions, Inputs, Words, bIsBranchless))
+		const FConditionBatchPacket::FMask FailedLanes =
+			bHasValidInputs ? FConditionBatchBackend::Evaluate(Instructions, Inputs, Words, bIsBranchless)
+							: FConditionBatchPacket::AllLanes;
+		if (FailedLanes == FConditionBatchPacket::AllLanes)
 		{
 			EvaluateBatchScalar(Packet, Output, Index);
 			continue;
 		}
 		for (std::size_t Lane = 0; Lane < Width; ++Lane)
 		{
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+			if ((FailedLanes & FConditionBatchPacket::LaneBit(Lane)) != 0)
+			{
+				EvaluateBatchScalar(Packet.subspan(Lane, 1), Output, Index + Lane);
+				continue;
+			}
+#endif
 			if constexpr (std::is_same_v<T, bool>)
 			{
 				Output.StoreSuccess(Index + Lane, Words[Lane] != 0);

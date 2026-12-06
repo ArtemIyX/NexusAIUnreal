@@ -59,6 +59,48 @@ NEXUSCONDITIONVM_AVX2_TARGET __m256i FConditionAvx2Ops::CompareFloat(
 	}
 }
 
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+NEXUSCONDITIONVM_AVX2_TARGET __m256i FConditionAvx2Ops::ExpandLaneMask(const FConditionBatchPacket::FMask Mask) noexcept
+{
+	using FPacket = FConditionBatchPacket;
+	static_assert(FPacket::LaneCount == 8);
+	const __m256i LaneBits = _mm256_setr_epi32(FPacket::LaneBit(0), FPacket::LaneBit(1), FPacket::LaneBit(2),
+		FPacket::LaneBit(3), FPacket::LaneBit(4), FPacket::LaneBit(5), FPacket::LaneBit(6), FPacket::LaneBit(7));
+	return _mm256_cmpeq_epi32(_mm256_and_si256(_mm256_set1_epi32(static_cast<int>(Mask)), LaneBits), LaneBits);
+}
+
+NEXUSCONDITIONVM_AVX2_TARGET FConditionBatchPacket::FMask FConditionAvx2Ops::ApplyFloatBinary(
+	const EConditionOpcode Opcode, const __m256i LeftBits, const __m256i RightBits, __m256i& OutBits,
+	const FConditionBatchPacket::FMask ActiveLanes) noexcept
+{
+	__m256 Left = _mm256_castsi256_ps(LeftBits);
+	__m256 Right = _mm256_castsi256_ps(RightBits);
+	const bool bIsPartialPacket = ActiveLanes != FConditionBatchPacket::AllLanes;
+	if (bIsPartialPacket)
+	{
+		const __m256 Active = _mm256_castsi256_ps(ExpandLaneMask(ActiveLanes));
+		Left = _mm256_and_ps(Left, Active);
+		Right = _mm256_and_ps(Right, Active);
+	}
+	FConditionBatchPacket::FMask ZeroLanes = 0;
+	if (Opcode == EConditionOpcode::Divide)
+	{
+		const __m256 Zero = _mm256_cmp_ps(Right, _mm256_setzero_ps(), _CMP_EQ_OQ);
+		ZeroLanes = ExtractLaneMask(_mm256_castps_si256(Zero)) & ActiveLanes;
+		if (ZeroLanes != 0 || bIsPartialPacket)
+		{
+			Right = _mm256_blendv_ps(Right, _mm256_set1_ps(1.0F), Zero);
+		}
+	}
+	const __m256i Bits = _mm256_castps_si256(ComputeFloatBinary(Opcode, Left, Right));
+	constexpr int ExponentBits = 0x7F800000;
+	const __m256i ExponentMask = _mm256_set1_epi32(ExponentBits);
+	const __m256i NonFinite = _mm256_cmpeq_epi32(_mm256_and_si256(Bits, ExponentMask), ExponentMask);
+	const FConditionBatchPacket::FMask NonFiniteLanes = ExtractLaneMask(NonFinite) & ActiveLanes;
+	OutBits = NonFiniteLanes == 0 ? Bits : _mm256_andnot_si256(NonFinite, Bits);
+	return ZeroLanes | NonFiniteLanes;
+}
+#else
 NEXUSCONDITIONVM_AVX2_TARGET bool FConditionAvx2Ops::ApplyFloatBinary(
 	const EConditionOpcode Opcode, const __m256i LeftBits, const __m256i RightBits, __m256i& OutBits) noexcept
 {
@@ -80,6 +122,7 @@ NEXUSCONDITIONVM_AVX2_TARGET bool FConditionAvx2Ops::ApplyFloatBinary(
 	OutBits = Bits;
 	return true;
 }
+#endif
 
 NEXUSCONDITIONVM_AVX2_TARGET __m256 FConditionAvx2Ops::ComputeFloatBinary(
 	const EConditionOpcode Opcode, const __m256 Left, const __m256 Right) noexcept

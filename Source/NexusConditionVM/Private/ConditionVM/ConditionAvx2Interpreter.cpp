@@ -15,25 +15,26 @@
 
 namespace Nexus::ConditionVM
 {
-NEXUSCONDITIONVM_AVX2_ENTRY bool FConditionBatchBackend::Evaluate(
+NEXUSCONDITIONVM_AVX2_ENTRY FConditionBatchPacket::FMask FConditionBatchBackend::Evaluate(
 	const std::span<const FConditionInstruction> Instructions, FConditionBatchPacket::FInputs Inputs,
 	FConditionBatchPacket::FWords& OutWords, const bool bIsBranchless) noexcept
 {
 	NEXUSCONDITIONVM_CPU_SCOPE(NexusConditionVM_VectorPacket);
-	FConditionAvx2Interpreter Interpreter;
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
+	FConditionAvx2Interpreter Interpreter(Inputs.FailedLanes);
 	if (!bIsBranchless)
 	{
 		return Interpreter.EvaluateUniform(Instructions, Inputs, OutWords);
 	}
 #else
+	FConditionAvx2Interpreter Interpreter;
 	assert(bIsBranchless);
 	static_cast<void>(bIsBranchless);
 #endif
 	return Interpreter.Evaluate(Instructions, Inputs, OutWords);
 }
 
-NEXUSCONDITIONVM_AVX2_TARGET bool FConditionAvx2Interpreter::Evaluate(
+NEXUSCONDITIONVM_AVX2_TARGET FConditionBatchPacket::FMask FConditionAvx2Interpreter::Evaluate(
 	const std::span<const FConditionInstruction> Instructions, FConditionBatchPacket::FInputs Inputs,
 	FConditionBatchPacket::FWords& OutWords) noexcept
 {
@@ -45,14 +46,18 @@ NEXUSCONDITIONVM_AVX2_TARGET bool FConditionAvx2Interpreter::Evaluate(
 			assert(Stack.HasOneValue());
 			const __m256i Result = Stack.GetTop();
 			std::memcpy(OutWords.data(), &Result, sizeof(Result));
-			return true;
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+			return FConditionBatchPacket::AllLanes ^ ActiveLanes;
+#else
+			return 0;
+#endif
 		}
 #if NEXUSCONDITIONVM_BATCH_MODE == 2
 		if (Instruction.BatchFusion != EConditionBatchFusion::None)
 		{
 			if (!StepFused(Instructions.subspan(Index, Instruction.BatchWidth), Inputs))
 			{
-				return false;
+				return FConditionBatchPacket::AllLanes;
 			}
 			Index += Instruction.BatchWidth;
 			continue;
@@ -60,19 +65,18 @@ NEXUSCONDITIONVM_AVX2_TARGET bool FConditionAvx2Interpreter::Evaluate(
 #endif
 		if (!Step(Instruction, Inputs))
 		{
-			return false;
+			return FConditionBatchPacket::AllLanes;
 		}
 		++Index;
 	}
-	return false;
+	return FConditionBatchPacket::AllLanes;
 }
 
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
-NEXUSCONDITIONVM_AVX2_TARGET bool FConditionAvx2Interpreter::EvaluateUniform(
+NEXUSCONDITIONVM_AVX2_TARGET FConditionBatchPacket::FMask FConditionAvx2Interpreter::EvaluateUniform(
 	const std::span<const FConditionInstruction> Instructions, FConditionBatchPacket::FInputs Inputs,
 	FConditionBatchPacket::FWords& OutWords) noexcept
 {
-	constexpr int AllLanes = (1 << FConditionBatchPacket::LaneCount) - 1;
 	for (FConditionInstructionIndex Index = 0; Index < Instructions.size();)
 	{
 		const FConditionInstruction& Instruction = Instructions[Index];
@@ -81,7 +85,11 @@ NEXUSCONDITIONVM_AVX2_TARGET bool FConditionAvx2Interpreter::EvaluateUniform(
 			assert(Stack.HasOneValue());
 			const __m256i Result = Stack.GetTop();
 			std::memcpy(OutWords.data(), &Result, sizeof(Result));
-			return true;
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+			return FConditionBatchPacket::AllLanes ^ ActiveLanes;
+#else
+			return 0;
+#endif
 		}
 		if (Instruction.Opcode == EConditionOpcode::Jump)
 		{
@@ -90,22 +98,23 @@ NEXUSCONDITIONVM_AVX2_TARGET bool FConditionAvx2Interpreter::EvaluateUniform(
 		}
 		if (Instruction.Opcode == EConditionOpcode::JumpIfFalse || Instruction.Opcode == EConditionOpcode::JumpIfTrue)
 		{
-			const int TrueLanes = _mm256_movemask_ps(_mm256_castsi256_ps(Stack.Pop()));
-			if (TrueLanes != 0 && TrueLanes != AllLanes)
+			const FConditionBatchPacket::FMask TrueLanes =
+				FConditionAvx2Ops::ExtractLaneMask(Stack.Pop()) & ActiveLanes;
+			if (TrueLanes != 0 && TrueLanes != ActiveLanes)
 			{
-				return false;
+				return FConditionBatchPacket::AllLanes;
 			}
-			const bool bIsTrue = TrueLanes == AllLanes;
+			const bool bIsTrue = TrueLanes == ActiveLanes;
 			Index = bIsTrue == (Instruction.Opcode == EConditionOpcode::JumpIfTrue) ? Instruction.Target : Index + 1;
 			continue;
 		}
 		if (!Step(Instruction, Inputs))
 		{
-			return false;
+			return FConditionBatchPacket::AllLanes;
 		}
 		++Index;
 	}
-	return false;
+	return FConditionBatchPacket::AllLanes;
 }
 #endif
 
@@ -155,7 +164,13 @@ NEXUSCONDITIONVM_AVX2_INLINE bool FConditionAvx2Interpreter::Step(
 		case EConditionOpcode::Max:
 		{
 			__m256i Value;
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+			ActiveLanes &= ~FConditionAvx2Ops::ApplyFloatBinary(
+				Instruction.Opcode, Stack.GetSecond(), Stack.GetTop(), Value, ActiveLanes);
+			if (ActiveLanes == 0)
+#else
 			if (!FConditionAvx2Ops::ApplyFloatBinary(Instruction.Opcode, Stack.GetSecond(), Stack.GetTop(), Value))
+#endif
 			{
 				return false;
 			}

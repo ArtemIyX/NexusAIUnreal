@@ -14,6 +14,7 @@ struct FConditionBatchBindings
 	FBases Squad{};
 	const std::uint32_t* ColumnWords = nullptr;
 	std::size_t ColumnStride = 0;
+	FConditionBatchPacket::FMask FailedLanes = 0;
 };
 }
 #endif
