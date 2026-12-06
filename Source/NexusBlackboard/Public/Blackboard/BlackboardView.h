@@ -22,6 +22,7 @@ class FBlackboardView
 {
 public:
 	FBlackboardView() noexcept = default;
+	[[nodiscard]] const FBlackboardLayout* GetLayout() const noexcept { return Layout; }
 
 	[[nodiscard]] NEXUSBLACKBOARD_API EBlackboardAccessError Read(
 		const TBlackboardKey<bool>& Key, bool& OutValue) const noexcept;

@@ -53,6 +53,11 @@
 			"Name": "NexusBlackboard",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NexusConditionVM",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	]
 }
