@@ -12,6 +12,7 @@ struct FConditionBatchBindings
 	FConditionBatchPacket::FContexts Contexts;
 	FBases Agent{};
 	FBases Squad{};
+	const std::byte* SharedSquad = nullptr;
 	const std::uint32_t* ColumnWords = nullptr;
 	std::size_t ColumnStride = 0;
 	FConditionBatchPacket::FMask FailedLanes = 0;

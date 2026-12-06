@@ -7,7 +7,9 @@
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
 #include "Blackboard/BlackboardLayout.h"
 
+#include <algorithm>
 #include <cstring>
+#include <functional>
 #endif
 
 #include <bit>
@@ -46,6 +48,13 @@ FConditionBatchPacket::FMask FConditionBatchStaging::Bind(
 	NEXUSCONDITIONVM_CPU_DETAIL_SCOPE(NexusConditionVM_PacketPreflight);
 	const FConditionBatchPacket::FMask AgentFailures = BindBoard(Layouts.Agent, Inputs.Contexts, false, Inputs.Agent);
 	const FConditionBatchPacket::FMask SquadFailures = BindBoard(Layouts.Squad, Inputs.Contexts, true, Inputs.Squad);
+	Inputs.SharedSquad = nullptr;
+	if (Layouts.Squad != nullptr && SquadFailures == 0
+		&& std::adjacent_find(Inputs.Squad.begin(), Inputs.Squad.end(), std::not_equal_to<const std::byte*>{})
+			   == Inputs.Squad.end())
+	{
+		Inputs.SharedSquad = Inputs.Squad.front();
+	}
 	Inputs.FailedLanes = AgentFailures | SquadFailures;
 	return Inputs.FailedLanes;
 }
@@ -101,6 +110,13 @@ FConditionBatchPacket::FMask FConditionBatchStaging::ReadBound(const FConditionI
 	const FConditionBatchBindings::FBases& Bases = bIsSquad ? Inputs.Squad : Inputs.Agent;
 	// Preparation proved the offset fits. Packet preflight proved the full stride for each active lane.
 	const std::size_t Offset = Instruction.Immediate;
+	if (bIsSquad && Inputs.SharedSquad != nullptr)
+	{
+		std::uint32_t Word;
+		const bool bIsValid = ReadBoundWord<T>(Inputs.SharedSquad + Offset, Word);
+		OutWords.fill(bIsValid ? Word : 0);
+		return bIsValid ? 0 : ActiveLanes;
+	}
 	FConditionBatchPacket::FMask FailedLanes = 0;
 	for (std::size_t Lane = 0; Lane < Bases.size(); ++Lane)
 	{
@@ -115,26 +131,32 @@ FConditionBatchPacket::FMask FConditionBatchStaging::ReadBound(const FConditionI
 		}
 		const std::byte* const Source = Bases[Lane] + Offset;
 		std::uint32_t Bits;
-		bool bIsValid = true;
-		if constexpr (std::is_same_v<T, bool>)
-		{
-			const std::uint32_t Value = std::to_integer<std::uint32_t>(*Source);
-			bIsValid = Value <= 1;
-			Bits = 0U - Value;
-		}
-		else
-		{
-			std::memcpy(&Bits, Source, sizeof(Bits));
-		}
-		if constexpr (std::is_same_v<T, float>)
-		{
-			constexpr std::uint32_t ExponentMask = 0x7F800000;
-			bIsValid = (Bits & ExponentMask) != ExponentMask;
-		}
+		const bool bIsValid = ReadBoundWord<T>(Source, Bits);
 		FailedLanes |= static_cast<FConditionBatchPacket::FMask>(!bIsValid) * LaneBit;
 		OutWords[Lane] = bIsValid ? Bits : 0;
 	}
 	return FailedLanes;
+}
+template <typename T>
+bool FConditionBatchStaging::ReadBoundWord(const std::byte* const Source, std::uint32_t& OutWord) noexcept
+{
+	static_assert(std::endian::native == std::endian::little);
+	if constexpr (std::is_same_v<T, bool>)
+	{
+		const std::uint32_t Value = std::to_integer<std::uint32_t>(*Source);
+		OutWord = 0U - Value;
+		return Value <= 1;
+	}
+	else
+	{
+		std::memcpy(&OutWord, Source, sizeof(OutWord));
+		if constexpr (std::is_same_v<T, float>)
+		{
+			constexpr std::uint32_t ExponentMask = 0x7F800000;
+			return (OutWord & ExponentMask) != ExponentMask;
+		}
+	}
+	return true;
 }
 #else
 template <typename T>

@@ -34,6 +34,9 @@ private:
 	[[nodiscard]] static FConditionBatchPacket::FMask BindBoard(const Blackboard::FBlackboardLayout* Layout,
 		FConditionBatchPacket::FContexts Contexts, bool bIsSquad, FConditionBatchBindings::FBases& OutBases) noexcept;
 
+	template <typename T>
+	[[nodiscard]] static bool ReadBoundWord(const std::byte* Source, std::uint32_t& OutWord) noexcept;
+
 	template <typename T, bool bIsMasked>
 	[[nodiscard]] static FConditionBatchPacket::FMask ReadBound(const FConditionInstruction& Instruction,
 		FConditionBatchPacket::FInputs Inputs, FConditionBatchPacket::FWords& OutWords,
