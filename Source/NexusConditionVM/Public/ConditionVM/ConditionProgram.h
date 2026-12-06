@@ -1,7 +1,9 @@
 #pragma once
 
 #include "ConditionVM/ConditionApi.h"
+#include "ConditionVM/Data/Structs/ConditionBatchFailure.h"
 #include "ConditionVM/Data/Structs/ConditionBatchLane.h"
+#include "ConditionVM/Data/Structs/ConditionBatchValuesResult.h"
 #include "ConditionVM/Data/Structs/ConditionContext.h"
 #include "ConditionVM/Data/Structs/ConditionInstructionInfo.h"
 #include "ConditionVM/Data/Structs/ConditionLayoutBindings.h"
@@ -17,6 +19,7 @@
 namespace Nexus::ConditionVM
 {
 struct FConditionInstruction;
+template <typename T, bool bHasLaneDiagnostics> class TConditionBatchOutput;
 
 // Bound layouts must outlive the prepared program and views used with it.
 class FConditionProgram
@@ -64,6 +67,18 @@ public:
 	[[nodiscard]] NEXUSCONDITIONVM_API bool EvaluateBatch(
 		std::span<const FConditionContext> Contexts, std::span<FConditionBatchLane<float>> OutLanes) const noexcept;
 
+	// A short value span leaves both outputs untouched and returns {false, 0}.
+	// Failed lanes and values beyond Contexts.size() retain their previous values.
+	// FailureCount is the total number of failed lanes. OutFailures receives as many full diagnostics
+	// as fit, in ascending lane order. Any unused failure entries retain their previous values.
+	// The output spans must be disjoint from each other, the contexts, and their borrowed Blackboard storage.
+	[[nodiscard]] NEXUSCONDITIONVM_API FConditionBatchValuesResult EvaluateBatchValues(
+		std::span<const FConditionContext> Contexts, std::span<bool> OutValues,
+		std::span<FConditionBatchFailure> OutFailures = {}) const noexcept;
+	[[nodiscard]] NEXUSCONDITIONVM_API FConditionBatchValuesResult EvaluateBatchValues(
+		std::span<const FConditionContext> Contexts, std::span<float> OutValues,
+		std::span<FConditionBatchFailure> OutFailures = {}) const noexcept;
+
 	// Reports SIMD eligibility on this build and host. Individual packets may use scalar evaluation.
 	[[nodiscard]] NEXUSCONDITIONVM_API bool CanUseBatchSimd() const noexcept;
 
@@ -71,12 +86,12 @@ public:
 	[[nodiscard]] FConditionInstructionIndex GetBatchFusionCount() const noexcept { return BatchFusionCount; }
 
 private:
-	template <typename T>
-	[[nodiscard]] bool EvaluateBatchTyped(
-		std::span<const FConditionContext> Contexts, std::span<FConditionBatchLane<T>> OutLanes) const noexcept;
-	template <typename T>
-	void EvaluateBatchScalar(
-		std::span<const FConditionContext> Contexts, std::span<FConditionBatchLane<T>> OutLanes) const noexcept;
+	template <typename T, bool bHasLaneDiagnostics>
+	[[nodiscard]] bool EvaluateBatchTyped(std::span<const FConditionContext> Contexts,
+		TConditionBatchOutput<T, bHasLaneDiagnostics>& Output) const noexcept;
+	template <typename T, bool bHasLaneDiagnostics>
+	void EvaluateBatchScalar(std::span<const FConditionContext> Contexts,
+		TConditionBatchOutput<T, bHasLaneDiagnostics>& Output, std::size_t FirstLane) const noexcept;
 	[[nodiscard]] bool CheckPacketInputs(
 		std::span<const FConditionContext> Contexts, EConditionResultKind Kind) const noexcept;
 

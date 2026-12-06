@@ -2,6 +2,7 @@
 
 #include "ConditionBatchBackend.h"
 #include "ConditionBatchBindings.h"
+#include "ConditionBatchOutput.h"
 #include "ConditionBatchStaging.h"
 #include "ConditionInstruction.h"
 #include "ConditionVmInsights.h"
@@ -19,21 +20,39 @@ bool FConditionProgram::CanUseBatchSimd() const noexcept
 bool FConditionProgram::EvaluateBatch(const std::span<const FConditionContext> Contexts,
 	const std::span<FConditionBatchLane<bool>> OutLanes) const noexcept
 {
-	return EvaluateBatchTyped(Contexts, OutLanes);
+	TConditionBatchOutput<bool, true> Output(OutLanes);
+	return EvaluateBatchTyped(Contexts, Output);
 }
 
 bool FConditionProgram::EvaluateBatch(const std::span<const FConditionContext> Contexts,
 	const std::span<FConditionBatchLane<float>> OutLanes) const noexcept
 {
-	return EvaluateBatchTyped(Contexts, OutLanes);
+	TConditionBatchOutput<float, true> Output(OutLanes);
+	return EvaluateBatchTyped(Contexts, Output);
 }
 
-template <typename T>
-bool FConditionProgram::EvaluateBatchTyped(
-	const std::span<const FConditionContext> Contexts, const std::span<FConditionBatchLane<T>> OutLanes) const noexcept
+FConditionBatchValuesResult FConditionProgram::EvaluateBatchValues(const std::span<const FConditionContext> Contexts,
+	const std::span<bool> OutValues, const std::span<FConditionBatchFailure> OutFailures) const noexcept
+{
+	TConditionBatchOutput<bool, false> Output(OutValues, OutFailures);
+	const bool bHasValueCapacity = EvaluateBatchTyped(Contexts, Output);
+	return {bHasValueCapacity, Output.GetFailureCount()};
+}
+
+FConditionBatchValuesResult FConditionProgram::EvaluateBatchValues(const std::span<const FConditionContext> Contexts,
+	const std::span<float> OutValues, const std::span<FConditionBatchFailure> OutFailures) const noexcept
+{
+	TConditionBatchOutput<float, false> Output(OutValues, OutFailures);
+	const bool bHasValueCapacity = EvaluateBatchTyped(Contexts, Output);
+	return {bHasValueCapacity, Output.GetFailureCount()};
+}
+
+template <typename T, bool bHasLaneDiagnostics>
+bool FConditionProgram::EvaluateBatchTyped(const std::span<const FConditionContext> Contexts,
+	TConditionBatchOutput<T, bHasLaneDiagnostics>& Output) const noexcept
 {
 	NEXUSCONDITIONVM_CPU_SCOPE(NexusConditionVM_Batch);
-	if (OutLanes.size() < Contexts.size())
+	if (Output.GetCapacity() < Contexts.size())
 	{
 		return false;
 	}
@@ -47,7 +66,6 @@ bool FConditionProgram::EvaluateBatchTyped(
 	{
 		const FConditionBatchPacket::FContexts Packet = Contexts.subspan(Index).first<Width>();
 		FConditionBatchPacket::FWords Words;
-		const std::span<FConditionBatchLane<T>> Output = OutLanes.subspan(Index, Width);
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
 		FConditionBatchBindings Inputs{Packet};
 		const bool bHasValidInputs = FConditionBatchStaging::Bind(Layouts, Inputs);
@@ -57,28 +75,28 @@ bool FConditionProgram::EvaluateBatchTyped(
 #endif
 		if (!bHasValidInputs || !FConditionBatchBackend::Evaluate(Instructions, Inputs, Words))
 		{
-			EvaluateBatchScalar(Packet, Output);
+			EvaluateBatchScalar(Packet, Output, Index);
 			continue;
 		}
 		for (std::size_t Lane = 0; Lane < Width; ++Lane)
 		{
 			if constexpr (std::is_same_v<T, bool>)
 			{
-				Output[Lane] = {Words[Lane] != 0, {}};
+				Output.StoreSuccess(Index + Lane, Words[Lane] != 0);
 			}
 			else
 			{
-				Output[Lane] = {std::bit_cast<float>(Words[Lane]), {}};
+				Output.StoreSuccess(Index + Lane, std::bit_cast<float>(Words[Lane]));
 			}
 		}
 	}
-	EvaluateBatchScalar(Contexts.subspan(Index), OutLanes.subspan(Index));
+	EvaluateBatchScalar(Contexts.subspan(Index), Output, Index);
 	return true;
 }
 
-template <typename T>
-void FConditionProgram::EvaluateBatchScalar(
-	const std::span<const FConditionContext> Contexts, const std::span<FConditionBatchLane<T>> OutLanes) const noexcept
+template <typename T, bool bHasLaneDiagnostics>
+void FConditionProgram::EvaluateBatchScalar(const std::span<const FConditionContext> Contexts,
+	TConditionBatchOutput<T, bHasLaneDiagnostics>& Output, const std::size_t FirstLane) const noexcept
 {
 	if (Contexts.empty())
 	{
@@ -87,7 +105,9 @@ void FConditionProgram::EvaluateBatchScalar(
 	NEXUSCONDITIONVM_CPU_DETAIL_SCOPE(NexusConditionVM_ScalarFallback);
 	for (std::size_t Index = 0; Index < Contexts.size(); ++Index)
 	{
-		OutLanes[Index].Diagnostic = Evaluate(Contexts[Index], OutLanes[Index].Value);
+		const std::size_t Lane = FirstLane + Index;
+		const FConditionEvalDiagnostic Diagnostic = Evaluate(Contexts[Index], Output.GetValue(Lane));
+		Output.StoreDiagnostic(Lane, Diagnostic);
 	}
 }
 
