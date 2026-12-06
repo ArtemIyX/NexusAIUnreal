@@ -5,6 +5,22 @@
 
 namespace Nexus::Reservations
 {
+EReservationStatus FReservationTable::GetMaintenanceStats(FReservationMaintenanceStats& OutStats) const noexcept
+{
+	const EReservationStatus Phase = CheckQuiescence();
+	if (Phase != EReservationStatus::Success)
+	{
+		return Phase;
+	}
+	FReservationMaintenanceStats Stats = Storage->MaintenanceStats;
+	for (FReservationResourceIndex Index = 0; Index < Storage->Keys.size(); ++Index)
+	{
+		Stats.RetiredSlots += Storage->Records[Index].Retired;
+	}
+	OutStats = Stats;
+	return EReservationStatus::Success;
+}
+
 EReservationStatus FReservationTable::GetResourceState(
 	const FReservationKey& Key, FReservationResourceState& OutState) const noexcept
 {

@@ -72,6 +72,8 @@ std::size_t FReservationTable::GetEstimatedStorageBytes() const noexcept
 		 + Storage->Records.capacity() * sizeof(FReservationRecord)
 		 + Storage->Slots.capacity() * sizeof(FReservationSlot)
 		 + Storage->Workers.capacity() * sizeof(FReservationWorkerArena)
+		 + Storage->ExpiryHeads.capacity() * sizeof(FReservationSlotIndex)
+		 + Storage->ExpiryEntries.capacity() * sizeof(FReservationExpiryEntry)
 		 + (Storage->Published == nullptr ? 0 : Storage->Keys.size() * sizeof(FReservationStorage::FPublishedIndex));
 }
 }

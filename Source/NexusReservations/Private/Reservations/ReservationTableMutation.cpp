@@ -1,6 +1,7 @@
 #include "Reservations/ReservationTable.h"
 
 #include "ReservationChange.h"
+#include "ReservationExpiryWheel.h"
 #include "ReservationPublisher.h"
 #include "ReservationStateMachine.h"
 #include "ReservationStorage.h"
@@ -105,7 +106,14 @@ FReservationChangeResult FReservationTable::ApplyChange(const FReservationResour
 	{
 		return FReservationPublisher::Apply(*Storage, Resource, Change, Worker.Index);
 	}
-	return FReservationStateMachine::Apply(Storage->Edit(Resource), Change, Storage->GetClock());
+	const FReservationRecordEdit Edit = Storage->Edit(Resource);
+	const FReservationChangeResult Result = FReservationStateMachine::Apply(Edit, Change, Storage->GetClock());
+	if (Result.bDidChange)
+	{
+		FReservationExpiryWheel::SyncSlot(
+			*Storage, Resource, Edit.Record.FirstSlot + Result.SlotIndex, Edit.Slots[Result.SlotIndex]);
+	}
+	return Result;
 }
 
 bool FReservationTable::ComputeDeadline(const FReservationTick LeaseTicks, FReservationTick& OutDeadline) const noexcept

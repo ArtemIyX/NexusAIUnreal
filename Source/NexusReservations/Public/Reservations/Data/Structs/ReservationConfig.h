@@ -17,6 +17,7 @@ struct FReservationConfig
 	FReservationWorkerIndex WorkerCount = 1;
 	std::uint32_t PublicationAttempts = FReservationLimits::DefaultPublicationAttempts;
 	FReservationSlotIndex ScratchSlotsPerWorker = FReservationLimits::DefaultScratchSlotsPerWorker;
+	// Buckets per wheel rotation. Absolute deadlines are retained across rotations.
 	std::uint32_t ExpiryWheelSize = FReservationLimits::DefaultExpiryWheelSize;
 };
 }

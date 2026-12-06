@@ -4,6 +4,7 @@
 #include "Reservations/Data/Enums/ReservationStatus.h"
 #include "Reservations/Data/Structs/ReservationClaimRequest.h"
 #include "Reservations/Data/Structs/ReservationConfig.h"
+#include "Reservations/Data/Structs/ReservationMaintenanceStats.h"
 #include "Reservations/Data/Structs/ReservationReleaseRequest.h"
 #include "Reservations/Data/Structs/ReservationRenewRequest.h"
 #include "Reservations/Data/Structs/ReservationResourceDefinition.h"
@@ -74,6 +75,9 @@ public:
 		FReservationWorkerIndex WorkerIndex, FReservationPublicationPause* Pause) noexcept;
 #endif
 
+	// Quiescent-only read. Counts are cumulative since provisioning and include exact-generation owner audits.
+	[[nodiscard]] NEXUSRESERVATIONS_API EReservationStatus GetMaintenanceStats(
+		FReservationMaintenanceStats& OutStats) const noexcept;
 	[[nodiscard]] NEXUSRESERVATIONS_API FReservationTick GetCurrentTick() const noexcept;
 	[[nodiscard]] NEXUSRESERVATIONS_API FReservationResourceIndex GetResourceCount() const noexcept;
 	[[nodiscard]] NEXUSRESERVATIONS_API FReservationSlotIndex GetSlotCount() const noexcept;

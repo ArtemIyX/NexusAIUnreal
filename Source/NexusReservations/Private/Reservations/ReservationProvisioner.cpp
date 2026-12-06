@@ -40,6 +40,8 @@ EReservationStatus FReservationProvisioner::Prepare(const FReservationConfig& Co
 	OutStorage.Keys.reserve(Sizes.Keys);
 	OutStorage.Records.reserve(Sizes.Records);
 	OutStorage.Slots.resize(Sizes.Slots);
+	OutStorage.ExpiryHeads.resize(Sizes.WheelBuckets, FReservationLimits::InvalidSlotIndex);
+	OutStorage.ExpiryEntries.resize(Sizes.WheelSlots);
 	OutStorage.Config = Config;
 	OutStorage.StableSlotCount = TotalSlots;
 	FReservationSlotIndex FirstSlot = 0;
@@ -88,7 +90,7 @@ bool FReservationProvisioner::ComputeSizes(const FReservationConfig& Config, con
 		return false;
 	}
 	OutSizes = {Resources, static_cast<std::size_t>(Records), static_cast<std::size_t>(Slots), Workers,
-		bIsParallel ? Resources : 0};
+		bIsParallel ? Resources : 0, Config.ExpiryWheelSize, StableSlots};
 	return true;
 }
 
@@ -98,7 +100,9 @@ bool FReservationProvisioner::FitsStorage(const FReservationStorageSizes& Sizes)
 		|| Sizes.Keys > std::vector<FReservationKey>{}.max_size()
 		|| Sizes.Records > std::vector<FReservationRecord>{}.max_size()
 		|| Sizes.Slots > std::vector<FReservationSlot>{}.max_size()
-		|| Sizes.Workers > std::vector<FReservationWorkerArena>{}.max_size())
+		|| Sizes.Workers > std::vector<FReservationWorkerArena>{}.max_size()
+		|| Sizes.WheelBuckets > std::vector<FReservationSlotIndex>{}.max_size()
+		|| Sizes.WheelSlots > std::vector<FReservationExpiryEntry>{}.max_size())
 	{
 		return false;
 	}
@@ -108,7 +112,9 @@ bool FReservationProvisioner::FitsStorage(const FReservationStorageSizes& Sizes)
 		&& ReserveBytes(Sizes.Records, sizeof(FReservationRecord), Budget)
 		&& ReserveBytes(Sizes.Slots, sizeof(FReservationSlot), Budget)
 		&& ReserveBytes(Sizes.Workers, sizeof(FReservationWorkerArena), Budget)
-		&& ReserveBytes(Sizes.AtomicIndices, sizeof(FReservationStorage::FPublishedIndex), Budget);
+		&& ReserveBytes(Sizes.AtomicIndices, sizeof(FReservationStorage::FPublishedIndex), Budget)
+		&& ReserveBytes(Sizes.WheelBuckets, sizeof(FReservationSlotIndex), Budget)
+		&& ReserveBytes(Sizes.WheelSlots, sizeof(FReservationExpiryEntry), Budget);
 }
 
 bool FReservationProvisioner::ReserveBytes(

@@ -1,5 +1,6 @@
 #include "ReservationPublisher.h"
 
+#include "ReservationExpiryWheel.h"
 #include "ReservationInsights.h"
 #include "ReservationStateMachine.h"
 #include "ReservationStorage.h"
@@ -96,7 +97,18 @@ void FReservationPublisher::ReconcileRecord(FReservationStorage& Storage, const 
 	const FReservationRecordRead Latest = Storage.Read(Published);
 	const FReservationRecordEdit Stable = Storage.Edit(Resource);
 	assert(Latest.Record.Capacity == Stable.Record.Capacity);
-	std::copy(Latest.Slots.begin(), Latest.Slots.end(), Stable.Slots.begin());
+	// Only the latest published value matters to the private wheel after the join.
+	for (FReservationSlotIndex Local = 0; Local < Stable.Slots.size(); ++Local)
+	{
+		FReservationSlot& Before = Stable.Slots[Local];
+		const FReservationSlot& After = Latest.Slots[Local];
+		if (Before.State != After.State || Before.Generation != After.Generation
+			|| Before.ExpiryTick != After.ExpiryTick)
+		{
+			FReservationExpiryWheel::SyncSlot(Storage, Resource, Stable.Record.FirstSlot + Local, After);
+		}
+		Before = After;
+	}
 	Stable.Record.Occupied = Latest.Record.Occupied;
 	Stable.Record.Retired = Latest.Record.Retired;
 }

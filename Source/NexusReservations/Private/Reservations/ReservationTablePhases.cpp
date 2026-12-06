@@ -1,5 +1,6 @@
 #include "Reservations/ReservationTable.h"
 
+#include "ReservationExpiryWheel.h"
 #include "ReservationMaintenance.h"
 #include "ReservationPublisher.h"
 #include "ReservationStorage.h"
@@ -27,7 +28,7 @@ EReservationStatus FReservationTable::BeginTick(
 	{
 		FReservationMaintenance::RemoveOwners(*Storage, InvalidatedOwners, false);
 	}
-	FReservationMaintenance::Expire(*Storage, Tick);
+	FReservationExpiryWheel::Advance(*Storage, Tick);
 	Storage->CurrentTick = Tick;
 	return EReservationStatus::Success;
 }

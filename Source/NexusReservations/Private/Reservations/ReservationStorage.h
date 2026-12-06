@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ReservationClock.h"
+#include "ReservationExpiryEntry.h"
 #include "ReservationRecord.h"
 #include "ReservationRecordEdit.h"
 #include "ReservationRecordRead.h"
@@ -8,6 +9,7 @@
 #include "ReservationSlot.h"
 #include "Reservations/Data/Structs/ReservationConfig.h"
 #include "Reservations/Data/Structs/ReservationKey.h"
+#include "Reservations/Data/Structs/ReservationMaintenanceStats.h"
 
 #include <atomic>
 #include <memory>
@@ -33,6 +35,9 @@ public:
 	std::vector<FReservationSlot> Slots;
 	std::unique_ptr<FPublishedIndex[]> Published;
 	std::vector<FReservationWorkerArena> Workers;
+	std::vector<FReservationSlotIndex> ExpiryHeads;
+	std::vector<FReservationExpiryEntry> ExpiryEntries;
+	FReservationMaintenanceStats MaintenanceStats;
 	FReservationSlotIndex StableSlotCount = 0;
 	FReservationTick CurrentTick = 0;
 	FReservationPhase Phase = 0;
