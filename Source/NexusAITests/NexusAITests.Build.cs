@@ -22,7 +22,8 @@ public class NexusAITests : ModuleRules
                 "SlateCore",
                 "NexusUtility",
                 "NexusGOAP",
-                "NexusHFSM"
+                "NexusHFSM",
+                "NexusHTN"
             }
         );
     }

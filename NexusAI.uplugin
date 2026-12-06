@@ -43,6 +43,11 @@
 			"Name": "NexusHFSM",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NexusHTN",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	]
 }
