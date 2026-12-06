@@ -31,6 +31,37 @@ FGoapBenchmarkFixture::FGoapBenchmarkFixture()
 		WideBranchActions[Index] = BranchActions[Index % BranchFacts];
 		WideBranchActions[Index].Id = static_cast<FGoapActionId>(Index);
 	}
+	InitializeTransitionCases();
+}
+
+void FGoapBenchmarkFixture::InitializeTransitionCases() noexcept
+{
+	constexpr FGoapFactMask BranchMask = (FGoapFactMask{1} << BranchFacts) - 1;
+	constexpr std::size_t FullGate = (std::size_t{1} << ContextFacts.size()) - 1;
+	for (std::size_t Index = 0; Index < WideActions; ++Index)
+	{
+		const std::size_t Replica = Index / BranchFacts;
+		const std::size_t Branch = Index % BranchFacts;
+		ContextAlternatives[Index] = WideBranchActions[Index];
+		MutableAlternatives[Index] = WideBranchActions[Index];
+		UniqueRootActions[Index] = {
+			static_cast<FGoapActionId>(Index), {}, {Index == 0 ? BranchMask : static_cast<FGoapFactMask>(Index), 0}, 1};
+		// The first alternative becomes ineligible as neighboring facts turn true.
+		const std::size_t AlternateGate = Replica == 0 ? FullGate : Replica == 1 ? 0 : Replica - 1;
+		for (std::size_t Gate = 0; Gate < ContextFacts.size(); ++Gate)
+		{
+			const std::size_t Bit = std::size_t{1} << Gate;
+			if ((Replica & Bit) != 0)
+			{
+				ContextAlternatives[Index].Precondition.RequiredTrue |= ContextFacts[Gate];
+			}
+			if ((AlternateGate & Bit) != 0)
+			{
+				MutableAlternatives[Index].Precondition.RequiredFalse |= FGoapFactMask{1}
+																	  << ((Branch + Gate + 1) % BranchFacts);
+			}
+		}
+	}
 }
 
 std::array<FGoapBenchmarkCase, FGoapBenchmarkFixture::CaseCount> FGoapBenchmarkFixture::MakeCases() const
@@ -74,6 +105,9 @@ std::array<FGoapBenchmarkCase, FGoapBenchmarkFixture::CaseCount> FGoapBenchmarkF
 	const FGoapRequest Weighted{
 		SmallMask, 0, {SmallMask, 0}, WeightedActions, {WeightedFacts, SmallStates, WeightedCost}};
 	const FGoapRequest Wide{LargeMask, 0, {LargeMask, 0}, WideBranchActions, BranchLarge.Limits};
+	const FGoapRequest FixedContext{LargeMask | AllContext, AllContext, Wide.Goal, ContextAlternatives, Wide.Limits};
+	const FGoapRequest Mutable{LargeMask, 0, Wide.Goal, MutableAlternatives, Wide.Limits};
+	const FGoapRequest UniqueRoot{LargeMask, 0, Wide.Goal, UniqueRootActions, Wide.Limits};
 
 	constexpr FGoapFactMask Start = 1;
 	constexpr FGoapFactMask Left = 2;
@@ -103,6 +137,9 @@ std::array<FGoapBenchmarkCase, FGoapBenchmarkFixture::CaseCount> FGoapBenchmarkF
 		{TEXT("WeightedBranching8"), Weighted, EGoapStatus::Found, WeightedCost, WeightedFacts, SmallStates},
 		{TEXT("WideBranching10"), Wide, EGoapStatus::Found, BranchFacts, BranchFacts, LargeStates},
 		{TEXT("StaleReplacement"), Replacement, EGoapStatus::Found, 13, 3, 7},
+		{TEXT("FixedContextAlternatives"), FixedContext, EGoapStatus::Found, BranchFacts, BranchFacts, LargeStates},
+		{TEXT("MutableAlternatives"), Mutable, EGoapStatus::Found, BranchFacts, BranchFacts, LargeStates},
+		{TEXT("UniqueRootGoal"), UniqueRoot, EGoapStatus::Found, 1, 1, WideActions + 1},
 	}};
 }
 }

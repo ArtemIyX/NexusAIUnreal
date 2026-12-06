@@ -15,7 +15,7 @@ class FGoapBenchmarkFixture
 public:
 	FGoapBenchmarkFixture();
 
-	static constexpr std::size_t CaseCount = 11;
+	static constexpr std::size_t CaseCount = 14;
 	[[nodiscard]] std::array<FGoapBenchmarkCase, CaseCount> MakeCases() const;
 
 private:
@@ -26,11 +26,19 @@ private:
 	static constexpr FGoapFactMask ChainStart = 1;
 	static constexpr FGoapFactMask ChainGoal = ChainStart << ChainDepth;
 	static constexpr FGoapFactMask DecoyRequirement = ChainGoal << 1;
+	static constexpr std::array<FGoapFactMask, 3> ContextFacts{
+		FGoapFactMask{1} << 20, FGoapFactMask{1} << 40, FGoapFactMask{1} << 63};
+	static constexpr FGoapFactMask AllContext = ContextFacts[0] | ContextFacts[1] | ContextFacts[2];
+
+	void InitializeTransitionCases() noexcept;
 
 	std::array<FGoapAction, FGoapLimits::MaxActions> ChainActions{};
 	std::array<FGoapAction, BranchFacts> BranchActions{};
 	std::array<FGoapAction, WeightedFacts> WeightedActions{};
 	std::array<FGoapAction, WideActions> WideBranchActions{};
+	std::array<FGoapAction, WideActions> ContextAlternatives{};
+	std::array<FGoapAction, WideActions> MutableAlternatives{};
+	std::array<FGoapAction, WideActions> UniqueRootActions{};
 };
 }
 

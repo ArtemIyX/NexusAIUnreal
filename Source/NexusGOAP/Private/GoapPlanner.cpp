@@ -46,6 +46,20 @@ FGoapResult FGoapPlanner::Plan(
 	return Result;
 }
 
+void FGoapPlanner::SearchWithActionGroups(const FGoapRequest& Request, FGoapWorkspace& Workspace,
+	const std::span<FGoapActionId> Output, FGoapResult& Result) noexcept
+{
+	const FGoapActionGroups Groups{Request.Actions};
+	if (Groups.IsWorthUsing())
+	{
+		SearchCoalesced(Request, Workspace, Output, Result, Groups);
+	}
+	else
+	{
+		SearchWithTransitionGroups(Request, Workspace, Output, Result);
+	}
+}
+
 void FGoapPlanner::Publish(const FGoapWorkspace& Workspace, const std::size_t GoalIndex,
 	const std::span<FGoapActionId> Output, FGoapResult& Result) noexcept
 {

@@ -8,6 +8,7 @@
 
 class FGoapActionFilter;
 class FGoapActionGroups;
+class FGoapTransitionGroups;
 
 class FGoapPlanner
 {
@@ -31,12 +32,19 @@ private:
 		FGoapResult& Result, const FGoapActionFilter* Filter) noexcept;
 	template <typename FActionMatcher>
 	static void RunSearch(const FGoapRequest& Request, FGoapWorkspace& Workspace, std::span<FGoapActionId> Output,
-		FGoapResult& Result, const FActionMatcher* Matcher) noexcept;
+		FGoapResult& Result, FActionMatcher* Matcher) noexcept;
 	static void SearchWide(const FGoapRequest& Request, FGoapWorkspace& Workspace, std::span<FGoapActionId> Output,
 		FGoapResult& Result) noexcept;
 	static void SearchWithActionGroups(const FGoapRequest& Request, FGoapWorkspace& Workspace,
 		std::span<FGoapActionId> Output, FGoapResult& Result) noexcept;
+	static void SearchCoalesced(const FGoapRequest& Request, FGoapWorkspace& Workspace, std::span<FGoapActionId> Output,
+		FGoapResult& Result, const FGoapActionGroups& Groups) noexcept;
+	static void SearchWithTransitionGroups(const FGoapRequest& Request, FGoapWorkspace& Workspace,
+		std::span<FGoapActionId> Output, FGoapResult& Result) noexcept;
 	[[nodiscard]] static bool Expand(const FExpansion& Expansion, const FGoapActionFilter* Filter) noexcept;
+	[[nodiscard]] static bool ExpandTransitions(const FExpansion& Expansion, FGoapTransitionGroups& Groups) noexcept;
+	[[nodiscard]] static bool AdmitMatchingActions(
+		const FExpansion& Expansion, std::span<const std::uint64_t> Matches) noexcept;
 	[[nodiscard]] static bool ExpandCoalesced(const FExpansion& Expansion, const FGoapActionGroups& Groups) noexcept;
 	[[nodiscard]] static bool ExpandFiltered(const FExpansion& Expansion, const FGoapActionFilter& Filter) noexcept;
 	[[nodiscard]] static bool TryAdmit(const FExpansion& Expansion, const FGoapAction& Action) noexcept;

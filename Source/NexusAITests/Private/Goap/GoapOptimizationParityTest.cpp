@@ -17,6 +17,7 @@ public:
 	static void CompareGeneratedDomains(FAutomationTestBase& Test, FGoapWorkspace& Workspace);
 	static void CompareVectorTail(FAutomationTestBase& Test, FGoapWorkspace& Workspace);
 	static void CompareEquivalentActions(FAutomationTestBase& Test, FGoapWorkspace& Workspace);
+	static void CompareTransitionLimits(FAutomationTestBase& Test, FGoapRequest Request, FGoapWorkspace& Workspace);
 
 private:
 	static constexpr std::size_t WideActions = 67;
@@ -155,6 +156,45 @@ void FGoapParityFixture::CompareEquivalentActions(FAutomationTestBase& Test, FGo
 	Test.TestEqual(TEXT("Cheaper action ID is retained"), Output.front(), static_cast<FGoapActionId>(FirstAffordable));
 }
 
+void FGoapParityFixture::CompareTransitionLimits(
+	FAutomationTestBase& Test, FGoapRequest Request, FGoapWorkspace& Workspace)
+{
+	FActions Actions{};
+	Test.TestEqual(TEXT("Wide transition fixture size"), Request.Actions.size(), Actions.size());
+	if (Request.Actions.size() != Actions.size())
+	{
+		return;
+	}
+	for (std::size_t Index = 0; Index < Actions.size(); ++Index)
+	{
+		Actions[Index] = Request.Actions[Index];
+		// Interleave equal-cost alternatives with an effect-equivalent but more expensive action.
+		if (Index % 3 == 0)
+		{
+			++Actions[Index].Cost;
+		}
+	}
+	Request.Actions = Actions;
+	constexpr std::array<FGoapPlanCost, 3> Ceilings{1, 3, 7};
+	constexpr std::array<std::size_t, 2> Budgets{16, 64};
+	for (const FGoapPlanCost Ceiling : Ceilings)
+	{
+		Request.Limits.MaxCost = Ceiling;
+		for (const std::size_t Budget : Budgets)
+		{
+			Request.Limits.NodeBudget = Budget;
+			Compare(Test, Request, Workspace);
+		}
+	}
+
+	Request.Goal = {Actions[0].Effect.SetMask | Actions[1].Effect.SetMask, 0};
+	Request.InitialState |= Actions[2].Effect.SetMask;
+	Request.Limits.MaxCost = Ceilings.back();
+	Request.Limits.NodeBudget = FGoapLimits::DefaultNodeBudget;
+	Compare(Test, Request, Workspace);
+	Compare(Test, Request, Workspace, 1);
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGoapOptimizationParityTest, "NexusAI.GOAP.OptimizationParity",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -165,6 +205,11 @@ bool FGoapOptimizationParityTest::RunTest(const FString&)
 	for (const FGoapBenchmarkCase& Case : Benchmark.MakeCases())
 	{
 		FGoapParityFixture::Compare(*this, Case.Request, Workspace);
+		const FStringView Name{Case.Name};
+		if (Name == TEXT("FixedContextAlternatives") || Name == TEXT("MutableAlternatives"))
+		{
+			FGoapParityFixture::CompareTransitionLimits(*this, Case.Request, Workspace);
+		}
 	}
 	FGoapParityFixture::CompareGeneratedDomains(*this, Workspace);
 	FGoapParityFixture::CompareVectorTail(*this, Workspace);

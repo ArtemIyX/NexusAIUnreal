@@ -70,7 +70,13 @@ bool FGoapPlanner::ExpandFiltered(const FExpansion& Expansion, const FGoapAction
 		NEXUSGOAP_CPU_SCOPE(NexusGOAP_FilterActions);
 		Filter.CollectMatches(Expansion.State, Matches);
 	}
-	for (std::size_t Word = 0; Word < Filter.GetWordCount(); ++Word)
+	return AdmitMatchingActions(Expansion, std::span<const std::uint64_t>{Matches}.first(Filter.GetWordCount()));
+}
+
+bool FGoapPlanner::AdmitMatchingActions(
+	const FExpansion& Expansion, const std::span<const std::uint64_t> Matches) noexcept
+{
+	for (std::size_t Word = 0; Word < Matches.size(); ++Word)
 	{
 		FGoapActionFilter::FMatchWord Pending = Matches[Word];
 		while (Pending != 0)
