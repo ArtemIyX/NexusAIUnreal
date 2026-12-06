@@ -1,12 +1,16 @@
 #pragma once
 
 #include "ConditionVM/ConditionApi.h"
+#include "ConditionVM/Data/Structs/ConditionContext.h"
 #include "ConditionVM/Data/Structs/ConditionInstructionInfo.h"
 #include "ConditionVM/Data/Structs/ConditionLayoutBindings.h"
 #include "ConditionVM/Data/Structs/ConditionPrepareDiagnostic.h"
 #include "ConditionVM/Data/Structs/ConditionProgramDefinition.h"
+#include "ConditionVM/Data/Structs/ConditionTraceEntry.h"
+#include "ConditionVM/Data/Structs/ConditionTraceResult.h"
 
 #include <cstddef>
+#include <span>
 #include <vector>
 
 namespace Nexus::ConditionVM
@@ -36,7 +40,31 @@ public:
 	// Includes reserved instruction storage and excludes allocator overhead and borrowed Blackboard layouts.
 	[[nodiscard]] NEXUSCONDITIONVM_API std::size_t GetPreparedStorageBytes() const noexcept;
 
+	// Float evaluation requires binary32 round-to-nearest/even, masked exceptions, and gradual underflow.
+	// The host keeps borrowed views alive, excludes Blackboard producers, and retains its floating-point settings.
+	// A failure preserves the caller's result.
+	[[nodiscard]] NEXUSCONDITIONVM_API FConditionEvalDiagnostic Evaluate(
+		const FConditionContext& Context, bool& OutResult) const noexcept;
+	[[nodiscard]] NEXUSCONDITIONVM_API FConditionEvalDiagnostic Evaluate(
+		const FConditionContext& Context, float& OutResult) const noexcept;
+
+	// Trace and result storage must be disjoint from each other and the borrowed Blackboard bytes.
+	// A preflight failure writes no entries. Execution failures can retain the executed prefix and failure entry.
+	[[nodiscard]] NEXUSCONDITIONVM_API FConditionTraceResult EvaluateTraced(
+		const FConditionContext& Context, bool& OutResult, std::span<FConditionTraceEntry> Trace) const noexcept;
+	[[nodiscard]] NEXUSCONDITIONVM_API FConditionTraceResult EvaluateTraced(
+		const FConditionContext& Context, float& OutResult, std::span<FConditionTraceEntry> Trace) const noexcept;
+
 private:
+	[[nodiscard]] FConditionEvalDiagnostic CheckInputs(
+		const FConditionContext& Context, EConditionResultKind Kind) const noexcept;
+
+	template <typename T>
+	[[nodiscard]] FConditionEvalDiagnostic EvaluateTyped(const FConditionContext& Context, T& OutResult) const noexcept;
+	template <typename T>
+	[[nodiscard]] FConditionTraceResult EvaluateTracedTyped(
+		const FConditionContext& Context, T& OutResult, std::span<FConditionTraceEntry> Trace) const noexcept;
+
 	std::vector<FConditionInstruction> Instructions;
 	FConditionLayoutBindings Layouts;
 	EConditionResultKind ResultKind = EConditionResultKind::Bool;
