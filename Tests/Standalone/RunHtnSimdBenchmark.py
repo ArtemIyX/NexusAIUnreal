@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import statistics
 import subprocess
+import time
 
 
 TIMING_FIELDS = (
@@ -32,12 +33,14 @@ def pin_to_cpu(cpu):
 
 
 def run(executable, *args):
-    return subprocess.check_output([str(executable.resolve()), *args], text=True)
+    flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 0
+    return subprocess.check_output([str(executable.resolve()), *args], text=True, creationflags=flags)
 
 
-def print_parity(original, variants):
+def print_parity(original, variants, pause):
     reference = run(original, "--parity")
     for name, executable in variants.items():
+        time.sleep(pause)
         if run(executable, "--parity") != reference:
             raise RuntimeError(f"Exact parity failed for {name}")
     print(f"{len(reference.splitlines())} parity cases matched across all variants", flush=True)
@@ -52,12 +55,13 @@ def rotated_order(variants, trial):
     return order
 
 
-def collect(variants, trials):
+def collect(variants, trials, pause, output):
     results = []
     contracts = {}
     workloads = None
     for trial in range(trials):
         for position, variant in enumerate(rotated_order(variants, trial)):
+            time.sleep(pause)
             rows = list(csv.DictReader(io.StringIO(run(variants[variant]))))
             current = [row["workload"] for row in rows]
             if not current or len(set(current)) != len(current):
@@ -72,6 +76,7 @@ def collect(variants, trials):
                 if contract != contracts.setdefault(workload, contract):
                     raise RuntimeError(f"Result and counters differ for {variant} on {workload}")
                 results.append(dict(trial=trial + 1, position=position + 1, variant=variant, **row))
+        write_csv(output, results)
         print(f"Trial {trial + 1}/{trials} complete", flush=True)
     return results
 
@@ -117,17 +122,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary_directory", type=Path)
     parser.add_argument("--trials", type=int, default=10)
+    parser.add_argument("--pause", type=float, default=1.0, help="seconds between child processes")
     parser.add_argument("--cpu", type=int, default=0)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.trials < 2:
         parser.error("--trials must be at least two for a paired comparison")
     variants = {name: args.binary_directory / f"{name}.exe" for name in ("original", "packed", "avx2", "auto")}
+    if not math.isfinite(args.pause) or args.pause < 0:
+        parser.error("--pause must be a finite nonnegative duration")
     pin_to_cpu(args.cpu)
-    print_parity(variants["original"], {name: path for name, path in variants.items() if name != "original"})
+    print_parity(variants["original"], {name: path for name, path in variants.items() if name != "original"}, args.pause)
     variants = {"original": variants["original"], "original-repeat": variants["original"], **variants}
-    rows = collect(variants, args.trials)
-    write_csv(args.output, rows)
+    rows = collect(variants, args.trials, args.pause, args.output)
     summary = summarize(rows, variants)
     write_csv(args.output.with_name(args.output.stem + "-summary.csv"), summary)
 
