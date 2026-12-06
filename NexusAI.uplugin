@@ -38,6 +38,11 @@
 			"Name": "NexusGOAP",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NexusHFSM",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	]
 }
