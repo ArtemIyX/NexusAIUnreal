@@ -51,9 +51,24 @@ FConditionBatchValuesResult FConditionProgram::EvaluateBatchValues(const std::sp
 	return {bHasValueCapacity, Output.GetFailureCount()};
 }
 
-template <typename T, bool bHasLaneDiagnostics>
+bool FConditionProgram::EvaluateBatchColumns(
+	const FConditionBatchColumns& Columns, const std::span<FConditionBatchLane<bool>> OutLanes) const noexcept
+{
+	TConditionBatchOutput<bool, true> Output(OutLanes);
+	return Columns.Program == this && EvaluateBatchTyped<bool, true, true>(Columns.Contexts, Output, Columns.Words);
+}
+
+bool FConditionProgram::EvaluateBatchColumns(
+	const FConditionBatchColumns& Columns, const std::span<FConditionBatchLane<float>> OutLanes) const noexcept
+{
+	TConditionBatchOutput<float, true> Output(OutLanes);
+	return Columns.Program == this && EvaluateBatchTyped<float, true, true>(Columns.Contexts, Output, Columns.Words);
+}
+
+template <typename T, bool bHasLaneDiagnostics, bool bUseColumns>
 bool FConditionProgram::EvaluateBatchTyped(const std::span<const FConditionContext> Contexts,
-	TConditionBatchOutput<T, bHasLaneDiagnostics>& Output) const noexcept
+	TConditionBatchOutput<T, bHasLaneDiagnostics>& Output,
+	[[maybe_unused]] const std::span<const std::uint32_t> ColumnWords) const noexcept
 {
 	NEXUSCONDITIONVM_CPU_SCOPE(NexusConditionVM_Batch);
 	if (Output.GetCapacity() < Contexts.size())
@@ -72,7 +87,16 @@ bool FConditionProgram::EvaluateBatchTyped(const std::span<const FConditionConte
 		FConditionBatchPacket::FWords Words;
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
 		FConditionBatchBindings Inputs{Packet};
-		const bool bHasValidInputs = FConditionBatchStaging::Bind(Layouts, Inputs);
+		if constexpr (bUseColumns)
+		{
+			if (!ColumnWords.empty())
+			{
+				Inputs.ColumnWords = ColumnWords.data() + Index;
+				Inputs.ColumnStride = Contexts.size();
+			}
+		}
+		const bool bHasValidInputs =
+			(bUseColumns && Inputs.ColumnWords != nullptr) || FConditionBatchStaging::Bind(Layouts, Inputs);
 #else
 		const FConditionBatchPacket::FInputs Inputs = Packet;
 		const bool bHasValidInputs = CheckPacketInputs(Packet, Kind);

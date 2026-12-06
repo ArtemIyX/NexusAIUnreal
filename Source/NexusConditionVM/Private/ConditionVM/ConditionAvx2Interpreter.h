@@ -6,6 +6,7 @@
 #include "ConditionAvx2Stack.h"
 #include "ConditionBatchPacket.h"
 #include "ConditionBatchStaging.h"
+#include "ConditionInstruction.h"
 #include "ConditionVM/Data/Enums/ConditionOpcode.h"
 
 #include <cstring>
@@ -53,6 +54,14 @@ private:
 	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_INLINE bool LoadBoardOperand(
 		const FConditionInstruction& Instruction, FConditionBatchPacket::FInputs Inputs, __m256i& OutValue) noexcept
 	{
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+		if (Inputs.ColumnWords != nullptr)
+		{
+			const std::uint32_t* const Words = Inputs.ColumnWords + Instruction.Column * Inputs.ColumnStride;
+			std::memcpy(&OutValue, Words, sizeof(OutValue));
+			return true;
+		}
+#endif
 		FConditionBatchPacket::FWords Words;
 		if (!FConditionBatchStaging::Load(Instruction, Inputs, Words))
 		{

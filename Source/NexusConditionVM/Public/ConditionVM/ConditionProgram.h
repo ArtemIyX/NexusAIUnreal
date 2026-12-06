@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ConditionVM/ConditionApi.h"
+#include "ConditionVM/ConditionBatchColumns.h"
 #include "ConditionVM/Data/Structs/ConditionBatchFailure.h"
 #include "ConditionVM/Data/Structs/ConditionBatchLane.h"
 #include "ConditionVM/Data/Structs/ConditionBatchValuesResult.h"
@@ -79,6 +80,20 @@ public:
 		std::span<const FConditionContext> Contexts, std::span<float> OutValues,
 		std::span<FConditionBatchFailure> OutFailures = {}) const noexcept;
 
+	// Reports the number of caller-owned words needed for a prepared branchless program.
+	[[nodiscard]] NEXUSCONDITIONVM_API bool GetBatchColumnWordCount(
+		std::size_t LaneCount, std::size_t& OutWordCount) const noexcept;
+	// Stages each distinct typed key once into disjoint caller storage. Failure invalidates OutColumns.
+	// Keep the program, contexts, Blackboard bytes and staged words alive and unchanged through every evaluation.
+	[[nodiscard]] NEXUSCONDITIONVM_API bool PrepareBatchColumns(std::span<const FConditionContext> Contexts,
+		std::span<std::uint32_t> Storage, FConditionBatchColumns& OutColumns) const noexcept;
+	// Supports the same outputs and fallbacks as EvaluateBatch, using the contexts captured at preparation.
+	// False indicates a foreign or invalid cache or insufficient output capacity, and leaves output unchanged.
+	[[nodiscard]] NEXUSCONDITIONVM_API bool EvaluateBatchColumns(
+		const FConditionBatchColumns& Columns, std::span<FConditionBatchLane<bool>> OutLanes) const noexcept;
+	[[nodiscard]] NEXUSCONDITIONVM_API bool EvaluateBatchColumns(
+		const FConditionBatchColumns& Columns, std::span<FConditionBatchLane<float>> OutLanes) const noexcept;
+
 	// Reports SIMD eligibility on this build and host. Individual packets may use scalar evaluation.
 	[[nodiscard]] NEXUSCONDITIONVM_API bool CanUseBatchSimd() const noexcept;
 
@@ -86,9 +101,13 @@ public:
 	[[nodiscard]] FConditionInstructionIndex GetBatchFusionCount() const noexcept { return BatchFusionCount; }
 
 private:
-	template <typename T, bool bHasLaneDiagnostics>
+	[[nodiscard]] static FConditionInstructionIndex AssignBatchColumns(
+		std::span<FConditionInstruction> Pending) noexcept;
+
+	template <typename T, bool bHasLaneDiagnostics, bool bUseColumns = false>
 	[[nodiscard]] bool EvaluateBatchTyped(std::span<const FConditionContext> Contexts,
-		TConditionBatchOutput<T, bHasLaneDiagnostics>& Output) const noexcept;
+		TConditionBatchOutput<T, bHasLaneDiagnostics>& Output,
+		std::span<const std::uint32_t> ColumnWords = {}) const noexcept;
 	template <typename T, bool bHasLaneDiagnostics>
 	void EvaluateBatchScalar(std::span<const FConditionContext> Contexts,
 		TConditionBatchOutput<T, bHasLaneDiagnostics>& Output, std::size_t FirstLane) const noexcept;
@@ -107,6 +126,7 @@ private:
 	std::vector<FConditionInstruction> Instructions;
 	FConditionLayoutBindings Layouts;
 	FConditionInstructionIndex BatchFusionCount = 0;
+	FConditionInstructionIndex BatchColumnCount = 0;
 	EConditionResultKind ResultKind = EConditionResultKind::Bool;
 	FConditionStackDepth MaxStackDepth = 0;
 	bool bIsPrepared = false;

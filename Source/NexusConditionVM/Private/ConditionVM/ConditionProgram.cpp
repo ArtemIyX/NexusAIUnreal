@@ -68,6 +68,7 @@ FConditionPrepareDiagnostic FConditionProgram::Prepare(
 		}
 	}
 	BatchFusionCount = bHasBranch ? 0 : FConditionBatchFusionPlanner::Mark(Pending);
+	BatchColumnCount = bHasBranch ? 0 : AssignBatchColumns(Pending);
 	Instructions = std::move(Pending);
 	Layouts = PendingBindings;
 	ResultKind = Definition.ResultKind;

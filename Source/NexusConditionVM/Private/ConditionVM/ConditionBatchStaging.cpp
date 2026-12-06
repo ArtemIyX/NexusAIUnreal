@@ -110,6 +110,33 @@ template <typename T>
 bool FConditionBatchStaging::Read(const FConditionInstruction& Instruction,
 	const FConditionBatchPacket::FContexts Contexts, FConditionBatchPacket::FWords& OutWords) noexcept
 {
+	return ReadCheckedColumn<T>(Instruction, Contexts, OutWords);
+}
+#endif
+
+bool FConditionBatchStaging::StageColumn(const FConditionInstruction& Instruction,
+	const std::span<const FConditionContext> Contexts, const std::span<std::uint32_t> OutWords) noexcept
+{
+	switch (Instruction.Opcode)
+	{
+		case EConditionOpcode::LoadAgentBool:
+		case EConditionOpcode::LoadSquadBool:
+			return ReadCheckedColumn<bool>(Instruction, Contexts, OutWords);
+		case EConditionOpcode::LoadAgentInt32:
+		case EConditionOpcode::LoadSquadInt32:
+			return ReadCheckedColumn<std::int32_t>(Instruction, Contexts, OutWords);
+		case EConditionOpcode::LoadAgentFloat32:
+		case EConditionOpcode::LoadSquadFloat32:
+			return ReadCheckedColumn<float>(Instruction, Contexts, OutWords);
+		default:
+			return false;
+	}
+}
+
+template <typename T>
+bool FConditionBatchStaging::ReadCheckedColumn(const FConditionInstruction& Instruction,
+	const std::span<const FConditionContext> Contexts, const std::span<std::uint32_t> OutWords) noexcept
+{
 	const bool bIsSquad = Instruction.Opcode >= EConditionOpcode::LoadSquadBool
 					   && Instruction.Opcode <= EConditionOpcode::LoadSquadFloat32;
 	const Blackboard::TBlackboardKey<T>& Key = std::get<Blackboard::TBlackboardKey<T>>(Instruction.Key);
@@ -133,5 +160,4 @@ bool FConditionBatchStaging::Read(const FConditionInstruction& Instruction,
 	}
 	return true;
 }
-#endif
 }
