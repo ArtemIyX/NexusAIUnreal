@@ -7,5 +7,10 @@ public class NexusReservations : ModuleRules
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         CppStandard = CppStandardVersion.Cpp20;
         PrivateDependencyModuleNames.Add("Core");
+
+        // Use -NoUBTMakefiles when changing profiling settings.
+        bool Insights = Target.Configuration != UnrealTargetConfiguration.Shipping
+            && System.Environment.GetEnvironmentVariable("NEXUSRESERVATIONS_INSIGHTS") == "1";
+        PrivateDefinitions.Add("NEXUSRESERVATIONS_INSIGHTS=" + (Insights ? "1" : "0"));
     }
 }

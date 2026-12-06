@@ -21,7 +21,7 @@ EReservationStatus FReservationTable::GetResourceState(
 	{
 		return EReservationStatus::UnknownResource;
 	}
-	const FReservationRecord& Record = Storage->Records[Index];
+	const FReservationRecord& Record = Storage->Records[Storage->LoadPublished(Index)];
 	OutState = {Record.Capacity, Record.Occupied, Record.Capacity - Record.Occupied - Record.Retired, Record.Retired};
 	return EReservationStatus::Success;
 }
@@ -34,7 +34,7 @@ EReservationStatus FReservationTable::GetSnapshot(
 	{
 		return Status;
 	}
-	if (OutSlots.size() < Storage->Slots.size())
+	if (OutSlots.size() < Storage->StableSlotCount)
 	{
 		return EReservationStatus::InsufficientOutput;
 	}

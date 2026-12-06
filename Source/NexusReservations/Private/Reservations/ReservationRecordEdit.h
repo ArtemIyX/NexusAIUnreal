@@ -7,7 +7,6 @@
 namespace Nexus::Reservations
 {
 struct FReservationRecord;
-struct FReservationSlot;
 
 struct FReservationRecordEdit
 {

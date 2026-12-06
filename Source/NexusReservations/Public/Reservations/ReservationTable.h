@@ -9,6 +9,11 @@
 #include "Reservations/Data/Structs/ReservationResourceDefinition.h"
 #include "Reservations/Data/Structs/ReservationResourceState.h"
 #include "Reservations/Data/Structs/ReservationSlotSnapshot.h"
+#include "Reservations/Data/Structs/ReservationWorkerStats.h"
+
+#if defined(NEXUSRESERVATIONS_TEST_HOOKS) && NEXUSRESERVATIONS_TEST_HOOKS
+#include "Reservations/Testing/ReservationPublicationPause.h"
+#endif
 
 #include <cstddef>
 #include <memory>
@@ -17,6 +22,8 @@
 namespace Nexus::Reservations
 {
 class FReservationStorage;
+struct FReservationChange;
+struct FReservationChangeResult;
 
 // The host joins all readers and workers before ending a worker phase, reprovisioning, or destroying the table.
 // Serial mode requires external serialization of mutations and queries. A token never substitutes for the job join.
@@ -39,7 +46,7 @@ public:
 	[[nodiscard]] NEXUSRESERVATIONS_API EReservationStatus AuditOwners(
 		std::span<const FReservationOwner> ActiveOwners) noexcept;
 
-	// Serial calls require a default worker token. Claims publish a handle only on acquisition or duplicate ownership.
+	// Use a default token for serial calls outside a parallel phase. Claims publish a handle only on acquisition or duplicate ownership.
 	[[nodiscard]] NEXUSRESERVATIONS_API EReservationStatus TryClaim(
 		const FReservationClaimRequest& Request, FReservationHandle& OutHandle) noexcept;
 	[[nodiscard]] NEXUSRESERVATIONS_API EReservationStatus Renew(const FReservationRenewRequest& Request) noexcept;
@@ -52,10 +59,20 @@ public:
 	[[nodiscard]] NEXUSRESERVATIONS_API EReservationStatus GetSnapshot(
 		std::span<FReservationSlotSnapshot> OutSlots, std::size_t& OutCount) const noexcept;
 
-	// Serial mode needs no worker tokens. Only the host opens and ends phases.
+	// The host opens the phase and provides one exclusive token to each parallel worker.
+	// An undersized output span leaves the phase closed and outputs unchanged. Serial mode needs no tokens.
 	[[nodiscard]] NEXUSRESERVATIONS_API EReservationStatus BeginWorkerPhase(
 		std::span<FReservationWorker> OutWorkers = {}) noexcept;
 	[[nodiscard]] NEXUSRESERVATIONS_API EReservationStatus EndWorkerPhase() noexcept;
+
+	// Quiescent-only read. Counts reset at phase start and survive reclamation at phase end.
+	[[nodiscard]] NEXUSRESERVATIONS_API EReservationStatus GetWorkerStats(
+		FReservationWorkerIndex WorkerIndex, FReservationWorkerStats& OutStats) const noexcept;
+#if defined(NEXUSRESERVATIONS_TEST_HOOKS) && NEXUSRESERVATIONS_TEST_HOOKS
+	// Standalone test builds only. The caller retains the gate through the worker join.
+	[[nodiscard]] NEXUSRESERVATIONS_API EReservationStatus SetPublicationPauseForTest(
+		FReservationWorkerIndex WorkerIndex, FReservationPublicationPause* Pause) noexcept;
+#endif
 
 	[[nodiscard]] NEXUSRESERVATIONS_API FReservationTick GetCurrentTick() const noexcept;
 	[[nodiscard]] NEXUSRESERVATIONS_API FReservationResourceIndex GetResourceCount() const noexcept;
@@ -69,6 +86,9 @@ private:
 	[[nodiscard]] bool ComputeDeadline(FReservationTick LeaseTicks, FReservationTick& OutDeadline) const noexcept;
 	[[nodiscard]] bool HasValidHandle(const FReservationHandle& Handle) const noexcept;
 	[[nodiscard]] FReservationResourceIndex FindResource(const FReservationKey& Key) const noexcept;
+
+	[[nodiscard]] FReservationChangeResult ApplyChange(FReservationResourceIndex Resource,
+		const FReservationChange& Change, const FReservationWorker& Worker) noexcept;
 
 	std::unique_ptr<FReservationStorage> Storage;
 };

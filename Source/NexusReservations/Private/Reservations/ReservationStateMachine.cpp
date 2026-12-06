@@ -3,6 +3,7 @@
 #include "ReservationChange.h"
 #include "ReservationRecord.h"
 #include "ReservationRecordEdit.h"
+#include "ReservationRecordRead.h"
 #include "ReservationSlot.h"
 
 #include <cassert>
@@ -12,40 +13,42 @@ namespace Nexus::Reservations
 FReservationChangeResult FReservationStateMachine::Apply(
 	const FReservationRecordEdit& Edit, const FReservationChange& Change, const FReservationClock& Clock) noexcept
 {
+	const FReservationChangeResult Result = Inspect({Edit.Record, Edit.Slots}, Change, Clock);
+	if (Result.bDidChange)
+	{
+		Commit(Edit, Change, Result, Clock.MaxGeneration);
+	}
+	return Result;
+}
+
+FReservationChangeResult FReservationStateMachine::Inspect(
+	const FReservationRecordRead& Input, const FReservationChange& Change, const FReservationClock& Clock) noexcept
+{
 	if (Change.Kind == EReservationChangeKind::Claim)
 	{
-		return Claim(Edit, Change, Clock);
+		return Claim(Input, Change, Clock);
 	}
-	if (Change.SlotIndex >= Edit.Slots.size())
+	if (Change.SlotIndex >= Input.Slots.size())
 	{
 		return {EReservationStatus::StaleHandle};
 	}
-	FReservationSlot& Slot = Edit.Slots[Change.SlotIndex];
+	const FReservationSlot& Slot = Input.Slots[Change.SlotIndex];
 	const EReservationStatus Validation = ValidateLive(Slot, Change, Clock.CurrentTick);
 	if (Validation != EReservationStatus::Success)
 	{
 		return {Validation};
 	}
-	if (Change.Kind == EReservationChangeKind::Release)
-	{
-		Clear(Edit.Record, Slot, Clock.MaxGeneration);
-		return {EReservationStatus::Success, Change.SlotIndex, Change.Generation, true};
-	}
-	if (Change.Deadline <= Slot.ExpiryTick)
-	{
-		return {};
-	}
-	Slot.ExpiryTick = Change.Deadline;
-	return {EReservationStatus::Success, Change.SlotIndex, Change.Generation, true};
+	const bool bDidChange = Change.Kind == EReservationChangeKind::Release || Change.Deadline > Slot.ExpiryTick;
+	return {EReservationStatus::Success, Change.SlotIndex, Change.Generation, bDidChange};
 }
 
 FReservationChangeResult FReservationStateMachine::Claim(
-	const FReservationRecordEdit& Edit, const FReservationChange& Change, const FReservationClock& Clock) noexcept
+	const FReservationRecordRead& Input, const FReservationChange& Change, const FReservationClock& Clock) noexcept
 {
 	FReservationSlotIndex Free = FReservationLimits::InvalidSlotIndex;
-	for (FReservationSlotIndex Index = 0; Index < Edit.Slots.size(); ++Index)
+	for (FReservationSlotIndex Index = 0; Index < Input.Slots.size(); ++Index)
 	{
-		const FReservationSlot& Slot = Edit.Slots[Index];
+		const FReservationSlot& Slot = Input.Slots[Index];
 		if (Slot.State == EReservationSlotState::Occupied && Slot.Owner == Change.Owner
 			&& Clock.CurrentTick < Slot.ExpiryTick)
 		{
@@ -58,17 +61,31 @@ FReservationChangeResult FReservationStateMachine::Claim(
 	}
 	if (Free == FReservationLimits::InvalidSlotIndex)
 	{
-		return {Edit.Record.Retired == 0 ? EReservationStatus::Full : EReservationStatus::GenerationExhausted};
+		return {Input.Record.Retired == 0 ? EReservationStatus::Full : EReservationStatus::GenerationExhausted};
 	}
-	FReservationSlot& Slot = Edit.Slots[Free];
-	assert(Slot.Generation < Clock.MaxGeneration);
-	++Slot.Generation;
-	Slot.Owner = Change.Owner;
-	Slot.ExpiryTick = Change.Deadline;
-	Slot.Priority = Change.Priority;
-	Slot.State = EReservationSlotState::Occupied;
-	++Edit.Record.Occupied;
-	return {EReservationStatus::Acquired, Free, Slot.Generation, true};
+	const FReservationGeneration Previous = Input.Slots[Free].Generation;
+	assert(Previous < Clock.MaxGeneration);
+	return {EReservationStatus::Acquired, Free, Previous + 1, true};
+}
+
+void FReservationStateMachine::Commit(const FReservationRecordEdit& Edit, const FReservationChange& Change,
+	const FReservationChangeResult& Result, const FReservationGeneration MaxGeneration) noexcept
+{
+	assert(Result.bDidChange && Result.SlotIndex < Edit.Slots.size());
+	FReservationSlot& Slot = Edit.Slots[Result.SlotIndex];
+	switch (Change.Kind)
+	{
+		case EReservationChangeKind::Claim:
+			Slot = {Change.Owner, Change.Deadline, Change.Priority, Result.Generation, EReservationSlotState::Occupied};
+			++Edit.Record.Occupied;
+			break;
+		case EReservationChangeKind::Renew:
+			Slot.ExpiryTick = Change.Deadline;
+			break;
+		case EReservationChangeKind::Release:
+			Clear(Edit.Record, Slot, MaxGeneration);
+			break;
+	}
 }
 
 EReservationStatus FReservationStateMachine::ValidateLive(

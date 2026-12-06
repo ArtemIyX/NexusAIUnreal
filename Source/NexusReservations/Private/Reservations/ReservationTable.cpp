@@ -54,12 +54,12 @@ FReservationTick FReservationTable::GetCurrentTick() const noexcept
 
 FReservationResourceIndex FReservationTable::GetResourceCount() const noexcept
 {
-	return Storage == nullptr ? 0 : static_cast<FReservationResourceIndex>(Storage->Records.size());
+	return Storage == nullptr ? 0 : static_cast<FReservationResourceIndex>(Storage->Keys.size());
 }
 
 FReservationSlotIndex FReservationTable::GetSlotCount() const noexcept
 {
-	return Storage == nullptr ? 0 : static_cast<FReservationSlotIndex>(Storage->Slots.size());
+	return Storage == nullptr ? 0 : Storage->StableSlotCount;
 }
 
 std::size_t FReservationTable::GetEstimatedStorageBytes() const noexcept
@@ -70,6 +70,8 @@ std::size_t FReservationTable::GetEstimatedStorageBytes() const noexcept
 	}
 	return sizeof(*this) + sizeof(FReservationStorage) + Storage->Keys.capacity() * sizeof(FReservationKey)
 		 + Storage->Records.capacity() * sizeof(FReservationRecord)
-		 + Storage->Slots.capacity() * sizeof(FReservationSlot);
+		 + Storage->Slots.capacity() * sizeof(FReservationSlot)
+		 + Storage->Workers.capacity() * sizeof(FReservationWorkerArena)
+		 + (Storage->Published == nullptr ? 0 : Storage->Keys.size() * sizeof(FReservationStorage::FPublishedIndex));
 }
 }

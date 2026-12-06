@@ -1,6 +1,7 @@
 #include "Reservations/ReservationTable.h"
 
 #include "ReservationChange.h"
+#include "ReservationPublisher.h"
 #include "ReservationStateMachine.h"
 #include "ReservationStorage.h"
 #include "ReservationValidation.h"
@@ -28,8 +29,8 @@ EReservationStatus FReservationTable::TryClaim(
 	{
 		return EReservationStatus::UnknownResource;
 	}
-	const FReservationChangeResult Result = FReservationStateMachine::Apply(Storage->Edit(Resource),
-		{EReservationChangeKind::Claim, Request.Owner, Deadline, Request.Priority}, Storage->GetClock());
+	const FReservationChangeResult Result = ApplyChange(
+		Resource, {EReservationChangeKind::Claim, Request.Owner, Deadline, Request.Priority}, Request.Worker);
 	if (Result.Status == EReservationStatus::Acquired || Result.Status == EReservationStatus::AlreadyOwned)
 	{
 		OutHandle = {Storage->Config.Incarnation, Resource, Result.SlotIndex, Result.Generation};
@@ -53,10 +54,10 @@ EReservationStatus FReservationTable::Renew(const FReservationRenewRequest& Requ
 	{
 		return EReservationStatus::StaleHandle;
 	}
-	return FReservationStateMachine::Apply(Storage->Edit(Request.Handle.ResourceIndex),
+	return ApplyChange(Request.Handle.ResourceIndex,
 		{EReservationChangeKind::Renew, Request.Owner, Deadline, 0, Request.Handle.SlotIndex,
 			Request.Handle.Generation},
-		Storage->GetClock())
+		Request.Worker)
 		.Status;
 }
 
@@ -75,9 +76,9 @@ EReservationStatus FReservationTable::Release(const FReservationReleaseRequest& 
 	{
 		return EReservationStatus::StaleHandle;
 	}
-	return FReservationStateMachine::Apply(Storage->Edit(Request.Handle.ResourceIndex),
+	return ApplyChange(Request.Handle.ResourceIndex,
 		{EReservationChangeKind::Release, Request.Owner, 0, 0, Request.Handle.SlotIndex, Request.Handle.Generation},
-		Storage->GetClock())
+		Request.Worker)
 		.Status;
 }
 
@@ -87,7 +88,24 @@ EReservationStatus FReservationTable::CheckMutation(const FReservationWorker& Wo
 	{
 		return EReservationStatus::NotInitialized;
 	}
-	return Worker == FReservationWorker{} ? EReservationStatus::Success : EReservationStatus::WrongPhase;
+	if (!Storage->bIsWorkerPhase || Storage->Config.Mode == EReservationMode::Serial)
+	{
+		return Worker == FReservationWorker{} ? EReservationStatus::Success : EReservationStatus::WrongPhase;
+	}
+	return Worker.Incarnation == Storage->Config.Incarnation && Worker.Phase == Storage->Phase
+				&& Worker.Index < Storage->Workers.size()
+			 ? EReservationStatus::Success
+			 : EReservationStatus::WrongPhase;
+}
+
+FReservationChangeResult FReservationTable::ApplyChange(const FReservationResourceIndex Resource,
+	const FReservationChange& Change, const FReservationWorker& Worker) noexcept
+{
+	if (Storage->bIsWorkerPhase && Storage->Config.Mode == EReservationMode::Parallel)
+	{
+		return FReservationPublisher::Apply(*Storage, Resource, Change, Worker.Index);
+	}
+	return FReservationStateMachine::Apply(Storage->Edit(Resource), Change, Storage->GetClock());
 }
 
 bool FReservationTable::ComputeDeadline(const FReservationTick LeaseTicks, FReservationTick& OutDeadline) const noexcept
@@ -105,7 +123,7 @@ bool FReservationTable::ComputeDeadline(const FReservationTick LeaseTicks, FRese
 bool FReservationTable::HasValidHandle(const FReservationHandle& Handle) const noexcept
 {
 	return Handle.Incarnation == Storage->Config.Incarnation && Handle.Generation != 0
-		&& Handle.ResourceIndex < Storage->Records.size()
+		&& Handle.ResourceIndex < Storage->Keys.size()
 		&& Handle.SlotIndex < Storage->Records[Handle.ResourceIndex].Capacity;
 }
 }

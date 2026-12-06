@@ -9,7 +9,7 @@ namespace Nexus::Reservations
 {
 void FReservationMaintenance::Expire(FReservationStorage& Storage, const FReservationTick Tick) noexcept
 {
-	for (FReservationResourceIndex Resource = 0; Resource < Storage.Records.size(); ++Resource)
+	for (FReservationResourceIndex Resource = 0; Resource < Storage.Keys.size(); ++Resource)
 	{
 		const FReservationRecordEdit Edit = Storage.Edit(Resource);
 		for (FReservationSlot& Slot : Edit.Slots)
@@ -25,7 +25,7 @@ void FReservationMaintenance::Expire(FReservationStorage& Storage, const FReserv
 void FReservationMaintenance::RemoveOwners(
 	FReservationStorage& Storage, const std::span<const FReservationOwner> Owners, const bool bIsAudit) noexcept
 {
-	for (FReservationResourceIndex Resource = 0; Resource < Storage.Records.size(); ++Resource)
+	for (FReservationResourceIndex Resource = 0; Resource < Storage.Keys.size(); ++Resource)
 	{
 		const FReservationRecordEdit Edit = Storage.Edit(Resource);
 		for (FReservationSlot& Slot : Edit.Slots)
