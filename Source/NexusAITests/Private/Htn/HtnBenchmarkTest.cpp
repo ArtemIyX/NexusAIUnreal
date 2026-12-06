@@ -1,12 +1,12 @@
-#include "Htn/HtnPlanner.h"
+#include "HtnBenchmarkWorkload.h"
 #include "Htn/HtnDomain.h"
+#include "Htn/HtnPlanner.h"
 #include "Htn/HtnWorkspace.h"
 #include "Misc/AutomationTest.h"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <vector>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -15,12 +15,10 @@ namespace Nexus::HTN::Tests
 class FHtnBenchmarkCase
 {
 public:
-	static FHtnBenchmarkCase MakeImmediate();
-	static FHtnBenchmarkCase MakeSearchArea();
-	static FHtnBenchmarkCase MakeDeep();
-	static FHtnBenchmarkCase MakeRejectedGuards();
-	static FHtnBenchmarkCase MakeBacktracking();
-	static FHtnBenchmarkCase MakeBudget();
+	explicit FHtnBenchmarkCase(const FHtnBenchmarkWorkload& InWorkload)
+		: Workload(InWorkload)
+	{
+	}
 	void Measure(FAutomationTestBase& Test) const;
 
 private:
@@ -31,157 +29,13 @@ private:
 	using FSamples = std::array<double, SampleCount>;
 	using FPrintedCount = unsigned long long;
 
-	explicit FHtnBenchmarkCase(const TCHAR* InLabel);
-	static FHtnTaskRef Primitive(FHtnTaskId Index);
-	static FHtnTaskRef Compound(FHtnTaskId Index);
 	static double NanosecondsSince(FClock::time_point Start);
-	FHtnDomainDefinition Definition() const;
 	bool MeasurePreparation(FAutomationTestBase& Test, FSamples& Samples) const;
 	bool MeasurePlanning(FAutomationTestBase& Test, FSamples& Samples, FHtnResult& Result) const;
-	bool ValidateResult(const FHtnResult& Result) const;
 	void Report(FAutomationTestBase& Test, FSamples& Preparation, FSamples& Planning, const FHtnResult& Result) const;
 
-	const TCHAR* Label;
-	FHtnFactMask AllowedFacts = 0;
-	std::vector<FHtnPrimitive> Primitives;
-	std::vector<FHtnCompound> Compounds;
-	std::vector<FHtnMethod> Methods;
-	std::vector<FHtnTaskRef> Subtasks;
-	FHtnRequest Request{{EHtnTaskKind::Compound, 0}, 0, {}};
-	EHtnStatus ExpectedStatus = EHtnStatus::Found;
-	FHtnFactMask ExpectedFacts = 0;
-	std::size_t ExpectedSteps = 0;
+	const FHtnBenchmarkWorkload& Workload;
 };
-
-FHtnBenchmarkCase::FHtnBenchmarkCase(const TCHAR* InLabel)
-	: Label(InLabel)
-{
-}
-
-FHtnTaskRef FHtnBenchmarkCase::Primitive(const FHtnTaskId Index)
-{
-	return {EHtnTaskKind::Primitive, Index};
-}
-
-FHtnTaskRef FHtnBenchmarkCase::Compound(const FHtnTaskId Index)
-{
-	return {EHtnTaskKind::Compound, Index};
-}
-
-FHtnBenchmarkCase FHtnBenchmarkCase::MakeImmediate()
-{
-	FHtnBenchmarkCase Case{TEXT("Immediate")};
-	Case.Primitives = {{{}, {}, 0, 0}};
-	Case.Request.Root = Primitive(0);
-	Case.ExpectedSteps = 1;
-	return Case;
-}
-
-FHtnBenchmarkCase FHtnBenchmarkCase::MakeSearchArea()
-{
-	constexpr FHtnFactMask Reserved = 1;
-	constexpr FHtnFactMask Radio = 2;
-	constexpr FHtnFactMask CheckedIn = 4;
-	constexpr FHtnFactMask Access = 8;
-	constexpr FHtnFactMask Surveyed = 16;
-	constexpr FHtnFactMask Done = 32;
-
-	FHtnBenchmarkCase Case{TEXT("SearchArea")};
-	Case.AllowedFacts = Reserved | Radio | CheckedIn | Access | Surveyed | Done;
-	Case.Request.InitialFacts = Radio | Access;
-	Case.ExpectedFacts = Radio | Access | CheckedIn | Surveyed | Done;
-	Case.ExpectedSteps = 5;
-	Case.Primitives = {
-		{{Radio, 0}, {CheckedIn, 0}, 0, 0},
-		{{CheckedIn, 0}, {Reserved, 0}, 1, 0},
-		{{Reserved, Access}, {Surveyed, 0}, 2, 0},
-		{{Access, Reserved}, {}, 3, 0},
-		{{Access | CheckedIn, Reserved}, {Surveyed, 0}, 4, 0},
-		{{Surveyed, 0}, {}, 5, 0},
-		{{Surveyed, 0}, {Done, 0}, 6, 0},
-	};
-	Case.Compounds = {{0, 2}, {2, 2}, {4, 2}};
-	Case.Methods = {
-		{{}, 0, 0, 3},
-		{{0, Radio}, 10, 3, 0},
-		{{}, 10, 3, 2},
-		{{0, Reserved}, 0, 5, 2},
-		{{Radio, 0}, 5, 7, 2},
-		{{}, 0, 8, 1},
-	};
-	Case.Subtasks = {
-		Primitive(0),
-		Compound(1),
-		Compound(2),
-		Primitive(1),
-		Primitive(2),
-		Primitive(3),
-		Primitive(4),
-		Primitive(5),
-		Primitive(6),
-	};
-	return Case;
-}
-
-FHtnBenchmarkCase FHtnBenchmarkCase::MakeDeep()
-{
-	FHtnBenchmarkCase Case{TEXT("Deep")};
-	constexpr FHtnDepth CompoundCount = HtnHardMaxDepth - 1;
-	Case.Primitives = {{{}, {}, 0, 0}};
-	Case.Compounds.reserve(CompoundCount);
-	Case.Methods.reserve(CompoundCount);
-	Case.Subtasks.reserve(CompoundCount);
-	for (FHtnIndex Index = 0; Index < CompoundCount; ++Index)
-	{
-		Case.Compounds.push_back({Index, 1});
-		Case.Methods.push_back({{}, 0, Index, 1});
-		Case.Subtasks.push_back(Index + 1 == CompoundCount ? Primitive(0) : Compound(Index + 1));
-	}
-	Case.ExpectedSteps = 1;
-	return Case;
-}
-
-FHtnBenchmarkCase FHtnBenchmarkCase::MakeRejectedGuards()
-{
-	constexpr FHtnIndex RejectedCount = 64;
-	FHtnBenchmarkCase Case{TEXT("RejectedGuards")};
-	Case.AllowedFacts = 1;
-	Case.Compounds = {{0, RejectedCount + 1}};
-	Case.Methods.assign(RejectedCount, {{1, 0}, 1, 0, 0});
-	Case.Methods.push_back({});
-	return Case;
-}
-
-FHtnBenchmarkCase FHtnBenchmarkCase::MakeBacktracking()
-{
-	constexpr FHtnIndex ChoiceCount = 8;
-	constexpr FHtnFactMask Required = 1;
-	FHtnBenchmarkCase Case{TEXT("HeavyBacktracking")};
-	Case.AllowedFacts = Required;
-	Case.ExpectedStatus = EHtnStatus::NoPlan;
-	Case.Request.Limits.MaxOperations = 4096;
-	Case.Primitives = {{{}, {}, 0, 0}, {{Required, 0}, {}, 1, 0}};
-	Case.Compounds = {{0, 1}, {1, 2}};
-	Case.Methods = {{{}, 0, 0, ChoiceCount + 1}, {{}, 1, ChoiceCount + 1, 1}, {{}, 0, ChoiceCount + 1, 1}};
-	Case.Subtasks.assign(ChoiceCount, Compound(1));
-	Case.Subtasks.push_back(Primitive(1));
-	Case.Subtasks.push_back(Primitive(0));
-	return Case;
-}
-
-FHtnBenchmarkCase FHtnBenchmarkCase::MakeBudget()
-{
-	FHtnBenchmarkCase Case = MakeBacktracking();
-	Case.Label = TEXT("BudgetExhaustion");
-	Case.ExpectedStatus = EHtnStatus::BudgetExceeded;
-	Case.Request.Limits.MaxOperations = HtnDefaultMaxOperations;
-	return Case;
-}
-
-FHtnDomainDefinition FHtnBenchmarkCase::Definition() const
-{
-	return {AllowedFacts, Primitives, Compounds, Methods, Subtasks};
-}
 
 double FHtnBenchmarkCase::NanosecondsSince(const FClock::time_point Start)
 {
@@ -190,7 +44,7 @@ double FHtnBenchmarkCase::NanosecondsSince(const FClock::time_point Start)
 
 bool FHtnBenchmarkCase::MeasurePreparation(FAutomationTestBase& Test, FSamples& Samples) const
 {
-	const FHtnDomainDefinition Input = Definition();
+	const FHtnDomainDefinition Input = Workload.Definition();
 	for (double& Sample : Samples)
 	{
 		FHtnDomain Domain;
@@ -205,24 +59,11 @@ bool FHtnBenchmarkCase::MeasurePreparation(FAutomationTestBase& Test, FSamples& 
 	return true;
 }
 
-bool FHtnBenchmarkCase::ValidateResult(const FHtnResult& Result) const
-{
-	if (Result.Status != ExpectedStatus)
-	{
-		return false;
-	}
-	if (ExpectedStatus == EHtnStatus::Found)
-	{
-		return Result.FinalFacts == ExpectedFacts && Result.StepCount == ExpectedSteps;
-	}
-	return ExpectedStatus != EHtnStatus::BudgetExceeded || Result.Stats.Operations == Request.Limits.MaxOperations;
-}
-
 bool FHtnBenchmarkCase::MeasurePlanning(FAutomationTestBase& Test, FSamples& Samples, FHtnResult& Result) const
 {
 	FHtnDomain Domain;
-	if (!Test.TestTrue(
-			TEXT("Prepare planning workload"), Domain.Prepare(Definition()).Error == EHtnValidationError::None))
+	if (!Test.TestTrue(TEXT("Prepare planning workload"),
+			Domain.Prepare(Workload.Definition()).Error == EHtnValidationError::None))
 	{
 		return false;
 	}
@@ -231,8 +72,8 @@ bool FHtnBenchmarkCase::MeasurePlanning(FAutomationTestBase& Test, FSamples& Sam
 	std::array<FHtnPlanStep, 32> Steps{};
 	std::array<FHtnMethodTraceEntry, 32> Trace{};
 	const FHtnPlanOutput Output{Steps, Trace};
-	Result = FHtnPlanner::Plan(Domain, Request, Workspace, Output);
-	if (!Test.TestTrue(TEXT("Planning warmup result"), ValidateResult(Result)))
+	Result = FHtnPlanner::Plan(Domain, Workload.Request, Workspace, Output);
+	if (!Test.TestTrue(TEXT("Planning warmup result"), Workload.ValidateResult(Result)))
 	{
 		return false;
 	}
@@ -242,7 +83,7 @@ bool FHtnBenchmarkCase::MeasurePlanning(FAutomationTestBase& Test, FSamples& Sam
 		const FClock::time_point Start = FClock::now();
 		for (std::size_t Iteration = 0; Iteration < PlansPerSample; ++Iteration)
 		{
-			const FHtnResult Current = FHtnPlanner::Plan(Domain, Request, Workspace, Output);
+			const FHtnResult Current = FHtnPlanner::Plan(Domain, Workload.Request, Workspace, Output);
 			Operations += Current.Stats.Operations;
 		}
 		Sample = NanosecondsSince(Start) / PlansPerSample;
@@ -263,12 +104,13 @@ void FHtnBenchmarkCase::Report(
 	Test.AddInfo(FString::Printf(
 		TEXT("HTN %s P/C/M/S=%llu/%llu/%llu/%llu prepare ns median/P95=%.1f/%.1f "
 			 "plan ns median/P95=%.1f/%.1f operations=%llu backtracks=%llu peaks A/C/S/T=%llu/%llu/%llu/%llu"),
-		Label, static_cast<FPrintedCount>(Primitives.size()), static_cast<FPrintedCount>(Compounds.size()),
-		static_cast<FPrintedCount>(Methods.size()), static_cast<FPrintedCount>(Subtasks.size()),
-		Preparation[SampleCount / 2], Preparation[P95Index], Planning[SampleCount / 2], Planning[P95Index],
-		static_cast<FPrintedCount>(Stats.Operations), static_cast<FPrintedCount>(Stats.Backtracks),
-		static_cast<FPrintedCount>(Stats.PeakAgendaNodes), static_cast<FPrintedCount>(Stats.PeakChoices),
-		static_cast<FPrintedCount>(Stats.PeakSteps), static_cast<FPrintedCount>(Stats.PeakTraceEntries)));
+		UTF8_TO_TCHAR(Workload.Label), static_cast<FPrintedCount>(Workload.Primitives.size()),
+		static_cast<FPrintedCount>(Workload.Compounds.size()), static_cast<FPrintedCount>(Workload.Methods.size()),
+		static_cast<FPrintedCount>(Workload.Subtasks.size()), Preparation[SampleCount / 2], Preparation[P95Index],
+		Planning[SampleCount / 2], Planning[P95Index], static_cast<FPrintedCount>(Stats.Operations),
+		static_cast<FPrintedCount>(Stats.Backtracks), static_cast<FPrintedCount>(Stats.PeakAgendaNodes),
+		static_cast<FPrintedCount>(Stats.PeakChoices), static_cast<FPrintedCount>(Stats.PeakSteps),
+		static_cast<FPrintedCount>(Stats.PeakTraceEntries)));
 }
 
 void FHtnBenchmarkCase::Measure(FAutomationTestBase& Test) const
@@ -287,12 +129,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtnBenchmarkTest, "NexusAI.Performance.HTN",
 
 bool FHtnBenchmarkTest::RunTest(const FString&)
 {
-	FHtnBenchmarkCase::MakeImmediate().Measure(*this);
-	FHtnBenchmarkCase::MakeSearchArea().Measure(*this);
-	FHtnBenchmarkCase::MakeDeep().Measure(*this);
-	FHtnBenchmarkCase::MakeRejectedGuards().Measure(*this);
-	FHtnBenchmarkCase::MakeBacktracking().Measure(*this);
-	FHtnBenchmarkCase::MakeBudget().Measure(*this);
+	FHtnBenchmarkCase{FHtnBenchmarkWorkload::MakeImmediate()}.Measure(*this);
+	FHtnBenchmarkCase{FHtnBenchmarkWorkload::MakeSearchArea()}.Measure(*this);
+	FHtnBenchmarkCase{FHtnBenchmarkWorkload::MakeDeep()}.Measure(*this);
+	FHtnBenchmarkCase{FHtnBenchmarkWorkload::MakeRejectedGuards()}.Measure(*this);
+	FHtnBenchmarkCase{FHtnBenchmarkWorkload::MakeBacktracking()}.Measure(*this);
+	FHtnBenchmarkCase{FHtnBenchmarkWorkload::MakeBudget()}.Measure(*this);
 	return true;
 }
 }
