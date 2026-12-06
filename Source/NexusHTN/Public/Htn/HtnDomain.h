@@ -4,10 +4,14 @@
 #include "Htn/Data/Structs/HtnDomainDefinition.h"
 #include "Htn/HtnApi.h"
 
+#include <memory>
 #include <vector>
 
 namespace Nexus::HTN
 {
+class FHtnPlannerSearch;
+struct FHtnGuardMasks;
+
 class FHtnDomain
 {
 public:
@@ -29,6 +33,12 @@ public:
 	[[nodiscard]] std::span<const FHtnMethodId> GetRankedMethods() const noexcept { return RankedMethods; }
 
 private:
+	friend class FHtnPlannerSearch;
+
+	[[nodiscard]] static bool HasVectorWidth(const FHtnCompound& Compound) noexcept;
+	[[nodiscard]] static std::unique_ptr<FHtnGuardMasks> BuildGuardMasks(
+		const FHtnDomainDefinition& Definition, std::span<const FHtnMethodId> Ranked);
+
 	std::vector<FHtnPrimitive> Primitives;
 	std::vector<FHtnCompound> Compounds;
 	std::vector<FHtnMethod> Methods;
@@ -37,5 +47,6 @@ private:
 	FHtnFactMask AllowedFacts = 0;
 	FHtnDepth MaxDepth = 0;
 	bool bIsPrepared = false;
+	std::unique_ptr<FHtnGuardMasks> GuardMasks;
 };
 }

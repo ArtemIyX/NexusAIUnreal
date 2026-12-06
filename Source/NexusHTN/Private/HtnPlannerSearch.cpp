@@ -1,5 +1,8 @@
 #include "HtnPlannerSearch.h"
+#include "HtnGuardScan.h"
 #include "Data/Structs/HtnChoice.h"
+#include "Data/Structs/HtnGuardMasks.h"
+#include "Data/Structs/HtnGuardRange.h"
 #include "Htn/HtnDomain.h"
 #include "Htn/Data/Structs/HtnPlanOutput.h"
 #include "Htn/Data/Structs/HtnRequest.h"
@@ -19,6 +22,12 @@ FHtnPlannerSearch::FHtnPlannerSearch(
 }
 
 FHtnResult FHtnPlannerSearch::Run(const FHtnTaskRef& Root, const FHtnPlanOutput& Output) noexcept
+{
+	return Domain.GuardMasks ? RunSearch<true>(Root, Output) : RunSearch<false>(Root, Output);
+}
+
+template <bool bHasPackedGuards>
+FHtnResult FHtnPlannerSearch::RunSearch(const FHtnTaskRef& Root, const FHtnPlanOutput& Output) noexcept
 {
 	if (Workspace.Agenda.empty())
 	{
@@ -44,8 +53,8 @@ FHtnResult FHtnPlannerSearch::Run(const FHtnTaskRef& Root, const FHtnPlanOutput&
 
 		AgendaCursor = Node.Next;
 		const bool bHasContinuation = Node.Task.Kind == EHtnTaskKind::Primitive
-										? DispatchPrimitive(Node.Task.Index)
-										: DispatchCompound(Node.Task.Index, Node.Depth);
+										? DispatchPrimitive<bHasPackedGuards>(Node.Task.Index)
+										: DispatchCompound<bHasPackedGuards>(Node.Task.Index, Node.Depth);
 		if (!bHasContinuation)
 		{
 			return Result;
@@ -77,12 +86,12 @@ bool FHtnPlannerSearch::Matches(const FHtnCondition& Condition, const FHtnFactMa
 	return (Facts & Condition.RequiredTrue) == Condition.RequiredTrue && (Facts & Condition.RequiredFalse) == 0;
 }
 
-bool FHtnPlannerSearch::DispatchPrimitive(const FHtnTaskId Id) noexcept
+template <bool bHasPackedGuards> bool FHtnPlannerSearch::DispatchPrimitive(const FHtnTaskId Id) noexcept
 {
 	const FHtnPrimitive& Primitive = Domain.GetPrimitives()[Id];
 	if (!Matches(Primitive.Condition, Facts))
 	{
-		return AdvanceChoice();
+		return AdvanceChoice<bHasPackedGuards>();
 	}
 	if (StepCount == Workspace.Steps.size())
 	{
@@ -95,6 +104,7 @@ bool FHtnPlannerSearch::DispatchPrimitive(const FHtnTaskId Id) noexcept
 	return true;
 }
 
+template <bool bHasPackedGuards>
 bool FHtnPlannerSearch::DispatchCompound(const FHtnTaskId Id, const FHtnDepth Depth) noexcept
 {
 	if (ChoiceCount == Workspace.Choices.size())
@@ -108,10 +118,10 @@ bool FHtnPlannerSearch::DispatchCompound(const FHtnTaskId Id, const FHtnDepth De
 		Compound.FirstMethod, Compound.FirstMethod + Compound.MethodCount};
 	++ChoiceCount;
 	Result.Stats.PeakChoices = std::max(Result.Stats.PeakChoices, ChoiceCount);
-	return AdvanceChoice();
+	return AdvanceChoice<bHasPackedGuards>();
 }
 
-bool FHtnPlannerSearch::AdvanceChoice() noexcept
+template <bool bHasPackedGuards> bool FHtnPlannerSearch::AdvanceChoice() noexcept
 {
 	while (ChoiceCount != 0)
 	{
@@ -120,6 +130,17 @@ bool FHtnPlannerSearch::AdvanceChoice() noexcept
 		{
 			Restore(Choice);
 			++Result.Stats.Backtracks;
+		}
+		if constexpr (bHasPackedGuards)
+		{
+			if (Choice.EndMethod - Choice.NextMethod >= FHtnGuardScan::VectorWidth)
+			{
+				const FHtnMethodId Id = InspectPackedMethods(Choice);
+				if (Id != InvalidHtnIndex)
+				{
+					return ExpandMethod(Choice, Id);
+				}
+			}
 		}
 		while (Choice.NextMethod < Choice.EndMethod)
 		{
@@ -137,6 +158,21 @@ bool FHtnPlannerSearch::AdvanceChoice() noexcept
 		--ChoiceCount;
 	}
 	return false;
+}
+
+FHtnMethodId FHtnPlannerSearch::InspectPackedMethods(FHtnChoice& Choice) noexcept
+{
+	const FHtnMethodId First = Choice.NextMethod;
+	const FHtnIndex Count = std::min(Choice.EndMethod - First, Limits.MaxOperations - Result.Stats.Operations);
+	const FHtnGuardMasks& Masks = *Domain.GuardMasks;
+	const FHtnGuardRange Range{Masks.Care.data() + First, Masks.Expected.data() + First, Count};
+	const FHtnIndex Match = FHtnGuardScan::FindFirst(Range, Choice.Facts, Masks.bHasAvx2);
+	const bool bHasMatch = Match < Count;
+	const FHtnIndex Inspected = Match + static_cast<FHtnIndex>(bHasMatch);
+	// The vector may compare extra lanes, but only the ranked prefix through the first hit is consumed.
+	Choice.NextMethod += Inspected;
+	Result.Stats.Operations += Inspected;
+	return bHasMatch ? Domain.GetRankedMethods()[First + Match] : InvalidHtnIndex;
 }
 
 void FHtnPlannerSearch::Restore(const FHtnChoice& Choice) noexcept

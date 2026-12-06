@@ -1,5 +1,6 @@
 #include "Htn/HtnDomain.h"
 #include "HtnDomainValidation.h"
+#include "Data/Structs/HtnGuardMasks.h"
 #include "Data/Structs/HtnMethodOrder.h"
 
 #include <algorithm>
@@ -51,11 +52,13 @@ FHtnDiagnostic FHtnDomain::Prepare(const FHtnDomainDefinition& Definition)
 		std::sort(Range.begin(), Range.end(), FHtnMethodOrder{NextMethods});
 	}
 
+	std::unique_ptr<FHtnGuardMasks> NextGuardMasks = BuildGuardMasks(Definition, NextRankedMethods);
 	Primitives = std::move(NextPrimitives);
 	Compounds = std::move(NextCompounds);
 	Methods = std::move(NextMethods);
 	Subtasks = std::move(NextSubtasks);
 	RankedMethods = std::move(NextRankedMethods);
+	GuardMasks = std::move(NextGuardMasks);
 	AllowedFacts = Definition.AllowedFacts;
 	MaxDepth = NextMaxDepth;
 	bIsPrepared = true;

@@ -20,6 +20,8 @@ public:
 	static bool Run();
 
 private:
+	static constexpr FHtnIndex RejectedGuards = 64;
+	static constexpr FHtnOperationCount GuardBudget = RejectedGuards / 2 + 2;
 	static bool Exercise(const FHtnDomain& Domain, FHtnWorkspace& Workspace, FHtnWorkspace& EmptyWorkspace,
 		const FHtnPlanOutput& Output) noexcept;
 };
@@ -33,7 +35,7 @@ bool FHtnAllocationTest::Exercise(const FHtnDomain& Domain, FHtnWorkspace& Works
 	constexpr FHtnTaskRef InvalidRoot{};
 	const FHtnResult Found = FHtnPlanner::Plan(Domain, {Root, 1, {}}, Workspace, Output);
 	const FHtnResult NoPlan = FHtnPlanner::Plan(Domain, {Root, 0, {}}, Workspace, Output);
-	const FHtnResult Budget = FHtnPlanner::Plan(Domain, {Root, 1, {1, HtnHardMaxDepth}}, Workspace, Output);
+	const FHtnResult Budget = FHtnPlanner::Plan(Domain, {Root, 1, {GuardBudget, HtnHardMaxDepth}}, Workspace, Output);
 	const FHtnResult Depth = FHtnPlanner::Plan(Domain, {Root, 1, {HtnDefaultMaxOperations, 1}}, Workspace, Output);
 	const FHtnResult Scratch = FHtnPlanner::Plan(Domain, {Root, 1, {}}, EmptyWorkspace, Output);
 	const FHtnResult Short = FHtnPlanner::Plan(Domain, {Root, 1, {}}, Workspace, {});
@@ -41,17 +43,22 @@ bool FHtnAllocationTest::Exercise(const FHtnDomain& Domain, FHtnWorkspace& Works
 	const FHtnResult Reused = FHtnPlanner::Plan(Domain, {Root, 1, {}}, Workspace, Output);
 	return Found.Status == EHtnStatus::Found && Found.StepCount == 1 && Found.TraceCount == 1
 		&& NoPlan.Status == EHtnStatus::NoPlan && Budget.Status == EHtnStatus::BudgetExceeded
-		&& Budget.Limit == EHtnLimitKind::Operations && Depth.Status == EHtnStatus::BudgetExceeded
-		&& Depth.Limit == EHtnLimitKind::Depth && Scratch.Status == EHtnStatus::WorkspaceTooSmall
-		&& Short.Status == EHtnStatus::OutputTooSmall && Invalid.Status == EHtnStatus::InvalidRequest
-		&& Reused.Status == EHtnStatus::Found && Reused.StepCount == Found.StepCount;
+		&& Budget.Limit == EHtnLimitKind::Operations && Budget.Stats.Operations == GuardBudget
+		&& Depth.Status == EHtnStatus::BudgetExceeded && Depth.Limit == EHtnLimitKind::Depth
+		&& Scratch.Status == EHtnStatus::WorkspaceTooSmall && Short.Status == EHtnStatus::OutputTooSmall
+		&& Invalid.Status == EHtnStatus::InvalidRequest && Reused.Status == EHtnStatus::Found
+		&& Reused.StepCount == Found.StepCount;
 }
 
 bool FHtnAllocationTest::Run()
 {
 	constexpr std::array<FHtnPrimitive, 2> Primitives{{{{1, 0}, {}, 10, 0}, {{2, 0}, {}, 11, 0}}};
-	constexpr std::array<FHtnCompound, 1> Compounds{{{0, 2}}};
-	constexpr std::array<FHtnMethod, 2> Methods{{{{}, 1, 0, 1}, {{}, 0, 1, 1}}};
+	constexpr FHtnIndex MethodCount = RejectedGuards + 2;
+	constexpr std::array<FHtnCompound, 1> Compounds{{{0, MethodCount}}};
+	std::array<FHtnMethod, MethodCount> Methods{};
+	Methods.fill({{2, 0}, 2, 0, 0});
+	Methods[RejectedGuards] = {{}, 1, 0, 1};
+	Methods[RejectedGuards + 1] = {{}, 0, 1, 1};
 	constexpr std::array<FHtnTaskRef, 2> Subtasks{{{EHtnTaskKind::Primitive, 1}, {EHtnTaskKind::Primitive, 0}}};
 	FHtnDomain Domain;
 	if (Domain.Prepare({3, Primitives, Compounds, Methods, Subtasks}).Error != EHtnValidationError::None)

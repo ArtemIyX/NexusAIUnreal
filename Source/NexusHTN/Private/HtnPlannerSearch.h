@@ -23,10 +23,13 @@ public:
 	[[nodiscard]] FHtnResult Run(const FHtnTaskRef& Root, const FHtnPlanOutput& Output) noexcept;
 
 private:
+	template <bool bHasPackedGuards>
+	[[nodiscard]] FHtnResult RunSearch(const FHtnTaskRef& Root, const FHtnPlanOutput& Output) noexcept;
 	[[nodiscard]] bool TakeOperation() noexcept;
-	[[nodiscard]] bool DispatchPrimitive(FHtnTaskId Primitive) noexcept;
-	[[nodiscard]] bool DispatchCompound(FHtnTaskId Compound, FHtnDepth Depth) noexcept;
-	[[nodiscard]] bool AdvanceChoice() noexcept;
+	template <bool bHasPackedGuards> [[nodiscard]] bool DispatchPrimitive(FHtnTaskId Primitive) noexcept;
+	template <bool bHasPackedGuards> [[nodiscard]] bool DispatchCompound(FHtnTaskId Compound, FHtnDepth Depth) noexcept;
+	template <bool bHasPackedGuards> [[nodiscard]] bool AdvanceChoice() noexcept;
+	[[nodiscard]] FHtnMethodId InspectPackedMethods(FHtnChoice& Choice) noexcept;
 	[[nodiscard]] bool ExpandMethod(const FHtnChoice& Choice, FHtnMethodId Id) noexcept;
 	[[nodiscard]] static bool Matches(const FHtnCondition& Condition, FHtnFactMask Facts) noexcept;
 	[[nodiscard]] bool Exhaust(EHtnStatus Status, EHtnLimitKind Limit) noexcept;
