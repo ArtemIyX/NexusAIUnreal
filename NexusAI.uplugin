@@ -48,6 +48,11 @@
 			"Name": "NexusHTN",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NexusBlackboard",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	]
 }
