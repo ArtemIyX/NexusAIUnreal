@@ -8,7 +8,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace NexusGOAP::Tests
+namespace Nexus::GOAP::Tests
 {
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FGoapInsightsTest, "NexusAI.Performance.GOAP.Insights",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::PerfFilter)

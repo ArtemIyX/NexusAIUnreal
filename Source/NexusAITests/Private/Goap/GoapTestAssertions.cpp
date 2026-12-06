@@ -4,7 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace NexusGOAP::Tests
+namespace Nexus::GOAP::Tests
 {
 void FGoapTestAssertions::ExpectStatus(FAutomationTestBase& Test, const FGoapResult& Result, const EGoapStatus Status)
 {

@@ -1,7 +1,7 @@
 #include "UtilityTestAssertions.h"
 
-#include "Utility/UtilityBucket.h"
-#include "Utility/UtilityConsideration.h"
+#include "Utility/Data/Structs/UtilityBucket.h"
+#include "Utility/Data/Structs/UtilityConsideration.h"
 #include "Utility/UtilityEvaluator.h"
 
 #include "Misc/AutomationTest.h"
@@ -10,7 +10,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace NexusUtility::Tests
+namespace Nexus::Utility::Tests
 {
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUtilityIntegrationTest, "NexusAI.Utility.Integration",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

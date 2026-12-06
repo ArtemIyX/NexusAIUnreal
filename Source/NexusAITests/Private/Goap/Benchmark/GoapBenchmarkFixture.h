@@ -2,13 +2,13 @@
 
 #include "GoapBenchmarkCase.h"
 
-#include "Goap/GoapAction.h"
+#include "Goap/Data/Structs/GoapAction.h"
 
 #include <array>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace NexusGOAP::Tests
+namespace Nexus::GOAP::Tests
 {
 class FGoapBenchmarkFixture
 {

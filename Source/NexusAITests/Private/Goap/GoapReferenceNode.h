@@ -4,7 +4,7 @@
 
 #include <cstddef>
 
-namespace NexusGOAP::Tests
+namespace Nexus::GOAP::Tests
 {
 struct FGoapReferenceNode
 {

@@ -1,13 +1,13 @@
 #pragma once
 
-#include "Goap/GoapAction.h"
+#include "Goap/Data/Structs/GoapAction.h"
 #include "Goap/GoapPlanner.h"
 
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace NexusGOAP::Tests
+namespace Nexus::GOAP::Tests
 {
 class FGoapTestAssertions
 {

@@ -3,8 +3,10 @@
 #include "GoapActionFilter.h"
 #include "GoapActionGroups.h"
 #include "GoapInsights.h"
-#include "GoapNode.h"
+#include "Data/Structs/GoapNode.h"
 
+namespace Nexus::GOAP
+{
 FGoapResult FGoapPlanner::Plan(
 	const FGoapRequest& Request, FGoapWorkspace& Workspace, const std::span<FGoapActionId> Output) noexcept
 {
@@ -84,4 +86,5 @@ void FGoapPlanner::Publish(const FGoapWorkspace& Workspace, const std::size_t Go
 		NodeIndex = Node.ParentIndex;
 	}
 	Result.Status = EGoapStatus::Found;
+}
 }

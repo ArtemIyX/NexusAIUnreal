@@ -1,14 +1,14 @@
 #include "UtilityCandidateScorer.h"
 
-#include "Utility/UtilityBucket.h"
-#include "Utility/UtilityCandidate.h"
-#include "Utility/UtilityCandidateDiagnostic.h"
-#include "Utility/UtilityConsideration.h"
+#include "Utility/Data/Structs/UtilityBucket.h"
+#include "Utility/Data/Structs/UtilityCandidate.h"
+#include "Utility/Data/Structs/UtilityCandidateDiagnostic.h"
+#include "Utility/Data/Structs/UtilityConsideration.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 FUtilityCandidateDiagnostic FUtilityCandidateScorer::Score(
 	const FUtilityCandidate& Candidate, const FUtilityBucket& Bucket, FUtilityValue InertiaBonus)

@@ -4,7 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace NexusGOAP::Tests
+namespace Nexus::GOAP::Tests
 {
 FGoapReferenceSearch::FGoapReferenceSearch(const FGoapRequest& InRequest, const std::span<FGoapActionId> InOutput)
 	: Request(InRequest)

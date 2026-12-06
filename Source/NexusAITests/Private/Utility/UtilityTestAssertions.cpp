@@ -1,13 +1,13 @@
 #include "UtilityTestAssertions.h"
 
-#include "Utility/UtilityCandidateDiagnostic.h"
+#include "Utility/Data/Structs/UtilityCandidateDiagnostic.h"
 #include "Utility/UtilityEvaluator.h"
 
 #include "Misc/AutomationTest.h"
 
 #include <cmath>
 
-namespace NexusUtility::Tests
+namespace Nexus::Utility::Tests
 {
 FUtilityCandidate FUtilityTestAssertions::MakeCandidate(
 	const FUtilityCandidateKey& Key, FUtilityValue Weight, FUtilityIndex BucketIndex)

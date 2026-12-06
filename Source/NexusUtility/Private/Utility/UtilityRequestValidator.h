@@ -1,10 +1,10 @@
 #pragma once
 
-#include "Utility/UtilityValidationFailure.h"
+#include "Utility/Data/Structs/UtilityValidationFailure.h"
 
 #include <optional>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 struct FUtilityCandidate;
 struct FUtilityCommitment;

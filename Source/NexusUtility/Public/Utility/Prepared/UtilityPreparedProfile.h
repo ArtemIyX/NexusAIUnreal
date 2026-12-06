@@ -1,11 +1,11 @@
 #pragma once
 
-#include "Utility/Prepared/UtilityPreparedInput.h"
-#include "Utility/UtilityResult.h"
+#include "Utility/Data/Structs/UtilityPreparedInput.h"
+#include "Utility/Data/Structs/UtilityResult.h"
 
 #include <memory>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 class FUtilityEvaluationSchedule;
 struct FUtilityEvaluationTiming;

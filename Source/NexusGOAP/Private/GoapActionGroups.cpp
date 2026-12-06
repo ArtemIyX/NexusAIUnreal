@@ -1,13 +1,15 @@
 #include "GoapActionGroups.h"
 
-#include "Goap/GoapAction.h"
-#include "Goap/GoapRequest.h"
+#include "Goap/Data/Structs/GoapAction.h"
+#include "Goap/Data/Structs/GoapRequest.h"
 #include "GoapInsights.h"
 
 #include <algorithm>
 #include <bit>
 #include <limits>
 
+namespace Nexus::GOAP
+{
 FGoapActionGroups::FGoapActionGroups(const std::span<const FGoapAction>& Actions) noexcept
 {
 	NEXUSGOAP_CPU_SCOPE(NexusGOAP_PrepareActionGroups);
@@ -78,4 +80,5 @@ bool FGoapActionGroups::IsEquivalent(const FGoapAction& Left, const FGoapAction&
 		&& Left.Precondition.RequiredFalse == Right.Precondition.RequiredFalse
 		&& Left.Effect.SetMask == Right.Effect.SetMask && Left.Effect.ClearMask == Right.Effect.ClearMask
 		&& Left.Cost == Right.Cost;
+}
 }

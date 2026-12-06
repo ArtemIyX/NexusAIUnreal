@@ -1,12 +1,14 @@
 #pragma once
 
-#include "Goap/GoapCondition.h"
-#include "Goap/GoapLimits.h"
+#include "Goap/Data/Structs/GoapCondition.h"
+#include "Goap/Data/Structs/GoapLimits.h"
 #include "Goap/GoapTypes.h"
 
 #include <array>
 #include <span>
 
+namespace Nexus::GOAP
+{
 struct FGoapAction;
 
 class FGoapTransitionGroups
@@ -50,3 +52,4 @@ private:
 	bool bHasPrepared = false;
 	bool bIsWorthUsing = false;
 };
+}

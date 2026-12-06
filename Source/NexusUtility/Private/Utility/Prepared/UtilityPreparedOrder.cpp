@@ -1,6 +1,6 @@
 #include "UtilityPreparedOrder.h"
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 bool FUtilityPreparedOrder::operator()(FUtilityIndex LeftIndex, FUtilityIndex RightIndex) const
 {

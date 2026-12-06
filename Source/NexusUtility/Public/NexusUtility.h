@@ -3,9 +3,12 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
 
-class FNexusUtilityModule : public IModuleInterface
+namespace Nexus::Utility
+{
+class NEXUSUTILITY_API FNexusUtilityModule : public IModuleInterface
 {
 public:
     virtual void StartupModule() override;
     virtual void ShutdownModule() override;
 };
+}

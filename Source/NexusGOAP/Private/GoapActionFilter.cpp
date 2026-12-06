@@ -1,7 +1,7 @@
 #include "GoapActionFilter.h"
 
-#include "Goap/GoapAction.h"
-#include "Goap/GoapRequest.h"
+#include "Goap/Data/Structs/GoapAction.h"
+#include "Goap/Data/Structs/GoapRequest.h"
 #include "GoapInsights.h"
 
 #include <algorithm>
@@ -25,6 +25,8 @@
 #define NEXUSGOAP_AVX2
 #endif
 
+namespace Nexus::GOAP
+{
 FGoapActionFilter::FGoapActionFilter(const std::span<const FGoapAction>& Actions) noexcept
 	: ActionCount(Actions.size())
 {
@@ -140,6 +142,7 @@ NEXUSGOAP_AVX2 void FGoapActionFilter::CollectMatches(const FGoapFactMask State,
 			Word |= static_cast<FMatchWord>(bMatches) << (Index - First);
 		}
 	}
+}
 }
 
 #undef NEXUSGOAP_AVX2

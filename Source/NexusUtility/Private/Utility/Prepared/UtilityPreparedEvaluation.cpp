@@ -2,11 +2,11 @@
 
 #include "../UtilityRequestValidator.h"
 #include "../UtilitySelectionPolicy.h"
-#include "UtilityPreparedData.h"
-#include "Utility/Prepared/UtilityCandidateState.h"
-#include "Utility/UtilityCandidateDiagnostic.h"
+#include "../Data/Structs/UtilityPreparedData.h"
+#include "Utility/Data/Structs/UtilityCandidateState.h"
+#include "Utility/Data/Structs/UtilityCandidateDiagnostic.h"
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 void FUtilityPreparedEvaluation::Run(
 	const FUtilityPreparedData& Data, std::span<const FUtilityPreparedInput> Inputs, std::span<FUtilityResult> Results)

@@ -1,8 +1,10 @@
 #include "Goap/GoapPlanner.h"
 
-#include "Goap/GoapAction.h"
+#include "Goap/Data/Structs/GoapAction.h"
 #include "GoapInsights.h"
 
+namespace Nexus::GOAP
+{
 FGoapResult FGoapPlanner::Validate(
 	const FGoapRequest& Request, bool& bHasUniformCost, FGoapFactMask& WrittenFacts) noexcept
 {
@@ -90,4 +92,5 @@ EGoapValidationReason FGoapPlanner::ValidateAction(
 	}
 	WrittenFacts |= EffectFacts;
 	return EGoapValidationReason::None;
+}
 }

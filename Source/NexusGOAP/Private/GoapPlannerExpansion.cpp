@@ -1,14 +1,16 @@
 #include "Goap/GoapPlanner.h"
 
-#include "Goap/GoapAction.h"
+#include "Goap/Data/Structs/GoapAction.h"
 #include "GoapActionFilter.h"
 #include "GoapActionGroups.h"
-#include "GoapExpansion.h"
+#include "Data/Structs/GoapExpansion.h"
 #include "GoapInsights.h"
-#include "GoapNode.h"
+#include "Data/Structs/GoapNode.h"
 
 #include <bit>
 
+namespace Nexus::GOAP
+{
 bool FGoapPlanner::Expand(const FExpansion& Expansion, const FGoapActionFilter* const Filter) noexcept
 {
 	++Expansion.Counters.ExpandedNodes;
@@ -123,4 +125,5 @@ bool FGoapPlanner::TryAdmit(const FExpansion& Expansion, const FGoapAction& Acti
 						static_cast<FGoapWorkspace::FIndex>(Expansion.ParentIndex)},
 		Slot);
 	return true;
+}
 }

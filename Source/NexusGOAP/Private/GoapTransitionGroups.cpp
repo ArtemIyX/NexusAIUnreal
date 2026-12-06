@@ -1,12 +1,14 @@
 #include "GoapTransitionGroups.h"
 
-#include "Goap/GoapAction.h"
+#include "Goap/Data/Structs/GoapAction.h"
 #include "GoapInsights.h"
 
 #include <algorithm>
 #include <bit>
 #include <limits>
 
+namespace Nexus::GOAP
+{
 void FGoapTransitionGroups::Prepare(const std::span<const FGoapAction>& Actions) noexcept
 {
 	NEXUSGOAP_CPU_SCOPE(NexusGOAP_PrepareTransitionGroups);
@@ -74,4 +76,5 @@ bool FGoapTransitionGroups::HasSameTransition(const FGoapAction& Left, const FGo
 {
 	return Left.Effect.SetMask == Right.Effect.SetMask && Left.Effect.ClearMask == Right.Effect.ClearMask
 		&& Left.Cost == Right.Cost;
+}
 }

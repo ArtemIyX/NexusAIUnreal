@@ -1,13 +1,15 @@
 #include "Goap/GoapWorkspace.h"
 
-#include "Goap/GoapLimits.h"
+#include "Goap/Data/Structs/GoapLimits.h"
 #include "GoapInsights.h"
-#include "GoapNode.h"
+#include "Data/Structs/GoapNode.h"
 
 #include <algorithm>
 #include <bit>
 #include <cassert>
 
+namespace Nexus::GOAP
+{
 FGoapWorkspace::FGoapWorkspace(const std::size_t InNodeCapacity)
 	: Nodes(std::min(InNodeCapacity, FGoapLimits::MaxSupportedNodes))
 	, Open(Nodes.size())
@@ -151,4 +153,5 @@ void FGoapWorkspace::SiftOpenDown() noexcept
 		Child = 2 * Parent + 1;
 	}
 	Open[Parent] = Last;
+}
 }

@@ -2,13 +2,15 @@
 
 #include "GoapActionFilter.h"
 #include "GoapActionGroups.h"
-#include "GoapExpansion.h"
+#include "Data/Structs/GoapExpansion.h"
 #include "GoapInsights.h"
-#include "GoapNode.h"
+#include "Data/Structs/GoapNode.h"
 #include "GoapTransitionGroups.h"
 
 #include <type_traits>
 
+namespace Nexus::GOAP
+{
 template <typename FActionMatcher>
 void FGoapPlanner::RunSearch(const FGoapRequest& Request, FGoapWorkspace& Workspace,
 	const std::span<FGoapActionId> Output, FGoapResult& Result, FActionMatcher* const Matcher) noexcept
@@ -82,4 +84,5 @@ void FGoapPlanner::SearchWithTransitionGroups(const FGoapRequest& Request, FGoap
 {
 	FGoapTransitionGroups Groups;
 	RunSearch(Request, Workspace, Output, Result, &Groups);
+}
 }

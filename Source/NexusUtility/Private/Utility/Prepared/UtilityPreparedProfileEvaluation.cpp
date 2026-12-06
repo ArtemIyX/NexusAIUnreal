@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 FUtilityResult FUtilityPreparedProfile::Evaluate(const FUtilityPreparedInput& Input) const
 {

@@ -1,9 +1,9 @@
 #pragma once
 
-#include "UtilityPreparedLane.h"
-#include "UtilityPreparedWork.h"
+#include "../Data/Structs/UtilityPreparedLane.h"
+#include "../Data/Structs/UtilityPreparedWork.h"
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 struct FUtilityPreparedCandidate;
 struct FUtilityPreparedConsideration;

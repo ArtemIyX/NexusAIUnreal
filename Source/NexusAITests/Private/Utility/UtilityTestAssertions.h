@@ -1,16 +1,16 @@
 #pragma once
 
-#include "Utility/UtilityCandidate.h"
-#include "Utility/UtilityResult.h"
+#include "Utility/Data/Structs/UtilityCandidate.h"
+#include "Utility/Data/Structs/UtilityResult.h"
 
 class FAutomationTestBase;
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 struct FUtilityRequest;
 }
 
-namespace NexusUtility::Tests
+namespace Nexus::Utility::Tests
 {
 class FUtilityTestAssertions
 {

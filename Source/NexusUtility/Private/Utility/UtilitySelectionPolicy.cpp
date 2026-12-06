@@ -1,9 +1,9 @@
 #include "UtilitySelectionPolicy.h"
 
-#include "Utility/UtilityCommitment.h"
-#include "Utility/UtilitySelection.h"
+#include "Utility/Data/Structs/UtilityCommitment.h"
+#include "Utility/Data/Structs/UtilitySelection.h"
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 bool FUtilitySelectionPolicy::IsBetter(const FUtilitySelection& Candidate, const FUtilitySelection& CurrentBest)
 {
