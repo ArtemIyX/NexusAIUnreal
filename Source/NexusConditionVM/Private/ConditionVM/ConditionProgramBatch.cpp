@@ -6,6 +6,7 @@
 #include "ConditionBatchOutput.h"
 #include "ConditionBatchStaging.h"
 #include "ConditionInstruction.h"
+#include "ConditionSse2Backend.h"
 #include "ConditionVmInsights.h"
 
 #include <type_traits>
@@ -15,7 +16,7 @@ namespace Nexus::ConditionVM
 bool FConditionProgram::CanUseBatchSimd() const noexcept
 {
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
-	return bIsPrepared && FConditionBatchBackend::CanUseAvx2();
+	return bIsPrepared && (bIsBranchless || FConditionBatchBackend::CanUseAvx2());
 #else
 	return bIsPrepared && bIsBranchless && FConditionBatchBackend::CanUseAvx2();
 #endif
@@ -78,7 +79,12 @@ bool FConditionProgram::EvaluateBatchTyped(const std::span<const FConditionConte
 	constexpr EConditionResultKind Kind =
 		std::is_same_v<T, bool> ? EConditionResultKind::Bool : EConditionResultKind::Float32;
 	constexpr std::size_t Width = FConditionBatchPacket::LaneCount;
-	const bool bCanVectorize = Contexts.size() >= Width && ResultKind == Kind && CanUseBatchSimd();
+	const bool bHasMatchingProgram = bIsPrepared && ResultKind == Kind;
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+	const bool bCanVectorize = Contexts.size() >= Width && bHasMatchingProgram && FConditionBatchBackend::CanUseAvx2();
+#else
+	const bool bCanVectorize = Contexts.size() >= Width && bHasMatchingProgram && CanUseBatchSimd();
+#endif
 	const std::size_t PacketEnd = bCanVectorize ? Contexts.size() - Contexts.size() % Width : 0;
 	std::size_t Index = 0;
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
@@ -148,6 +154,25 @@ bool FConditionProgram::EvaluateBatchTyped(const std::span<const FConditionConte
 		}
 		Index += Width;
 	}
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+	if (bHasMatchingProgram && bIsBranchless)
+	{
+		constexpr std::size_t TailWidth = FConditionSse2Backend::LaneCount;
+		for (; Contexts.size() - Index >= TailWidth; Index += TailWidth)
+		{
+			const FConditionSse2Backend::FContexts TailPacket = Contexts.subspan(Index).first<TailWidth>();
+			FConditionSse2Backend::FWords TailWords;
+			if (FConditionSse2Backend::Evaluate(Instructions, Layouts, TailPacket, TailWords))
+			{
+				Output.StoreWords(Index, TailWords);
+			}
+			else
+			{
+				EvaluateBatchScalar(TailPacket, Output, Index);
+			}
+		}
+	}
+#endif
 	EvaluateBatchScalar(Contexts.subspan(Index), Output, Index);
 	return true;
 }
