@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Blackboard/BlackboardKey.h"
-#include "ConditionBatchFusion.h"
+#include "ConditionVM/Batch/ConditionBatchFusion.h"
 #include "ConditionValueType.h"
 #include "ConditionVM/ConditionAbi.h"
 #include "ConditionVM/Data/Enums/ConditionOpcode.h"

@@ -2,7 +2,7 @@
 
 #if NEXUSCONDITIONVM_HAS_AVX2 && NEXUSCONDITIONVM_BATCH_MODE == 2
 #include "ConditionAvx2Ops.h"
-#include "ConditionInstruction.h"
+#include "ConditionVM/Bytecode/ConditionInstruction.h"
 
 #include <bit>
 #include <cassert>

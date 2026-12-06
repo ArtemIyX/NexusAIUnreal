@@ -1,8 +1,8 @@
 #include "ConditionBatchStaging.h"
 
-#include "ConditionInstruction.h"
+#include "ConditionVM/Bytecode/ConditionInstruction.h"
 #include "ConditionVM/Data/Structs/ConditionContext.h"
-#include "ConditionVmInsights.h"
+#include "ConditionVM/ConditionVmInsights.h"
 
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
 #include "Blackboard/BlackboardLayout.h"

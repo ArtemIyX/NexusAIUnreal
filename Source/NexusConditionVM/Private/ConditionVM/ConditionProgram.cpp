@@ -1,10 +1,10 @@
 #include "ConditionVM/ConditionProgram.h"
 
-#include "ConditionBatchFusionPlanner.h"
-#include "ConditionBlackboardBinder.h"
-#include "ConditionDecoder.h"
-#include "ConditionInstruction.h"
-#include "ConditionStackVerifier.h"
+#include "ConditionVM/Batch/ConditionBatchFusionPlanner.h"
+#include "ConditionVM/Bytecode/ConditionBlackboardBinder.h"
+#include "ConditionVM/Bytecode/ConditionDecoder.h"
+#include "ConditionVM/Bytecode/ConditionInstruction.h"
+#include "ConditionVM/Bytecode/ConditionStackVerifier.h"
 
 #include <utility>
 

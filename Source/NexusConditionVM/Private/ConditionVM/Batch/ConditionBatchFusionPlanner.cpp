@@ -1,6 +1,6 @@
 #include "ConditionBatchFusionPlanner.h"
 
-#include "ConditionInstruction.h"
+#include "ConditionVM/Bytecode/ConditionInstruction.h"
 
 #include <cstddef>
 

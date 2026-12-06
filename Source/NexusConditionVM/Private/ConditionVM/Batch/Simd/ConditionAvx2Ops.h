@@ -1,10 +1,10 @@
 #pragma once
 
-#include "ConditionBatchPlatform.h"
+#include "ConditionVM/Batch/ConditionBatchPlatform.h"
 
 #if NEXUSCONDITIONVM_HAS_AVX2
-#include "ConditionBatchPacket.h"
-#include "ConditionValueType.h"
+#include "ConditionVM/Batch/ConditionBatchPacket.h"
+#include "ConditionVM/Bytecode/ConditionValueType.h"
 #include "ConditionVM/Data/Enums/ConditionOpcode.h"
 
 #include <immintrin.h>

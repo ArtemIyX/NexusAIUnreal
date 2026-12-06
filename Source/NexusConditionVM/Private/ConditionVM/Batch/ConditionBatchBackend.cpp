@@ -1,7 +1,7 @@
 #include "ConditionBatchBackend.h"
 
 #include "ConditionBatchPlatform.h"
-#include "ConditionInstruction.h"
+#include "ConditionVM/Bytecode/ConditionInstruction.h"
 #include "ConditionVM/Data/Structs/ConditionContext.h"
 
 #if NEXUSCONDITIONVM_HAS_AVX2 && defined(_MSC_VER)

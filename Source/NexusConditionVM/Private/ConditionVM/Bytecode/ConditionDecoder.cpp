@@ -1,7 +1,7 @@
 #include "ConditionDecoder.h"
 
 #include "ConditionInstruction.h"
-#include "ConditionNumeric.h"
+#include "ConditionVM/Scalar/ConditionNumeric.h"
 
 #include <algorithm>
 #include <bit>

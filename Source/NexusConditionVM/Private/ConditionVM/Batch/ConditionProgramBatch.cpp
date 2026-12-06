@@ -1,13 +1,13 @@
 #include "ConditionVM/ConditionProgram.h"
 
-#include "ConditionAvx512Backend.h"
+#include "ConditionVM/Batch/Simd/ConditionAvx512Backend.h"
 #include "ConditionBatchBackend.h"
 #include "ConditionBatchBindings.h"
 #include "ConditionBatchOutput.h"
 #include "ConditionBatchStaging.h"
-#include "ConditionInstruction.h"
-#include "ConditionSse2Backend.h"
-#include "ConditionVmInsights.h"
+#include "ConditionVM/Bytecode/ConditionInstruction.h"
+#include "ConditionVM/Batch/Simd/ConditionSse2Backend.h"
+#include "ConditionVM/ConditionVmInsights.h"
 
 #include <type_traits>
 

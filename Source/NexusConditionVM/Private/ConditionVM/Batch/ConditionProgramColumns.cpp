@@ -1,7 +1,7 @@
 #include "ConditionVM/ConditionProgram.h"
 
 #include "ConditionBatchStaging.h"
-#include "ConditionInstruction.h"
+#include "ConditionVM/Bytecode/ConditionInstruction.h"
 
 #include <limits>
 

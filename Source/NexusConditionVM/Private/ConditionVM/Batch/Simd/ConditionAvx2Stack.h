@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ConditionBatchPlatform.h"
+#include "ConditionVM/Batch/ConditionBatchPlatform.h"
 
 #if NEXUSCONDITIONVM_HAS_AVX2
 #include "ConditionVM/ConditionAbi.h"

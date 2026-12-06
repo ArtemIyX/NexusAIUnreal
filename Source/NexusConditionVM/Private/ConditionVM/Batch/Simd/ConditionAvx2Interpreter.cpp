@@ -3,11 +3,11 @@
 #if NEXUSCONDITIONVM_HAS_AVX2
 #include "ConditionAvx2MaskedStack.h"
 #include "ConditionAvx2Ops.h"
-#include "ConditionBatchBackend.h"
-#include "ConditionBatchBindings.h"
-#include "ConditionInstruction.h"
+#include "ConditionVM/Batch/ConditionBatchBackend.h"
+#include "ConditionVM/Batch/ConditionBatchBindings.h"
+#include "ConditionVM/Bytecode/ConditionInstruction.h"
 #include "ConditionVM/Data/Structs/ConditionContext.h"
-#include "ConditionVmInsights.h"
+#include "ConditionVM/ConditionVmInsights.h"
 
 #include <array>
 #include <bit>

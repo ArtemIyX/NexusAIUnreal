@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ConditionBatchPlatform.h"
+#include "ConditionVM/Batch/ConditionBatchPlatform.h"
 
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
 #include <array>

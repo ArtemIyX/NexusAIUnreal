@@ -1,10 +1,10 @@
 #pragma once
 
 #include "Blackboard/BlackboardLayout.h"
-#include "ConditionInstruction.h"
+#include "ConditionVM/Bytecode/ConditionInstruction.h"
 #include "ConditionVM/Data/Structs/ConditionContext.h"
 #include "ConditionVM/Data/Structs/ConditionLayoutBindings.h"
-#include "ConditionVmInsights.h"
+#include "ConditionVM/ConditionVmInsights.h"
 #include "ConditionWidthBindings.h"
 
 #include <array>

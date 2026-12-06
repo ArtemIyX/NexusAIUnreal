@@ -1,6 +1,6 @@
 #include "ConditionInterpreter.h"
 
-#include "ConditionInstruction.h"
+#include "ConditionVM/Bytecode/ConditionInstruction.h"
 
 namespace Nexus::ConditionVM
 {

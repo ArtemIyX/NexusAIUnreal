@@ -1,10 +1,10 @@
 #pragma once
 
-#include "ConditionBatchPlatform.h"
+#include "ConditionVM/Batch/ConditionBatchPlatform.h"
 
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
 #include "ConditionAvx2Ops.h"
-#include "ConditionBatchPacket.h"
+#include "ConditionVM/Batch/ConditionBatchPacket.h"
 #include "ConditionVM/ConditionAbi.h"
 
 #include <cassert>

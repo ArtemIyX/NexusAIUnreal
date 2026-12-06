@@ -1,7 +1,7 @@
 #include "ConditionVM/ConditionProgram.h"
 
-#include "ConditionInstruction.h"
-#include "ConditionInterpreter.h"
+#include "ConditionVM/Bytecode/ConditionInstruction.h"
+#include "ConditionVM/Scalar/ConditionInterpreter.h"
 
 #include <type_traits>
 #include <variant>
