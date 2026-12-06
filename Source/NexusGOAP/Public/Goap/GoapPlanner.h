@@ -7,6 +7,7 @@
 #include <span>
 
 class FGoapActionFilter;
+class FGoapActionGroups;
 
 class FGoapPlanner
 {
@@ -28,9 +29,15 @@ private:
 	struct FExpansion;
 	static void Search(const FGoapRequest& Request, FGoapWorkspace& Workspace, std::span<FGoapActionId> Output,
 		FGoapResult& Result, const FGoapActionFilter* Filter) noexcept;
+	template <typename FActionMatcher>
+	static void RunSearch(const FGoapRequest& Request, FGoapWorkspace& Workspace, std::span<FGoapActionId> Output,
+		FGoapResult& Result, const FActionMatcher* Matcher) noexcept;
 	static void SearchWide(const FGoapRequest& Request, FGoapWorkspace& Workspace, std::span<FGoapActionId> Output,
 		FGoapResult& Result) noexcept;
+	static void SearchWithActionGroups(const FGoapRequest& Request, FGoapWorkspace& Workspace,
+		std::span<FGoapActionId> Output, FGoapResult& Result) noexcept;
 	[[nodiscard]] static bool Expand(const FExpansion& Expansion, const FGoapActionFilter* Filter) noexcept;
+	[[nodiscard]] static bool ExpandCoalesced(const FExpansion& Expansion, const FGoapActionGroups& Groups) noexcept;
 	[[nodiscard]] static bool ExpandFiltered(const FExpansion& Expansion, const FGoapActionFilter& Filter) noexcept;
 	[[nodiscard]] static bool TryAdmit(const FExpansion& Expansion, const FGoapAction& Action) noexcept;
 	static void Publish(const FGoapWorkspace& Workspace, std::size_t GoalIndex, std::span<FGoapActionId> Output,

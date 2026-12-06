@@ -1,12 +1,16 @@
 #include "Goap/GoapPlanner.h"
 
 #include "GoapActionFilter.h"
+#include "GoapActionGroups.h"
 #include "GoapExpansion.h"
 #include "GoapInsights.h"
 #include "GoapNode.h"
 
-void FGoapPlanner::Search(const FGoapRequest& Request, FGoapWorkspace& Workspace, const std::span<FGoapActionId> Output,
-	FGoapResult& Result, const FGoapActionFilter* const Filter) noexcept
+#include <type_traits>
+
+template <typename FActionMatcher>
+void FGoapPlanner::RunSearch(const FGoapRequest& Request, FGoapWorkspace& Workspace,
+	const std::span<FGoapActionId> Output, FGoapResult& Result, const FActionMatcher* const Matcher) noexcept
 {
 	NEXUSGOAP_CPU_SCOPE(NexusGOAP_Search);
 	Workspace.Admit({Request.InitialState}, Workspace.FindVisitedSlot(Request.InitialState, 0));
@@ -31,7 +35,16 @@ void FGoapPlanner::Search(const FGoapRequest& Request, FGoapWorkspace& Workspace
 		}
 		const FExpansion Expansion{
 			Request, Workspace, Result.Counters, NodeIndex, Node.State, Node.GetCost(), Node.GetDepth() + 1};
-		if (!Expand(Expansion, Filter))
+		bool bHasExpanded;
+		if constexpr (std::is_same_v<FActionMatcher, FGoapActionGroups>)
+		{
+			bHasExpanded = ExpandCoalesced(Expansion, *Matcher);
+		}
+		else
+		{
+			bHasExpanded = Expand(Expansion, Matcher);
+		}
+		if (!bHasExpanded)
 		{
 			Result.Status = EGoapStatus::NodeBudgetExceeded;
 			break;
@@ -40,9 +53,29 @@ void FGoapPlanner::Search(const FGoapRequest& Request, FGoapWorkspace& Workspace
 	Result.Counters.AdmittedNodes = Workspace.NodeCount;
 }
 
+void FGoapPlanner::Search(const FGoapRequest& Request, FGoapWorkspace& Workspace, const std::span<FGoapActionId> Output,
+	FGoapResult& Result, const FGoapActionFilter* const Filter) noexcept
+{
+	RunSearch(Request, Workspace, Output, Result, Filter);
+}
+
 void FGoapPlanner::SearchWide(const FGoapRequest& Request, FGoapWorkspace& Workspace,
 	const std::span<FGoapActionId> Output, FGoapResult& Result) noexcept
 {
 	const FGoapActionFilter Filter{Request.Actions};
 	Search(Request, Workspace, Output, Result, &Filter);
+}
+
+void FGoapPlanner::SearchWithActionGroups(const FGoapRequest& Request, FGoapWorkspace& Workspace,
+	const std::span<FGoapActionId> Output, FGoapResult& Result) noexcept
+{
+	const FGoapActionGroups Groups{Request.Actions};
+	if (Groups.IsWorthUsing())
+	{
+		RunSearch(Request, Workspace, Output, Result, &Groups);
+	}
+	else
+	{
+		Search(Request, Workspace, Output, Result, nullptr);
+	}
 }

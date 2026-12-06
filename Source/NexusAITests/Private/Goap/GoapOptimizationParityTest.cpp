@@ -16,6 +16,7 @@ public:
 		std::size_t OutputSize = FGoapLimits::MaxSupportedDepth);
 	static void CompareGeneratedDomains(FAutomationTestBase& Test, FGoapWorkspace& Workspace);
 	static void CompareVectorTail(FAutomationTestBase& Test, FGoapWorkspace& Workspace);
+	static void CompareEquivalentActions(FAutomationTestBase& Test, FGoapWorkspace& Workspace);
 
 private:
 	static constexpr std::size_t WideActions = 67;
@@ -106,6 +107,54 @@ void FGoapParityFixture::CompareVectorTail(FAutomationTestBase& Test, FGoapWorks
 	Compare(Test, Request, Workspace, 4);
 }
 
+void FGoapParityFixture::CompareEquivalentActions(FAutomationTestBase& Test, FGoapWorkspace& Workspace)
+{
+	constexpr FGoapFactMask Start = FGoapFactMask{1} << 63;
+	constexpr FGoapFactMask Unreachable = FGoapFactMask{1} << 62;
+	constexpr std::size_t FirstAffordable = 3;
+	constexpr std::size_t TightBudget = 16;
+	constexpr std::array<std::size_t, 3> ExpensiveIndices{0, 2, FirstAffordable + TightBudget};
+	FActions Actions{};
+	for (std::size_t Index = 0; Index < Actions.size(); ++Index)
+	{
+		Actions[Index] = {static_cast<FGoapActionId>(Index), {Start, Unreachable}, {}, 1};
+	}
+	for (const std::size_t Index : ExpensiveIndices)
+	{
+		Actions[Index].Effect = {1, Start};
+		Actions[Index].Cost = 2;
+	}
+	for (std::size_t Index = 0; Index < TightBudget; ++Index)
+	{
+		Actions[FirstAffordable + Index].Effect = {static_cast<FGoapFactMask>(Index + 1), Start};
+	}
+	Actions[WideActions - 1].Effect = Actions[FirstAffordable].Effect;
+
+	FGoapRequest Request{Start | Unreachable | 31, Start, {Unreachable, 0}, Actions, {4, TightBudget, 1}};
+	Compare(Test, Request, Workspace);
+	std::array<FGoapActionId, 1> Output{};
+	const FGoapResult Limited = FGoapPlanner::Plan(Request, Workspace, Output);
+	FGoapTestAssertions::ExpectStatus(Test, Limited, EGoapStatus::NodeBudgetExceeded);
+	Test.TestEqual(
+		TEXT("Only prunes before the budget stop count"), Limited.Counters.CostPrunedTransitions, std::size_t{2});
+
+	Request.Goal = {1, Start};
+	Request.Limits.NodeBudget = 32;
+	Compare(Test, Request, Workspace);
+	const FGoapResult Affordable = FGoapPlanner::Plan(Request, Workspace, Output);
+	Test.TestEqual(
+		TEXT("All expensive equivalents counted"), Affordable.Counters.CostPrunedTransitions, ExpensiveIndices.size());
+	Test.TestEqual(
+		TEXT("Earliest affordable equivalent wins"), Output.front(), static_cast<FGoapActionId>(FirstAffordable));
+
+	Request.Limits.MaxCost = 2;
+	Compare(Test, Request, Workspace);
+	Compare(Test, Request, Workspace, 0);
+	const FGoapResult Mixed = FGoapPlanner::Plan(Request, Workspace, Output);
+	Test.TestEqual(TEXT("Cheaper action still replaces an earlier record"), Mixed.TotalCost, FGoapPlanCost{1});
+	Test.TestEqual(TEXT("Cheaper action ID is retained"), Output.front(), static_cast<FGoapActionId>(FirstAffordable));
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGoapOptimizationParityTest, "NexusAI.GOAP.OptimizationParity",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -119,6 +168,7 @@ bool FGoapOptimizationParityTest::RunTest(const FString&)
 	}
 	FGoapParityFixture::CompareGeneratedDomains(*this, Workspace);
 	FGoapParityFixture::CompareVectorTail(*this, Workspace);
+	FGoapParityFixture::CompareEquivalentActions(*this, Workspace);
 	return true;
 }
 }

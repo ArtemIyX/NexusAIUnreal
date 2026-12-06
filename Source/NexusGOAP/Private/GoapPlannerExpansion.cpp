@@ -2,6 +2,7 @@
 
 #include "Goap/GoapAction.h"
 #include "GoapActionFilter.h"
+#include "GoapActionGroups.h"
 #include "GoapExpansion.h"
 #include "GoapInsights.h"
 #include "GoapNode.h"
@@ -18,6 +19,41 @@ bool FGoapPlanner::Expand(const FExpansion& Expansion, const FGoapActionFilter* 
 	NEXUSGOAP_CPU_SCOPE(NexusGOAP_ExpandScalar);
 	for (const FGoapAction& Action : Expansion.Request.Actions)
 	{
+		if (Matches(Expansion.State, Action.Precondition) && !TryAdmit(Expansion, Action))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool FGoapPlanner::ExpandCoalesced(const FExpansion& Expansion, const FGoapActionGroups& Groups) noexcept
+{
+	NEXUSGOAP_CPU_SCOPE(NexusGOAP_ExpandCoalesced);
+	++Expansion.Counters.ExpandedNodes;
+	const std::span<const FGoapAction> Actions = Expansion.Request.Actions;
+	const FGoapPlanCost Remaining = Expansion.Request.Limits.MaxCost - Expansion.Cost;
+	if (Groups.CanSkipAllDuplicates(Remaining))
+	{
+		for (const FGoapActionGroups::FIndex Index : Groups.GetRepresentatives())
+		{
+			const FGoapAction& Action = Actions[Index];
+			if (Matches(Expansion.State, Action.Precondition) && !TryAdmit(Expansion, Action))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	for (std::size_t Index = 0; Index < Actions.size(); ++Index)
+	{
+		const FGoapAction& Action = Actions[Index];
+		// Expensive equivalents still count as cost prunes at their original positions.
+		if (Groups.IsDuplicate(Index) && Action.Cost <= Remaining)
+		{
+			continue;
+		}
 		if (Matches(Expansion.State, Action.Precondition) && !TryAdmit(Expansion, Action))
 		{
 			return false;

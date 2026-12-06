@@ -1,6 +1,7 @@
 #include "Goap/GoapPlanner.h"
 
 #include "GoapActionFilter.h"
+#include "GoapActionGroups.h"
 #include "GoapInsights.h"
 #include "GoapNode.h"
 
@@ -33,6 +34,10 @@ FGoapResult FGoapPlanner::Plan(
 	if (FGoapActionFilter::ShouldPrepare(Request))
 	{
 		SearchWide(Request, Workspace, Output, Result);
+	}
+	else if (FGoapActionGroups::ShouldPrepare(Request))
+	{
+		SearchWithActionGroups(Request, Workspace, Output, Result);
 	}
 	else
 	{
