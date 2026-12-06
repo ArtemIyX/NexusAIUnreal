@@ -5,7 +5,7 @@
 
 #include <memory>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 class FUtilityEvaluationSchedule;
 struct FUtilityEvaluationTiming;

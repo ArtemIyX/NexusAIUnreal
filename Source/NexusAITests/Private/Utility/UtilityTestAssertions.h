@@ -5,12 +5,12 @@
 
 class FAutomationTestBase;
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 struct FUtilityRequest;
 }
 
-namespace NexusUtility::Tests
+namespace Nexus::Utility::Tests
 {
 class FUtilityTestAssertions
 {

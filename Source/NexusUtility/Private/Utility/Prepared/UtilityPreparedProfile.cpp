@@ -13,7 +13,7 @@
 #include <numeric>
 #include <utility>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 FUtilityPreparedProfile::FUtilityPreparedProfile() = default;
 FUtilityPreparedProfile::~FUtilityPreparedProfile() = default;

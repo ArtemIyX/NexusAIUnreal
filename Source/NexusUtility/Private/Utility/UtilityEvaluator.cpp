@@ -7,7 +7,7 @@
 #include "Utility/Data/Structs/UtilityCandidateDiagnostic.h"
 #include "UtilitySelectionPolicy.h"
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 FUtilityResult FUtilityEvaluator::Evaluate(const FUtilityRequest& Request)
 {

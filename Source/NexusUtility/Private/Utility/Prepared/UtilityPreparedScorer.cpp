@@ -11,7 +11,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 void FUtilityPreparedScorer::Score(const FUtilityPreparedData& Data, FLanes& Lanes, FUtilityIndex CandidateIndex,
 	const FUtilityPreparedWork::FMask& Selected)

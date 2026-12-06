@@ -2,7 +2,7 @@
 
 #include "Utility/Data/Structs/UtilityBucket.h"
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 struct FUtilityPreparedBucket
 {

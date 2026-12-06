@@ -2,7 +2,7 @@
 
 #include "../Data/Structs/UtilityPreparedData.h"
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 class FUtilityPreparedOrder
 {

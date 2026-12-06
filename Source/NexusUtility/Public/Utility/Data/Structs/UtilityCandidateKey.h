@@ -4,7 +4,7 @@
 
 #include <compare>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 struct FUtilityCandidateKey
 {

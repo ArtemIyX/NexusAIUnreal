@@ -4,7 +4,7 @@
 
 #include <span>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 struct FUtilityConsideration
 {

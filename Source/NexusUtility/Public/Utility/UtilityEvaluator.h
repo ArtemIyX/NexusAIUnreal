@@ -3,7 +3,7 @@
 #include "Utility/Data/Structs/UtilityRequest.h"
 #include "Utility/Data/Structs/UtilityResult.h"
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 class NEXUSUTILITY_API FUtilityEvaluator
 {

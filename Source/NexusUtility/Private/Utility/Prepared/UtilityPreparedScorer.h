@@ -3,7 +3,7 @@
 #include "../Data/Structs/UtilityPreparedLane.h"
 #include "../Data/Structs/UtilityPreparedWork.h"
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 struct FUtilityPreparedCandidate;
 struct FUtilityPreparedConsideration;

@@ -2,7 +2,7 @@
 
 #include "Utility/Data/Structs/UtilityCandidateKey.h"
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 struct FUtilityPreparedCandidate
 {

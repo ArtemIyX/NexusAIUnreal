@@ -5,7 +5,7 @@
 #include <optional>
 #include <span>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 struct FUtilityCandidateDiagnostic;
 struct FUtilityCandidateState;

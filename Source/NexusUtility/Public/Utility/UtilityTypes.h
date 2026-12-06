@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 using FUtilityOptionId = std::uint32_t;
 using FUtilitySubjectId = std::uint32_t;

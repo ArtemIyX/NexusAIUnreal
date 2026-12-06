@@ -2,7 +2,7 @@
 
 #include "Utility/Data/Structs/UtilityEvaluationTiming.h"
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 class NEXUSUTILITY_API FUtilityEvaluationSchedule
 {

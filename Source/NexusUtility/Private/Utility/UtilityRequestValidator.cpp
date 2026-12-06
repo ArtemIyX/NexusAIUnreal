@@ -8,7 +8,7 @@
 
 #include <cmath>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 std::optional<FUtilityValidationFailure> FUtilityRequestValidator::Validate(const FUtilityRequest& Request)
 {

@@ -4,7 +4,7 @@
 #include "Utility/Data/Structs/UtilityPreparedInput.h"
 #include "Utility/Data/Structs/UtilityResult.h"
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 struct FUtilityPreparedData;
 struct FUtilityPreparedBucket;

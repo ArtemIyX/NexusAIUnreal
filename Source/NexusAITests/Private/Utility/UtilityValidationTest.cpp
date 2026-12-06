@@ -12,7 +12,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace NexusUtility::Tests
+namespace Nexus::Utility::Tests
 {
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUtilityValidationTest, "NexusAI.Utility.Validation",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

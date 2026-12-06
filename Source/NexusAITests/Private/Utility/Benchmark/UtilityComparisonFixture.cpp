@@ -6,7 +6,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace NexusUtility::Tests
+namespace Nexus::Utility::Tests
 {
 FUtilityComparisonFixture::FUtilityComparisonFixture(const FUtilityBenchmarkFixture& Reference)
 	: Reference(Reference)

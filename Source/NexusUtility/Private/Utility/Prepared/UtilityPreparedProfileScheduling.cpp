@@ -6,7 +6,7 @@
 
 #include <array>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 std::optional<FUtilityResult> FUtilityPreparedProfile::EvaluateIfDue(const FUtilityPreparedInput& Input,
 	FUtilityEvaluationSchedule& Schedule, const FUtilityEvaluationTiming& Timing) const

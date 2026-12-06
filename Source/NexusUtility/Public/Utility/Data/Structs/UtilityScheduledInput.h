@@ -3,7 +3,7 @@
 #include "Utility/Data/Structs/UtilityEvaluationTiming.h"
 #include "Utility/Data/Structs/UtilityPreparedInput.h"
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 class FUtilityEvaluationSchedule;
 

@@ -5,7 +5,7 @@
 
 #include <array>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 struct FUtilityPreparedWork
 {

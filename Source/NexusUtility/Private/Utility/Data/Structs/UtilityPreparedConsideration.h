@@ -2,7 +2,7 @@
 
 #include "Utility/UtilityTypes.h"
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 struct FUtilityPreparedConsideration
 {

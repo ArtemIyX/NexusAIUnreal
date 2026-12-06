@@ -4,7 +4,7 @@
 
 #include <optional>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 struct FUtilityPreparedInput;
 

@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 FUtilityCandidateDiagnostic FUtilityCandidateScorer::Score(
 	const FUtilityCandidate& Candidate, const FUtilityBucket& Bucket, FUtilityValue InertiaBonus)

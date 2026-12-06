@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 class FNexusUtilityModule : public IModuleInterface
 {

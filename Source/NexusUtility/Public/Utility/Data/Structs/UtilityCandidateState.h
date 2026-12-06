@@ -1,6 +1,6 @@
 #pragma once
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 struct FUtilityCandidateState
 {

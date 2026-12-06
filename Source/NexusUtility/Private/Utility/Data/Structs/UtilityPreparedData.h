@@ -6,7 +6,7 @@
 
 #include <vector>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 struct FUtilityPreparedData
 {

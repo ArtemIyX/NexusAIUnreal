@@ -2,7 +2,7 @@
 
 #include <limits>
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 FUtilityEvaluationSchedule::FUtilityEvaluationSchedule(
 	FUtilityTick StartTick, FUtilityTick StableInterval, FUtilityTick AgentOrdinal)

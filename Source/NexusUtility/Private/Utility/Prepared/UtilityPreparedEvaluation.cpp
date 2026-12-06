@@ -6,7 +6,7 @@
 #include "Utility/Data/Structs/UtilityCandidateState.h"
 #include "Utility/Data/Structs/UtilityCandidateDiagnostic.h"
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 void FUtilityPreparedEvaluation::Run(
 	const FUtilityPreparedData& Data, std::span<const FUtilityPreparedInput> Inputs, std::span<FUtilityResult> Results)

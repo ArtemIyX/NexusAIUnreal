@@ -8,7 +8,7 @@
 
 class FAutomationTestBase;
 
-namespace NexusUtility::Tests
+namespace Nexus::Utility::Tests
 {
 class FUtilityComparisonFixture
 {

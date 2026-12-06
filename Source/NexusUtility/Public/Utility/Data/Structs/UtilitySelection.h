@@ -3,7 +3,7 @@
 #include "Utility/Data/Structs/UtilityCandidateKey.h"
 #include "Utility/Data/Enums/UtilitySelectionReason.h"
 
-namespace NexusUtility
+namespace Nexus::Utility
 {
 struct FUtilitySelection
 {
