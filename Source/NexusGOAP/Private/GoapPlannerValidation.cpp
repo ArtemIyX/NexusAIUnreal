@@ -3,7 +3,8 @@
 #include "Goap/GoapAction.h"
 #include "GoapInsights.h"
 
-FGoapResult FGoapPlanner::Validate(const FGoapRequest& Request, bool& bHasUniformCost) noexcept
+FGoapResult FGoapPlanner::Validate(
+	const FGoapRequest& Request, bool& bHasUniformCost, FGoapFactMask& WrittenFacts) noexcept
 {
 	NEXUSGOAP_CPU_SCOPE(NexusGOAP_Validate);
 	FGoapResult Result;
@@ -39,7 +40,7 @@ FGoapResult FGoapPlanner::Validate(const FGoapRequest& Request, bool& bHasUnifor
 		FGoapActionCost CostDifferences = 0;
 		for (std::size_t Index = 0; Index < Request.Actions.size(); ++Index)
 		{
-			const EGoapValidationReason Reason = ValidateAction(Request, Index);
+			const EGoapValidationReason Reason = ValidateAction(Request, Index, WrittenFacts);
 			CostDifferences |= Request.Actions[Index].Cost ^ FirstCost;
 			if (Reason != EGoapValidationReason::None)
 			{
@@ -57,7 +58,8 @@ FGoapResult FGoapPlanner::Validate(const FGoapRequest& Request, bool& bHasUnifor
 	return Result;
 }
 
-EGoapValidationReason FGoapPlanner::ValidateAction(const FGoapRequest& Request, const std::size_t ActionIndex) noexcept
+EGoapValidationReason FGoapPlanner::ValidateAction(
+	const FGoapRequest& Request, const std::size_t ActionIndex, FGoapFactMask& WrittenFacts) noexcept
 {
 	const FGoapAction& Action = Request.Actions[ActionIndex];
 	const FGoapFactMask DisallowedFacts = ~Request.AllowedFacts;
@@ -69,7 +71,8 @@ EGoapValidationReason FGoapPlanner::ValidateAction(const FGoapRequest& Request, 
 	{
 		return EGoapValidationReason::ConflictingPrecondition;
 	}
-	if (((Action.Effect.SetMask | Action.Effect.ClearMask) & DisallowedFacts) != 0)
+	const FGoapFactMask EffectFacts = Action.Effect.SetMask | Action.Effect.ClearMask;
+	if ((EffectFacts & DisallowedFacts) != 0)
 	{
 		return EGoapValidationReason::EffectOutsideAllowedFacts;
 	}
@@ -85,5 +88,6 @@ EGoapValidationReason FGoapPlanner::ValidateAction(const FGoapRequest& Request, 
 	{
 		return EGoapValidationReason::ZeroActionCost;
 	}
+	WrittenFacts |= EffectFacts;
 	return EGoapValidationReason::None;
 }

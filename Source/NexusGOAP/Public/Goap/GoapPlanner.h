@@ -20,9 +20,10 @@ public:
 		const FGoapRequest& Request, FGoapWorkspace& Workspace, std::span<FGoapActionId> Output) noexcept;
 
 private:
-	[[nodiscard]] static FGoapResult Validate(const FGoapRequest& Request, bool& bHasUniformCost) noexcept;
+	[[nodiscard]] static FGoapResult Validate(
+		const FGoapRequest& Request, bool& bHasUniformCost, FGoapFactMask& WrittenFacts) noexcept;
 	[[nodiscard]] static EGoapValidationReason ValidateAction(
-		const FGoapRequest& Request, std::size_t ActionIndex) noexcept;
+		const FGoapRequest& Request, std::size_t ActionIndex, FGoapFactMask& WrittenFacts) noexcept;
 	[[nodiscard]] static bool Matches(const FGoapFactMask State, const FGoapCondition& Condition) noexcept
 	{
 		return (State & Condition.RequiredTrue) == Condition.RequiredTrue && (State & Condition.RequiredFalse) == 0;

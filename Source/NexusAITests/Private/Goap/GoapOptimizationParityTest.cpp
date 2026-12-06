@@ -17,6 +17,7 @@ public:
 	static void CompareGeneratedDomains(FAutomationTestBase& Test, FGoapWorkspace& Workspace);
 	static void CompareVectorTail(FAutomationTestBase& Test, FGoapWorkspace& Workspace);
 	static void CompareEquivalentActions(FAutomationTestBase& Test, FGoapWorkspace& Workspace);
+	static void CompareFixedHighFacts(FAutomationTestBase& Test, FGoapWorkspace& Workspace);
 	static void CompareTransitionLimits(FAutomationTestBase& Test, FGoapRequest Request, FGoapWorkspace& Workspace);
 
 private:
@@ -195,6 +196,40 @@ void FGoapParityFixture::CompareTransitionLimits(
 	Compare(Test, Request, Workspace, 1);
 }
 
+void FGoapParityFixture::CompareFixedHighFacts(FAutomationTestBase& Test, FGoapWorkspace& Workspace)
+{
+	constexpr FGoapFactMask Step = FGoapFactMask{1} << 9;
+	constexpr FGoapFactMask Done = 1;
+	constexpr FGoapFactMask Context = FGoapFactMask{1} << 63;
+	constexpr FGoapFactMask Alternate = FGoapFactMask{1} << 48;
+	std::array<FGoapAction, 3> Actions{{
+		{0, {Context, 0}, {Step, 0}, 1},
+		{1, {Context, 0}, {Step, 0}, 1},
+		{2, {Step, Alternate}, {Done, 0}, 1},
+	}};
+	FGoapRequest Request{Step | Done | Context | Alternate, Context, {Done | Context, Alternate}, Actions, {2, 16, 2}};
+	Compare(Test, Request, Workspace);
+	Compare(Test, Request, Workspace, 1);
+
+	FGoapWorkspace TightWorkspace{16};
+	Compare(Test, Request, TightWorkspace);
+
+	// Both routes share the low bits and depth. Only the high-bit-changing route can reach the goal.
+	Request.InitialState |= Alternate;
+	Actions[1].Effect.ClearMask = Alternate;
+	Compare(Test, Request, Workspace);
+	Request.InitialState = Context;
+	Request.Goal = {Done | Context | Alternate, 0};
+	Actions[1].Effect = {Step | Alternate, 0};
+	Actions[2].Precondition = {Step | Alternate, 0};
+	Compare(Test, Request, Workspace);
+
+	Actions[1].Effect = {Step, 0};
+	Actions[2].Precondition = {Step, Alternate};
+	Request.Goal = {Done | Context, Alternate};
+	Compare(Test, Request, Workspace);
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGoapOptimizationParityTest, "NexusAI.GOAP.OptimizationParity",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -214,6 +249,7 @@ bool FGoapOptimizationParityTest::RunTest(const FString&)
 	FGoapParityFixture::CompareGeneratedDomains(*this, Workspace);
 	FGoapParityFixture::CompareVectorTail(*this, Workspace);
 	FGoapParityFixture::CompareEquivalentActions(*this, Workspace);
+	FGoapParityFixture::CompareFixedHighFacts(*this, Workspace);
 	return true;
 }
 }

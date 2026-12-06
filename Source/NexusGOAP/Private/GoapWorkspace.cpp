@@ -28,7 +28,7 @@ std::size_t FGoapWorkspace::GetVisitedCapacity(const std::size_t NodeCapacity, c
 }
 
 void FGoapWorkspace::Reset(
-	const FGoapFactMask AllowedFacts, const std::size_t MaxDepth, const bool bHasUniformCost) noexcept
+	const FGoapFactMask WrittenFacts, const std::size_t MaxDepth, const bool bHasUniformCost) noexcept
 {
 	NEXUSGOAP_CPU_SCOPE(NexusGOAP_ResetWorkspace);
 	NodeCount = 0;
@@ -38,7 +38,8 @@ void FGoapWorkspace::Reset(
 	DenseStride = 0;
 
 	constexpr std::size_t MaxDenseFactBits = 10;
-	const std::size_t FactBits = static_cast<std::size_t>(std::bit_width(AllowedFacts));
+	// Bits above the highest writable fact retain their initial values in every reachable state.
+	const std::size_t FactBits = static_cast<std::size_t>(std::bit_width(WrittenFacts));
 	const std::size_t Stride = FactBits <= MaxDenseFactBits ? std::size_t{1} << FactBits : 0;
 	const std::size_t DenseSlots = Stride * (MaxDepth + 1);
 	if (Stride != 0 && DenseSlots <= Visited.size())

@@ -26,12 +26,13 @@ private:
 	using FIndex = std::uint16_t;
 	static constexpr FIndex NoNode = std::numeric_limits<FIndex>::max();
 
-	void Reset(FGoapFactMask AllowedFacts, std::size_t MaxDepth, bool bHasUniformCost) noexcept;
+	void Reset(FGoapFactMask WrittenFacts, std::size_t MaxDepth, bool bHasUniformCost) noexcept;
 	[[nodiscard]] static std::size_t GetVisitedCapacity(std::size_t NodeCapacity, std::size_t HashCapacity) noexcept;
 	[[nodiscard]] bool HasOpen() const noexcept { return bUsesFifo ? NextFifoIndex < NodeCount : OpenCount != 0; }
 	[[nodiscard]] std::size_t FindVisitedSlot(const FGoapFactMask State, const std::size_t Depth) const noexcept
 	{
-		return DenseStride != 0 ? Depth * DenseStride + static_cast<std::size_t>(State) : FindHashedSlot(State, Depth);
+		return DenseStride != 0 ? Depth * DenseStride + static_cast<std::size_t>(State & (DenseStride - 1))
+								: FindHashedSlot(State, Depth);
 	}
 	[[nodiscard]] std::size_t FindHashedSlot(FGoapFactMask State, std::size_t Depth) const noexcept;
 	void Admit(const FNode& Node, std::size_t Slot) noexcept;

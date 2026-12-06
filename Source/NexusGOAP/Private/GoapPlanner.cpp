@@ -10,7 +10,8 @@ FGoapResult FGoapPlanner::Plan(
 {
 	NEXUSGOAP_CPU_SCOPE(NexusGOAP_Plan);
 	bool bHasUniformCost = false;
-	FGoapResult Result = Validate(Request, bHasUniformCost);
+	FGoapFactMask WrittenFacts = 0;
+	FGoapResult Result = Validate(Request, bHasUniformCost, WrittenFacts);
 	if (Result.Status == EGoapStatus::InvalidRequest)
 	{
 		return Result;
@@ -30,7 +31,7 @@ FGoapResult FGoapPlanner::Plan(
 		return Result;
 	}
 
-	Workspace.Reset(Request.AllowedFacts, Request.Limits.MaxDepth, bHasUniformCost);
+	Workspace.Reset(WrittenFacts, Request.Limits.MaxDepth, bHasUniformCost);
 	if (FGoapActionFilter::ShouldPrepare(Request))
 	{
 		SearchWide(Request, Workspace, Output, Result);
