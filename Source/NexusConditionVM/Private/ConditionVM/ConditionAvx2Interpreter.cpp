@@ -1,6 +1,7 @@
 #include "ConditionAvx2Interpreter.h"
 
 #if NEXUSCONDITIONVM_HAS_AVX2
+#include "ConditionAvx2MaskedStack.h"
 #include "ConditionAvx2Ops.h"
 #include "ConditionBatchBackend.h"
 #include "ConditionBatchBindings.h"
@@ -8,6 +9,7 @@
 #include "ConditionVM/Data/Structs/ConditionContext.h"
 #include "ConditionVmInsights.h"
 
+#include <array>
 #include <bit>
 #include <cassert>
 #include <cstdint>
@@ -63,7 +65,7 @@ NEXUSCONDITIONVM_AVX2_TARGET FConditionBatchPacket::FMask FConditionAvx2Interpre
 			continue;
 		}
 #endif
-		if (!Step(Instruction, Inputs))
+		if (!Step(Instruction, Inputs, Stack))
 		{
 			return FConditionBatchPacket::AllLanes;
 		}
@@ -85,11 +87,7 @@ NEXUSCONDITIONVM_AVX2_TARGET FConditionBatchPacket::FMask FConditionAvx2Interpre
 			assert(Stack.HasOneValue());
 			const __m256i Result = Stack.GetTop();
 			std::memcpy(OutWords.data(), &Result, sizeof(Result));
-#if NEXUSCONDITIONVM_USE_BOUND_BYTES
 			return FConditionBatchPacket::AllLanes ^ ActiveLanes;
-#else
-			return 0;
-#endif
 		}
 		if (Instruction.Opcode == EConditionOpcode::Jump)
 		{
@@ -98,17 +96,15 @@ NEXUSCONDITIONVM_AVX2_TARGET FConditionBatchPacket::FMask FConditionAvx2Interpre
 		}
 		if (Instruction.Opcode == EConditionOpcode::JumpIfFalse || Instruction.Opcode == EConditionOpcode::JumpIfTrue)
 		{
-			const FConditionBatchPacket::FMask TrueLanes =
-				FConditionAvx2Ops::ExtractLaneMask(Stack.Pop()) & ActiveLanes;
-			if (TrueLanes != 0 && TrueLanes != ActiveLanes)
+			const FConditionBatchPacket::FMask TakenLanes = TakeConditionalBranch(Instruction, Stack.Pop());
+			if (TakenLanes != 0 && TakenLanes != ActiveLanes)
 			{
-				return FConditionBatchPacket::AllLanes;
+				return EvaluateDivergent(Instructions, Inputs, OutWords, Index, TakenLanes);
 			}
-			const bool bIsTrue = TrueLanes == ActiveLanes;
-			Index = bIsTrue == (Instruction.Opcode == EConditionOpcode::JumpIfTrue) ? Instruction.Target : Index + 1;
+			Index = TakenLanes == ActiveLanes ? Instruction.Target : Index + 1;
 			continue;
 		}
-		if (!Step(Instruction, Inputs))
+		if (!Step(Instruction, Inputs, Stack))
 		{
 			return FConditionBatchPacket::AllLanes;
 		}
@@ -116,19 +112,82 @@ NEXUSCONDITIONVM_AVX2_TARGET FConditionBatchPacket::FMask FConditionAvx2Interpre
 	}
 	return FConditionBatchPacket::AllLanes;
 }
+
+NEXUSCONDITIONVM_AVX2_ENTRY FConditionBatchPacket::FMask FConditionAvx2Interpreter::EvaluateDivergent(
+	const std::span<const FConditionInstruction> Instructions, FConditionBatchPacket::FInputs Inputs,
+	FConditionBatchPacket::FWords& OutWords, const FConditionInstructionIndex SplitIndex,
+	const FConditionBatchPacket::FMask TakenLanes) noexcept
+{
+	using FMask = FConditionBatchPacket::FMask;
+	// Forward-only edges guarantee that every predecessor contributes before its destination executes.
+	std::array<FMask, FConditionAbi::MaxInstructions> Pending{};
+	const FConditionInstructionIndex First = SplitIndex + 1;
+	Pending[Instructions[SplitIndex].Target] = TakenLanes;
+	Pending[First] = ActiveLanes ^ TakenLanes;
+	FConditionAvx2MaskedStack MaskedStack(ActiveLanes);
+	Stack.CopyActiveSlots(MaskedStack.GetSlots());
+
+	for (FConditionInstructionIndex Index = First; Index < Instructions.size(); ++Index)
+	{
+		ActiveLanes = Pending[Index];
+		if (ActiveLanes == 0)
+		{
+			continue;
+		}
+		const FConditionInstruction& Instruction = Instructions[Index];
+		MaskedStack.SetDepth(Instruction.EntryDepth);
+		const FConditionInstructionIndex Next = Index + 1;
+		switch (Instruction.Opcode)
+		{
+			case EConditionOpcode::Return:
+			{
+				assert(Instruction.EntryDepth == 1);
+				const __m256i Result = MaskedStack.GetTop();
+				std::memcpy(OutWords.data(), &Result, sizeof(Result));
+				return FConditionBatchPacket::AllLanes ^ ActiveLanes;
+			}
+			case EConditionOpcode::Jump:
+				Pending[Instruction.Target] |= ActiveLanes;
+				break;
+			case EConditionOpcode::JumpIfFalse:
+			case EConditionOpcode::JumpIfTrue:
+			{
+				const FMask Taken = TakeConditionalBranch(Instruction, MaskedStack.Pop());
+				Pending[Instruction.Target] |= Taken;
+				Pending[Next] |= ActiveLanes ^ Taken;
+				break;
+			}
+			default:
+				if (Step(Instruction, Inputs, MaskedStack))
+				{
+					Pending[Next] |= ActiveLanes;
+				}
+				break;
+		}
+	}
+	return FConditionBatchPacket::AllLanes;
+}
+
+NEXUSCONDITIONVM_AVX2_TARGET FConditionBatchPacket::FMask FConditionAvx2Interpreter::TakeConditionalBranch(
+	const FConditionInstruction& Instruction, const __m256i Conditions) const noexcept
+{
+	const FConditionBatchPacket::FMask TrueLanes = FConditionAvx2Ops::ExtractLaneMask(Conditions) & ActiveLanes;
+	return Instruction.Opcode == EConditionOpcode::JumpIfTrue ? TrueLanes : ActiveLanes ^ TrueLanes;
+}
 #endif
 
+template <typename TStack>
 NEXUSCONDITIONVM_AVX2_INLINE bool FConditionAvx2Interpreter::Step(
-	const FConditionInstruction& Instruction, FConditionBatchPacket::FInputs Inputs) noexcept
+	const FConditionInstruction& Instruction, FConditionBatchPacket::FInputs Inputs, TStack& Operands) noexcept
 {
 	switch (Instruction.Opcode)
 	{
 		case EConditionOpcode::PushBool:
-			Stack.Push(_mm256_set1_epi32(Instruction.Immediate != 0 ? FConditionAvx2Ops::TrueMask : 0));
+			Operands.Push(_mm256_set1_epi32(Instruction.Immediate != 0 ? FConditionAvx2Ops::TrueMask : 0));
 			break;
 		case EConditionOpcode::PushInt32:
 		case EConditionOpcode::PushFloat32:
-			Stack.Push(_mm256_set1_epi32(std::bit_cast<std::int32_t>(Instruction.Immediate)));
+			Operands.Push(_mm256_set1_epi32(std::bit_cast<std::int32_t>(Instruction.Immediate)));
 			break;
 		case EConditionOpcode::LoadAgentBool:
 		case EConditionOpcode::LoadAgentInt32:
@@ -142,7 +201,7 @@ NEXUSCONDITIONVM_AVX2_INLINE bool FConditionAvx2Interpreter::Step(
 			{
 				return false;
 			}
-			Stack.Push(Value);
+			Operands.Push(Value);
 			break;
 		}
 		case EConditionOpcode::CompareLess:
@@ -152,8 +211,8 @@ NEXUSCONDITIONVM_AVX2_INLINE bool FConditionAvx2Interpreter::Step(
 		case EConditionOpcode::CompareEqual:
 		case EConditionOpcode::CompareNotEqual:
 		{
-			Stack.MergeTopTwo(FConditionAvx2Ops::Compare(
-				Instruction.Opcode, Instruction.ComparisonType, Stack.GetSecond(), Stack.GetTop()));
+			Operands.MergeTopTwo(FConditionAvx2Ops::Compare(
+				Instruction.Opcode, Instruction.ComparisonType, Operands.GetSecond(), Operands.GetTop()));
 			break;
 		}
 		case EConditionOpcode::Add:
@@ -166,36 +225,37 @@ NEXUSCONDITIONVM_AVX2_INLINE bool FConditionAvx2Interpreter::Step(
 			__m256i Value;
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
 			ActiveLanes &= ~FConditionAvx2Ops::ApplyFloatBinary(
-				Instruction.Opcode, Stack.GetSecond(), Stack.GetTop(), Value, ActiveLanes);
+				Instruction.Opcode, Operands.GetSecond(), Operands.GetTop(), Value, ActiveLanes);
 			if (ActiveLanes == 0)
 #else
-			if (!FConditionAvx2Ops::ApplyFloatBinary(Instruction.Opcode, Stack.GetSecond(), Stack.GetTop(), Value))
+			if (!FConditionAvx2Ops::ApplyFloatBinary(
+					Instruction.Opcode, Operands.GetSecond(), Operands.GetTop(), Value))
 #endif
 			{
 				return false;
 			}
-			Stack.MergeTopTwo(Value);
+			Operands.MergeTopTwo(Value);
 			break;
 		}
 		case EConditionOpcode::Abs:
 		case EConditionOpcode::Clamp01:
-			Stack.ReplaceTop(FConditionAvx2Ops::ApplyFloatUnary(Instruction.Opcode, Stack.GetTop()));
+			Operands.ReplaceTop(FConditionAvx2Ops::ApplyFloatUnary(Instruction.Opcode, Operands.GetTop()));
 			break;
 		case EConditionOpcode::And:
 		case EConditionOpcode::Or:
 		{
-			Stack.MergeTopTwo(
-				FConditionAvx2Ops::ApplyBoolBinary(Instruction.Opcode, Stack.GetSecond(), Stack.GetTop()));
+			Operands.MergeTopTwo(
+				FConditionAvx2Ops::ApplyBoolBinary(Instruction.Opcode, Operands.GetSecond(), Operands.GetTop()));
 			break;
 		}
 		case EConditionOpcode::Not:
-			Stack.ReplaceTop(FConditionAvx2Ops::Not(Stack.GetTop()));
+			Operands.ReplaceTop(FConditionAvx2Ops::Not(Operands.GetTop()));
 			break;
 		case EConditionOpcode::EventSet:
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
-			Stack.Push(TestEvents(Instruction, Inputs.Contexts));
+			Operands.Push(TestEvents(Instruction, Inputs.Contexts));
 #else
-			Stack.Push(TestEvents(Instruction, Inputs));
+			Operands.Push(TestEvents(Instruction, Inputs));
 #endif
 			break;
 		case EConditionOpcode::Jump:

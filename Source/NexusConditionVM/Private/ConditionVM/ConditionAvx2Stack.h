@@ -94,6 +94,24 @@ public:
 #endif
 	}
 
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+	NEXUSCONDITIONVM_AVX2_INLINE void CopyActiveSlots(__m256i* const OutSlots) const noexcept
+	{
+		for (FConditionStackDepth Slot = 0; Slot + PairDepth < Depth; ++Slot)
+		{
+			OutSlots[Slot] = Spills[Slot];
+		}
+		if (Depth >= PairDepth)
+		{
+			OutSlots[Depth - PairDepth] = Second;
+		}
+		if (Depth != 0)
+		{
+			OutSlots[Depth - 1] = Top;
+		}
+	}
+#endif
+
 private:
 	static constexpr FConditionStackDepth PairDepth = 2;
 

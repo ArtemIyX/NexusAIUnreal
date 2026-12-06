@@ -37,8 +37,18 @@ public:
 #endif
 
 private:
+#if NEXUSCONDITIONVM_USE_BOUND_BYTES
+	[[nodiscard]] NEXUSCONDITIONVM_AVX2_ENTRY FConditionBatchPacket::FMask EvaluateDivergent(
+		std::span<const FConditionInstruction> Instructions, FConditionBatchPacket::FInputs Inputs,
+		FConditionBatchPacket::FWords& OutWords, FConditionInstructionIndex SplitIndex,
+		FConditionBatchPacket::FMask TakenLanes) noexcept;
+	[[nodiscard]] NEXUSCONDITIONVM_AVX2_TARGET FConditionBatchPacket::FMask TakeConditionalBranch(
+		const FConditionInstruction& Instruction, __m256i Conditions) const noexcept;
+#endif
+
+	template <typename TStack>
 	[[nodiscard]] NEXUSCONDITIONVM_AVX2_INLINE bool Step(
-		const FConditionInstruction& Instruction, FConditionBatchPacket::FInputs Inputs) noexcept;
+		const FConditionInstruction& Instruction, FConditionBatchPacket::FInputs Inputs, TStack& Operands) noexcept;
 #if NEXUSCONDITIONVM_BATCH_MODE == 2
 	[[nodiscard]] NEXUSCONDITIONVM_AVX2_TARGET bool StepFused(
 		std::span<const FConditionInstruction> Group, FConditionBatchPacket::FInputs Inputs) noexcept;

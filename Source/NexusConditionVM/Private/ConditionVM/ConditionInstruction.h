@@ -22,6 +22,7 @@ struct FConditionInstruction
 	FConditionInstructionIndex Target = InvalidTarget;
 	EConditionBatchFusion BatchFusion = EConditionBatchFusion::None;
 	std::uint8_t BatchWidth = 1;
+	FConditionStackDepth EntryDepth = 0;
 	FConditionInstructionIndex Column = InvalidTarget;
 	std::uint32_t Immediate = 0;
 	std::variant<std::monostate, Blackboard::TBlackboardKey<bool>, Blackboard::TBlackboardKey<std::int32_t>,

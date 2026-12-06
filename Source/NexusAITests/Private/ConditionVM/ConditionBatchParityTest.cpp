@@ -111,7 +111,7 @@ bool FConditionBatchParityTest::RunTest(const FString&)
 		FConditionBatchParity::Check<bool>(EConditionBatchWorkload::BlackboardBool));
 	bHasPassed &= TestTrue(TEXT("Float32 arithmetic agrees bitwise with scalar"),
 		FConditionBatchParity::Check<float>(EConditionBatchWorkload::BlackboardFloat));
-	bHasPassed &= TestTrue(TEXT("Programs with divergent forward branches use scalar fallback"),
+	bHasPassed &= TestTrue(TEXT("Programs with divergent forward branches match scalar results"),
 		FConditionBatchParity::Check<bool>(EConditionBatchWorkload::ShortCircuit));
 	return bHasPassed;
 }

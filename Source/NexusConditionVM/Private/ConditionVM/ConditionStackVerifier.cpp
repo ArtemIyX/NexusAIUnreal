@@ -22,6 +22,7 @@ FConditionPrepareDiagnostic FConditionStackVerifier::Verify(const std::span<FCon
 		{
 			return {EConditionPrepareError::UnreachableInstruction, Instruction.Offset, Instruction.Opcode};
 		}
+		Instruction.EntryDepth = State.Depth;
 		const EConditionPrepareError Error = Apply(Instruction, ReturnType, State);
 		if (Error != EConditionPrepareError::None)
 		{
