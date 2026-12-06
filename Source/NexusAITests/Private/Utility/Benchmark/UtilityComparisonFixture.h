@@ -1,7 +1,7 @@
 #pragma once
 
 #include "UtilityBenchmarkFixture.h"
-#include "Utility/Prepared/UtilityCandidateState.h"
+#include "Utility/Data/Structs/UtilityCandidateState.h"
 #include "Utility/Prepared/UtilityPreparedProfile.h"
 
 #if WITH_DEV_AUTOMATION_TESTS

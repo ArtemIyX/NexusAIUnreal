@@ -1,8 +1,8 @@
 #pragma once
 
-#include "Utility/UtilityCandidateDisposition.h"
-#include "Utility/UtilityCandidateKey.h"
-#include "Utility/UtilityCandidateScores.h"
+#include "Utility/Data/Enums/UtilityCandidateDisposition.h"
+#include "Utility/Data/Structs/UtilityCandidateKey.h"
+#include "Utility/Data/Structs/UtilityCandidateScores.h"
 
 #include <optional>
 

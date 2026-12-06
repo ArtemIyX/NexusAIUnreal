@@ -1,10 +1,10 @@
 #include "UtilityRequestValidator.h"
 
-#include "Utility/UtilityBucket.h"
-#include "Utility/UtilityCandidate.h"
-#include "Utility/UtilityCandidateDiagnostic.h"
-#include "Utility/UtilityConsideration.h"
-#include "Utility/UtilityRequest.h"
+#include "Utility/Data/Structs/UtilityBucket.h"
+#include "Utility/Data/Structs/UtilityCandidate.h"
+#include "Utility/Data/Structs/UtilityCandidateDiagnostic.h"
+#include "Utility/Data/Structs/UtilityConsideration.h"
+#include "Utility/Data/Structs/UtilityRequest.h"
 
 #include <cmath>
 

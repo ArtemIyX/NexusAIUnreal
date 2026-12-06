@@ -1,8 +1,8 @@
 #include "Utility/Prepared/UtilityPreparedProfile.h"
 
-#include "UtilityPreparedWork.h"
+#include "../Data/Structs/UtilityPreparedWork.h"
 #include "Utility/Prepared/UtilityEvaluationSchedule.h"
-#include "Utility/Prepared/UtilityScheduledInput.h"
+#include "Utility/Data/Structs/UtilityScheduledInput.h"
 
 #include <array>
 

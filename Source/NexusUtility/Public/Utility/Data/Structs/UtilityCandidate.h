@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Utility/UtilityCandidateKey.h"
+#include "Utility/Data/Structs/UtilityCandidateKey.h"
 
 #include <span>
 

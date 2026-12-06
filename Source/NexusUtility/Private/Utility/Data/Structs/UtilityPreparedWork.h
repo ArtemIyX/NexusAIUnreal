@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Utility/UtilityCandidateDisposition.h"
+#include "Utility/Data/Enums/UtilityCandidateDisposition.h"
 #include "Utility/UtilityTypes.h"
 
 #include <array>

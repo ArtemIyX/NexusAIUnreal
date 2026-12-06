@@ -1,8 +1,8 @@
-#include "Utility/Prepared/UtilityCandidateState.h"
+#include "Utility/Data/Structs/UtilityCandidateState.h"
 #include "Utility/Prepared/UtilityPreparedProfile.h"
-#include "Utility/UtilityBucket.h"
-#include "Utility/UtilityCandidate.h"
-#include "Utility/UtilityConsideration.h"
+#include "Utility/Data/Structs/UtilityBucket.h"
+#include "Utility/Data/Structs/UtilityCandidate.h"
+#include "Utility/Data/Structs/UtilityConsideration.h"
 #include "Utility/UtilityEvaluator.h"
 
 #include "Misc/AutomationTest.h"

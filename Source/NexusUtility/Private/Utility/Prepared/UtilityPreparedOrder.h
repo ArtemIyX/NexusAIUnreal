@@ -1,6 +1,6 @@
 #pragma once
 
-#include "UtilityPreparedData.h"
+#include "../Data/Structs/UtilityPreparedData.h"
 
 namespace NexusUtility
 {

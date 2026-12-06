@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Utility/UtilityBucket.h"
+#include "Utility/Data/Structs/UtilityBucket.h"
 
 namespace NexusUtility
 {

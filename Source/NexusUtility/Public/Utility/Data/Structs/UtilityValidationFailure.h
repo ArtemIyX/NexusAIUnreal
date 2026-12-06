@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Utility/UtilityTypes.h"
-#include "Utility/UtilityValidationReason.h"
+#include "Utility/Data/Enums/UtilityValidationReason.h"
 
 #include <optional>
 

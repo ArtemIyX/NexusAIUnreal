@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Utility/UtilityCandidate.h"
-#include "Utility/UtilityResult.h"
+#include "Utility/Data/Structs/UtilityCandidate.h"
+#include "Utility/Data/Structs/UtilityResult.h"
 
 class FAutomationTestBase;
 

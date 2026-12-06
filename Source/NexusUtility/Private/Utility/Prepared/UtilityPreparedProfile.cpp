@@ -1,11 +1,11 @@
 #include "Utility/Prepared/UtilityPreparedProfile.h"
 
 #include "../UtilityRequestValidator.h"
-#include "UtilityPreparedData.h"
+#include "../Data/Structs/UtilityPreparedData.h"
 #include "UtilityPreparedOrder.h"
-#include "Utility/UtilityCandidate.h"
-#include "Utility/UtilityConsideration.h"
-#include "Utility/UtilityRequest.h"
+#include "Utility/Data/Structs/UtilityCandidate.h"
+#include "Utility/Data/Structs/UtilityConsideration.h"
+#include "Utility/Data/Structs/UtilityRequest.h"
 
 #include <algorithm>
 #include <cmath>

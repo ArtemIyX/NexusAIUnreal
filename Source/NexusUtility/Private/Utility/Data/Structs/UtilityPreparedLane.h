@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Utility/UtilitySelection.h"
+#include "Utility/Data/Structs/UtilitySelection.h"
 
 #include <optional>
 

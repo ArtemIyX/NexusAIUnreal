@@ -1,8 +1,8 @@
 #pragma once
 
-#include "Utility/UtilityResultStatus.h"
-#include "Utility/UtilitySelection.h"
-#include "Utility/UtilityValidationFailure.h"
+#include "Utility/Data/Enums/UtilityResultStatus.h"
+#include "Utility/Data/Structs/UtilitySelection.h"
+#include "Utility/Data/Structs/UtilityValidationFailure.h"
 
 #include <optional>
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Utility/Prepared/UtilityEvaluationTiming.h"
+#include "Utility/Data/Structs/UtilityEvaluationTiming.h"
 
 namespace NexusUtility
 {

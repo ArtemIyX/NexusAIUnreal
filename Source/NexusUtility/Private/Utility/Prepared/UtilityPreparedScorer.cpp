@@ -1,10 +1,10 @@
 #include "UtilityPreparedScorer.h"
 
 #include "../UtilitySelectionPolicy.h"
-#include "UtilityPreparedData.h"
-#include "Utility/Prepared/UtilityCandidateState.h"
-#include "Utility/Prepared/UtilityPreparedInput.h"
-#include "Utility/UtilityCandidateDiagnostic.h"
+#include "../Data/Structs/UtilityPreparedData.h"
+#include "Utility/Data/Structs/UtilityCandidateState.h"
+#include "Utility/Data/Structs/UtilityPreparedInput.h"
+#include "Utility/Data/Structs/UtilityCandidateDiagnostic.h"
 
 #include "Math/VectorRegister.h"
 

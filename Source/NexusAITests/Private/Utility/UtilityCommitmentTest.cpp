@@ -1,6 +1,6 @@
 #include "UtilityTestAssertions.h"
 
-#include "Utility/UtilityBucket.h"
+#include "Utility/Data/Structs/UtilityBucket.h"
 #include "Utility/UtilityEvaluator.h"
 
 #include "Misc/AutomationTest.h"

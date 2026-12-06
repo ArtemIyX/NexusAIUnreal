@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Utility/UtilityCommitment.h"
+#include "Utility/Data/Structs/UtilityCommitment.h"
 
 #include <optional>
 #include <span>

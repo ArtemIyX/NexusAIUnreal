@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Utility/UtilityCandidateKey.h"
-#include "Utility/UtilitySelectionReason.h"
+#include "Utility/Data/Structs/UtilityCandidateKey.h"
+#include "Utility/Data/Enums/UtilitySelectionReason.h"
 
 namespace NexusUtility
 {

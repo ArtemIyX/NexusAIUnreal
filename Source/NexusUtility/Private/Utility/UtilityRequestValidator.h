@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Utility/UtilityValidationFailure.h"
+#include "Utility/Data/Structs/UtilityValidationFailure.h"
 
 #include <optional>
 
