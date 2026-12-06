@@ -155,8 +155,11 @@ bool FConditionBatchStaging::ReadBoundWord(const std::byte* const Source, std::u
 			constexpr std::uint32_t ExponentMask = 0x7F800000;
 			return (OutWord & ExponentMask) != ExponentMask;
 		}
+		else
+		{
+			return true;
+		}
 	}
-	return true;
 }
 #else
 template <typename T>
@@ -164,7 +167,9 @@ FConditionBatchPacket::FMask FConditionBatchStaging::Read(const FConditionInstru
 	const FConditionBatchPacket::FContexts Contexts, FConditionBatchPacket::FWords& OutWords,
 	const FConditionBatchPacket::FMask ActiveLanes) noexcept
 {
-	return ReadCheckedColumn<T>(Instruction, Contexts, OutWords);
+	assert(ActiveLanes == FConditionBatchPacket::AllLanes);
+	static_cast<void>(ActiveLanes);
+	return ReadCheckedColumn<T>(Instruction, Contexts, OutWords) ? 0 : FConditionBatchPacket::AllLanes;
 }
 #endif
 
@@ -193,8 +198,6 @@ bool FConditionBatchStaging::ReadCheckedColumn(const FConditionInstruction& Inst
 {
 	const bool bIsSquad = Instruction.Opcode >= EConditionOpcode::LoadSquadBool
 					   && Instruction.Opcode <= EConditionOpcode::LoadSquadFloat32;
-	assert(ActiveLanes == FConditionBatchPacket::AllLanes);
-	static_cast<void>(ActiveLanes);
 	const Blackboard::TBlackboardKey<T>& Key = std::get<Blackboard::TBlackboardKey<T>>(Instruction.Key);
 	for (std::size_t Lane = 0; Lane < Contexts.size(); ++Lane)
 	{
@@ -203,7 +206,7 @@ bool FConditionBatchStaging::ReadCheckedColumn(const FConditionInstruction& Inst
 		T Value{};
 		if (View.Read(Key, Value) != Blackboard::EBlackboardAccessError::None)
 		{
-			return FConditionBatchPacket::AllLanes;
+			return false;
 		}
 		if constexpr (std::is_same_v<T, bool>)
 		{
@@ -214,6 +217,6 @@ bool FConditionBatchStaging::ReadCheckedColumn(const FConditionInstruction& Inst
 			OutWords[Lane] = std::bit_cast<std::uint32_t>(Value);
 		}
 	}
-	return 0;
+	return true;
 }
 }

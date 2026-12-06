@@ -57,7 +57,10 @@ private:
 		{
 			return std::bit_cast<std::uint32_t>(Left) == std::bit_cast<std::uint32_t>(Right);
 		}
-		return Left == Right;
+		else
+		{
+			return Left == Right;
+		}
 	}
 };
 
