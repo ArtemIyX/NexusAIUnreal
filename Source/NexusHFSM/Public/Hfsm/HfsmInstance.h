@@ -4,6 +4,7 @@
 #include "Hfsm/Data/Structs/HfsmLimits.h"
 
 #include <array>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -28,6 +29,12 @@ public:
 	[[nodiscard]] std::span<const EHfsmTaskStatus> GetTaskStatuses() const noexcept { return Statuses; }
 	[[nodiscard]] NEXUSHFSM_API std::size_t GetStorageBytes() const noexcept;
 
+	// A value (including zero) means the instance only needs stepping when one of these events arrives.
+	[[nodiscard]] std::optional<FHfsmEventMask> GetParkedEventMask() const noexcept
+	{
+		return bIsParked ? std::optional<FHfsmEventMask>{ParkedEvents} : std::nullopt;
+	}
+
 private:
 	friend class FHfsmRuntime;
 
@@ -39,5 +46,7 @@ private:
 	std::array<EHfsmTaskStatus, FHfsmLimits::MaxDepth> PendingCompletions{};
 	std::array<bool, FHfsmLimits::MaxDepth> bHasCompleted{};
 	std::size_t PathSize = 0;
+	FHfsmEventMask ParkedEvents = 0;
+	bool bIsParked = false;
 };
 }

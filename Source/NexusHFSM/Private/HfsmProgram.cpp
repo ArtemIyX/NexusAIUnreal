@@ -65,6 +65,10 @@ std::vector<FHfsmTransitionId> FHfsmProgram::BuildTransitions(
 		}
 		++Source.TransitionCount;
 		Source.bHasPollingTransition |= Transition.Trigger == EHfsmTrigger::PerStep;
+		if (Transition.Trigger == EHfsmTrigger::Event)
+		{
+			Source.TransitionEvents |= Transition.EventMask;
+		}
 	}
 	return Ranked;
 }

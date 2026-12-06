@@ -33,6 +33,7 @@ private:
 		FHfsmInstance& Instance, std::size_t RetainedDepth, FHfsmEventMask Events, EHfsmExitReason Reason) noexcept;
 	static void EnterState(FHfsmInstance& Instance, FHfsmStateId StateId, FHfsmEventMask Events) noexcept;
 	[[nodiscard]] static EHfsmStatus TickPath(FHfsmInstance& Instance, FHfsmEventMask Events) noexcept;
+	[[nodiscard]] static FHfsmEventMask CollectParkedEvents(const FHfsmInstance& Instance) noexcept;
 	[[nodiscard]] static bool TickState(FHfsmInstance& Instance, std::size_t Depth, FHfsmEventMask Events) noexcept;
 	static void TickTask(FHfsmInstance& Instance, const FHfsmTaskArgs& Args) noexcept;
 };

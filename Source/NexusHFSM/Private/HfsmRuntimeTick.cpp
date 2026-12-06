@@ -16,6 +16,22 @@ EHfsmStatus FHfsmRuntime::TickPath(FHfsmInstance& Instance, const FHfsmEventMask
 	return bNeedsStep ? EHfsmStatus::Running : EHfsmStatus::Waiting;
 }
 
+FHfsmEventMask FHfsmRuntime::CollectParkedEvents(const FHfsmInstance& Instance) noexcept
+{
+	const FHfsmProgram& Program = *Instance.Program;
+	FHfsmEventMask Result = 0;
+	for (const FHfsmStateId StateId : Instance.GetActivePath())
+	{
+		Result |= Program.Lookup[StateId].TransitionEvents;
+		const FHfsmState& State = Program.States[StateId];
+		for (const FHfsmEventMask Mask : std::span{Instance.WakeMasks}.subspan(State.FirstBinding, State.BindingCount))
+		{
+			Result |= Mask;
+		}
+	}
+	return Result;
+}
+
 bool FHfsmRuntime::TickState(FHfsmInstance& Instance, const std::size_t Depth, const FHfsmEventMask Events) noexcept
 {
 	const FHfsmStateId StateId = Instance.ActivePath[Depth];

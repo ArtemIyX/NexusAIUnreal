@@ -32,6 +32,11 @@ FHfsmResult FHfsmRuntime::Step(FHfsmInstance& Instance, const FHfsmEventMask Eve
 		return {};
 	}
 
+	if (Instance.bIsParked && (Instance.ParkedEvents & Events) == 0)
+	{
+		return {EHfsmStatus::Waiting, GetActiveLeaf(Instance)};
+	}
+
 	const FHfsmCandidate Candidate = SelectTransition(Instance, Events);
 	Instance.PendingCompletions.fill(EHfsmTaskStatus::Inactive);
 	if (Candidate.Transition != FHfsmLimits::InvalidId)
@@ -39,6 +44,11 @@ FHfsmResult FHfsmRuntime::Step(FHfsmInstance& Instance, const FHfsmEventMask Eve
 		ChangePath(Instance, Instance.Program->Transitions[Candidate.Transition].Target, Events);
 	}
 	const EHfsmStatus Status = TickPath(Instance, Events);
+	Instance.bIsParked = Status == EHfsmStatus::Waiting;
+	if (Instance.bIsParked)
+	{
+		Instance.ParkedEvents = CollectParkedEvents(Instance);
+	}
 	return {Status, GetActiveLeaf(Instance), Candidate.Transition, Candidate.CompletingState};
 }
 
@@ -53,6 +63,8 @@ FHfsmResult FHfsmRuntime::Stop(FHfsmInstance& Instance, const EHfsmExitReason Re
 		ExitSuffix(Instance, 0, 0, Reason);
 		Instance.Program = nullptr;
 		Instance.Host = nullptr;
+		Instance.bIsParked = false;
+		Instance.ParkedEvents = 0;
 	}
 	return {};
 }

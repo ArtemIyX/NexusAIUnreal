@@ -15,5 +15,6 @@ using FHfsmBindingId = FHfsmId;
 using FHfsmGuardId = FHfsmId;
 using FHfsmTransitionId = FHfsmId;
 using FHfsmEventMask = std::uint64_t;
+using FHfsmReadyMask = std::uint64_t;
 using FHfsmPriority = std::int32_t;
 }

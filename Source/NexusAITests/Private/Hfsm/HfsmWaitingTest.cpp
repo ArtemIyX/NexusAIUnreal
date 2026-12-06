@@ -58,6 +58,8 @@ void FHfsmWaitingCases::RunEventWake(FAutomationTestBase& Test)
 	Host.TickResults[FHost::BranchBinding] = Wait;
 	Test.TestTrue(TEXT("When all work waits the instance can park"),
 		FHfsmRuntime::Step(Instance, 0).Status == EHfsmStatus::Waiting);
+	Test.TestTrue(TEXT("Parked interests include task wakes and parent transitions"),
+		Instance.GetParkedEventMask() == (FHost::Wake | FHost::Interrupt));
 	Host.Trace.clear();
 	Test.TestTrue(TEXT("Unrelated event leaves parked work untouched"),
 		FHfsmRuntime::Step(Instance, FHost::Alternate).Status == EHfsmStatus::Waiting && Host.Trace.empty());
@@ -68,6 +70,7 @@ void FHfsmWaitingCases::RunEventWake(FAutomationTestBase& Test)
 		Woken.Status == EHfsmStatus::Running && Host.Trace.size() == 4
 			&& Host.Trace[2]
 				   == FHfsmTraceEntry{FHost::Ticked, FHost::Leaf, FHost::LeafBinding, FHost::Wake | FHost::Alternate});
+	Test.TestFalse(TEXT("Runnable instances have no parked event mask"), Instance.GetParkedEventMask().has_value());
 	Host.TickResults[FHost::LeafBinding] = Wait;
 	Test.TestTrue(TEXT("Woken task can park again"), FHfsmRuntime::Step(Instance, 0).Status == EHfsmStatus::Waiting);
 	const FHfsmResult Interrupted = FHfsmRuntime::Step(Instance, FHost::Interrupt);
@@ -75,6 +78,7 @@ void FHfsmWaitingCases::RunEventWake(FAutomationTestBase& Test)
 		Interrupted.Transition == 0 && Interrupted.ActiveLeaf == FHost::Other);
 	Test.TestTrue(TEXT("Interrupted instance stops cleanly"),
 		FHfsmRuntime::Stop(Instance).Status == EHfsmStatus::Idle && Host.IsClean());
+	Test.TestFalse(TEXT("Stop clears the parked event mask"), Instance.GetParkedEventMask().has_value());
 	Host.TickResults = {};
 	Test.TestTrue(TEXT("Stopped instance can reuse its initial path"),
 		FHfsmRuntime::Start(Program, Instance, &Host).ActiveLeaf == FHost::Leaf);
