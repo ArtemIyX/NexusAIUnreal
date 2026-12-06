@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 class FHfsmProgram;
 class FHfsmRuntime;

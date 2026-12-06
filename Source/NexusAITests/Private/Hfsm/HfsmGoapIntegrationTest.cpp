@@ -2,7 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace NexusHFSM::Tests
+namespace Nexus::HFSM::Tests
 {
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHfsmGoapIntegrationTest, "NexusAI.HFSM.GOAPIntegration",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

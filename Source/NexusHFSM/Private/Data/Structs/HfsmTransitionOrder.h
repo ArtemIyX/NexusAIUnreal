@@ -4,7 +4,7 @@
 
 #include <span>
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 struct FHfsmTransitionOrder
 {

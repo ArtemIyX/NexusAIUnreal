@@ -2,7 +2,7 @@
 
 #include "Data/Structs/HfsmStateLookup.h"
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 FHfsmDiagnostic FHfsmProgram::BuildHierarchy(
 	const std::span<const FHfsmState> States, std::vector<FHfsmStateLookup>& Lookup, FHfsmStateId& Root)

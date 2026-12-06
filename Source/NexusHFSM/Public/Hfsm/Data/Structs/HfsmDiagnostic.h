@@ -4,7 +4,7 @@
 #include "Hfsm/Data/Structs/HfsmLimits.h"
 #include "Hfsm/Data/Enums/HfsmValidationError.h"
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 struct FHfsmDiagnostic
 {

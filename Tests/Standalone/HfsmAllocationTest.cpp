@@ -9,7 +9,7 @@
 #include <malloc.h>
 #endif
 
-namespace NexusHFSM::Tests
+namespace Nexus::HFSM::Tests
 {
 class FHfsmAllocationTest
 {
@@ -120,7 +120,7 @@ void* operator new(const std::size_t Size)
 	{
 		throw std::bad_alloc{};
 	}
-	++NexusHFSM::Tests::FHfsmAllocationTest::AllocationCount;
+	++Nexus::HFSM::Tests::FHfsmAllocationTest::AllocationCount;
 	return Memory;
 }
 
@@ -166,7 +166,7 @@ void* operator new(const std::size_t Size, const std::align_val_t Alignment)
 	{
 		throw std::bad_alloc{};
 	}
-	++NexusHFSM::Tests::FHfsmAllocationTest::AllocationCount;
+	++Nexus::HFSM::Tests::FHfsmAllocationTest::AllocationCount;
 	return Memory;
 }
 
@@ -201,5 +201,5 @@ void operator delete[](void* Memory, std::size_t, const std::align_val_t Alignme
 
 int main()
 {
-	return NexusHFSM::Tests::FHfsmAllocationTest::Run() ? EXIT_SUCCESS : EXIT_FAILURE;
+	return Nexus::HFSM::Tests::FHfsmAllocationTest::Run() ? EXIT_SUCCESS : EXIT_FAILURE;
 }

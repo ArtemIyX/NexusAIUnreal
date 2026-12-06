@@ -3,7 +3,7 @@
 #include "Hfsm/Data/Enums/HfsmStatus.h"
 #include "Hfsm/Data/Structs/HfsmLimits.h"
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 struct FHfsmResult
 {

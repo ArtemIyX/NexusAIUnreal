@@ -4,7 +4,7 @@
 #include "Hfsm/HfsmProgram.h"
 #include "Hfsm/Data/Structs/HfsmResult.h"
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 struct FHfsmCandidate;
 

@@ -2,7 +2,7 @@
 
 #include "Hfsm/Data/Structs/HfsmLimits.h"
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 struct FHfsmTaskBinding
 {

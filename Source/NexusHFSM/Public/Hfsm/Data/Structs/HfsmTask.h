@@ -4,7 +4,7 @@
 #include "Hfsm/Data/Structs/HfsmTaskArgs.h"
 #include "Hfsm/Data/Structs/HfsmTaskResult.h"
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 // A callback may use its context for the duration of the call. It must not
 // re-enter the same instance or retain the temporary argument view.

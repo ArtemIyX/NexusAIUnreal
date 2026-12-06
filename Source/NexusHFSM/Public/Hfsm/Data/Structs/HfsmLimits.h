@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <limits>
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 struct FHfsmLimits
 {

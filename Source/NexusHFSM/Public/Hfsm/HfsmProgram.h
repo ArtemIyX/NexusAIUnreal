@@ -5,7 +5,7 @@
 
 #include <vector>
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 class FHfsmRuntime;
 struct FHfsmStateLookup;

@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <numeric>
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 FHfsmProgram::FHfsmProgram() = default;
 FHfsmProgram::~FHfsmProgram() = default;

@@ -10,7 +10,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace NexusHFSM::Tests
+namespace Nexus::HFSM::Tests
 {
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHfsmBenchmarkTest, "NexusAI.Performance.HFSM.Baseline",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::PerfFilter)

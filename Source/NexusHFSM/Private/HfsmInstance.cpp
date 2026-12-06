@@ -1,6 +1,6 @@
 #include "Hfsm/HfsmInstance.h"
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 FHfsmInstance::FHfsmInstance(const std::size_t BindingCapacity)
 	: Statuses(BindingCapacity, EHfsmTaskStatus::Inactive)

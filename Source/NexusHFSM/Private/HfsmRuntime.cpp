@@ -2,7 +2,7 @@
 
 #include "Data/Structs/HfsmCandidate.h"
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 FHfsmResult FHfsmRuntime::Start(const FHfsmProgram& Program, FHfsmInstance& Instance, void* const Host) noexcept
 {

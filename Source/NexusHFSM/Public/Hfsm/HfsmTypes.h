@@ -6,7 +6,7 @@
 #define NEXUSHFSM_API
 #endif
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 using FHfsmId = std::uint32_t;
 using FHfsmStateId = FHfsmId;

@@ -6,7 +6,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace NexusHFSM::Tests
+namespace Nexus::HFSM::Tests
 {
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FHfsmWaitingTest, "NexusAI.HFSM.Waiting", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

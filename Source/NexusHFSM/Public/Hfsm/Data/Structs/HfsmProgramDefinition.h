@@ -8,7 +8,7 @@
 
 #include <span>
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 // IDs are zero-based table indices. Each binding must belong to exactly one state.
 struct FHfsmProgramDefinition

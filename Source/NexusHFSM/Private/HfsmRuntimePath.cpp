@@ -2,7 +2,7 @@
 
 #include "Data/Structs/HfsmStateLookup.h"
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 void FHfsmRuntime::ChangePath(FHfsmInstance& Instance, const FHfsmStateId Target, const FHfsmEventMask Events) noexcept
 {

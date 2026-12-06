@@ -4,7 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace NexusHFSM::Tests
+namespace Nexus::HFSM::Tests
 {
 FHfsmGoapAdapter::FHfsmGoapAdapter(const FPlan& InPlan)
 	: Plan(InPlan)

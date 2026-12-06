@@ -1,6 +1,6 @@
 #include "Hfsm/HfsmProgram.h"
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 FHfsmDiagnostic FHfsmProgram::ValidateTables(const FHfsmProgramDefinition& Definition)
 {

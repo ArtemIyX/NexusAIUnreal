@@ -2,7 +2,7 @@
 
 #include "Hfsm/HfsmTypes.h"
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 struct FHfsmGuardArgs
 {

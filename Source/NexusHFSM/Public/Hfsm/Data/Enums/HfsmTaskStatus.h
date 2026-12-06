@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 enum class EHfsmTaskStatus : std::uint8_t
 {

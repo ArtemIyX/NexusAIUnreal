@@ -3,7 +3,7 @@
 #include "Hfsm/Data/Enums/HfsmCompletionPolicy.h"
 #include "Hfsm/Data/Structs/HfsmLimits.h"
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 struct FHfsmState
 {

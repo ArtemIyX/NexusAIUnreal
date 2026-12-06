@@ -2,7 +2,7 @@
 
 #include "Data/Structs/HfsmStateLookup.h"
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 EHfsmStatus FHfsmRuntime::TickPath(FHfsmInstance& Instance, const FHfsmEventMask Events) noexcept
 {

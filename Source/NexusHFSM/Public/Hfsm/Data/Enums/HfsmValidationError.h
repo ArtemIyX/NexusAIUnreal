@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 enum class EHfsmValidationError : std::uint8_t
 {

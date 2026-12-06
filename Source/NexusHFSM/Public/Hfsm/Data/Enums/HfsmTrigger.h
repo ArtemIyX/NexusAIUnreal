@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace NexusHFSM
+namespace Nexus::HFSM
 {
 enum class EHfsmTrigger : std::uint8_t
 {
