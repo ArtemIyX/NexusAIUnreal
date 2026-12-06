@@ -19,6 +19,7 @@ public:
 	[[nodiscard]] static FBlackboardSize GetSize(EBlackboardValueType Type) noexcept;
 	[[nodiscard]] static bool IsFinite(float Value) noexcept;
 	static void StoreWord(std::byte* Destination, std::uint32_t Bits) noexcept;
+	[[nodiscard]] static std::uint32_t LoadWord(const std::byte* Source) noexcept;
 	static void StoreDefault(
 		std::byte* Destination, EBlackboardValueType Type, const FBlackboardDefaultValue& Default) noexcept;
 };

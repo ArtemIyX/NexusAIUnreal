@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Blackboard/BlackboardApi.h"
+#include "Blackboard/BlackboardKey.h"
+#include "Blackboard/Data/Enums/BlackboardAccessError.h"
 #include "Blackboard/Data/Structs/BlackboardKeyMetadata.h"
 #include "Blackboard/Data/Structs/BlackboardLayoutDefinition.h"
 #include "Blackboard/Data/Structs/BlackboardLayoutDiagnostic.h"
@@ -35,7 +37,18 @@ public:
 	[[nodiscard]] NEXUSBLACKBOARD_API const FBlackboardKeyMetadata* GetKey(FBlackboardKeyId Id) const noexcept;
 	[[nodiscard]] NEXUSBLACKBOARD_API const FBlackboardKeyMetadata* FindKey(std::string_view Name) const noexcept;
 
+	// Failed resolution preserves the caller's previous key.
+	[[nodiscard]] NEXUSBLACKBOARD_API EBlackboardAccessError Resolve(
+		std::string_view Name, TBlackboardKey<bool>& OutKey) const noexcept;
+	[[nodiscard]] NEXUSBLACKBOARD_API EBlackboardAccessError Resolve(
+		std::string_view Name, TBlackboardKey<std::int32_t>& OutKey) const noexcept;
+	[[nodiscard]] NEXUSBLACKBOARD_API EBlackboardAccessError Resolve(
+		std::string_view Name, TBlackboardKey<float>& OutKey) const noexcept;
+
 private:
+	template <typename T>
+	[[nodiscard]] EBlackboardAccessError ResolveKey(std::string_view Name, TBlackboardKey<T>& OutKey) const noexcept;
+
 	[[nodiscard]] static FBlackboardLayoutDiagnostic ValidateKey(
 		const FBlackboardKeyDefinition& Key, FBlackboardKeyId Index) noexcept;
 	[[nodiscard]] static EBlackboardLayoutError ValidateDefault(const FBlackboardKeyDefinition& Key) noexcept;

@@ -34,6 +34,16 @@ void FBlackboardEncoding::StoreWord(std::byte* const Destination, const std::uin
 	}
 }
 
+std::uint32_t FBlackboardEncoding::LoadWord(const std::byte* const Source) noexcept
+{
+	std::uint32_t Bits = 0;
+	for (unsigned Index = 0; Index < WordSize; ++Index)
+	{
+		Bits |= std::to_integer<std::uint32_t>(Source[Index]) << (Index * BitsPerByte);
+	}
+	return Bits;
+}
+
 void FBlackboardEncoding::StoreDefault(
 	std::byte* const Destination, const EBlackboardValueType Type, const FBlackboardDefaultValue& Default) noexcept
 {
