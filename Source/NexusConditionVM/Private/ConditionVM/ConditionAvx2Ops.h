@@ -15,7 +15,7 @@ class FConditionAvx2Ops
 public:
 	static constexpr int TrueMask = -1;
 
-	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i Not(const __m256i Bits) noexcept
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_INLINE __m256i Not(const __m256i Bits) noexcept
 	{
 		return _mm256_xor_si256(Bits, _mm256_set1_epi32(TrueMask));
 	}
@@ -27,7 +27,7 @@ public:
 	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i ApplyFloatUnary(
 		EConditionOpcode Opcode, __m256i Bits) noexcept;
 
-	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i ApplyBoolBinary(
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_INLINE __m256i ApplyBoolBinary(
 		const EConditionOpcode Opcode, const __m256i Left, const __m256i Right) noexcept
 	{
 		return Opcode == EConditionOpcode::And ? _mm256_and_si256(Left, Right) : _mm256_or_si256(Left, Right);

@@ -2,7 +2,6 @@
 
 #if NEXUSCONDITIONVM_HAS_AVX2 && NEXUSCONDITIONVM_BATCH_MODE == 2
 #include "ConditionAvx2Ops.h"
-#include "ConditionBatchStaging.h"
 #include "ConditionInstruction.h"
 
 #include <bit>
@@ -21,7 +20,7 @@ NEXUSCONDITIONVM_AVX2_TARGET bool FConditionAvx2Interpreter::StepFused(
 	}
 	if (Group.front().BatchFusion == EConditionBatchFusion::BoolLoadLogic)
 	{
-		Push(ApplyLogicalTail(Group[1].Opcode, Left));
+		ApplyLogicalTail(Group[1].Opcode, Left);
 		return true;
 	}
 
@@ -30,16 +29,17 @@ NEXUSCONDITIONVM_AVX2_TARGET bool FConditionAvx2Interpreter::StepFused(
 	{
 		return false;
 	}
-	__m256i Value = FinishPair(Group, Left, Right);
+	const __m256i Value = FinishPair(Group, Left, Right);
 	if (Group.size() == 4)
 	{
-		Value = ApplyLogicalTail(Group[3].Opcode, Value);
+		ApplyLogicalTail(Group[3].Opcode, Value);
+		return true;
 	}
-	Push(Value);
+	Stack.Push(Value);
 	return true;
 }
 
-NEXUSCONDITIONVM_AVX2_TARGET bool FConditionAvx2Interpreter::LoadFusedOperand(
+NEXUSCONDITIONVM_AVX2_INLINE bool FConditionAvx2Interpreter::LoadFusedOperand(
 	const FConditionInstruction& Instruction, FConditionBatchPacket::FInputs Inputs, __m256i& OutValue) noexcept
 {
 	if (Instruction.Opcode == EConditionOpcode::PushBool)
@@ -52,16 +52,10 @@ NEXUSCONDITIONVM_AVX2_TARGET bool FConditionAvx2Interpreter::LoadFusedOperand(
 		OutValue = _mm256_set1_epi32(std::bit_cast<std::int32_t>(Instruction.Immediate));
 		return true;
 	}
-	FConditionBatchPacket::FWords Words;
-	if (!FConditionBatchStaging::Load(Instruction, Inputs, Words))
-	{
-		return false;
-	}
-	OutValue = LoadWords(Words);
-	return true;
+	return LoadBoardOperand(Instruction, Inputs, OutValue);
 }
 
-NEXUSCONDITIONVM_AVX2_TARGET __m256i FConditionAvx2Interpreter::FinishPair(
+NEXUSCONDITIONVM_AVX2_INLINE __m256i FConditionAvx2Interpreter::FinishPair(
 	const std::span<const FConditionInstruction> Group, const __m256i Left, const __m256i Right) noexcept
 {
 	const EConditionOpcode Opcode = Group[2].Opcode;
@@ -82,15 +76,15 @@ NEXUSCONDITIONVM_AVX2_TARGET __m256i FConditionAvx2Interpreter::FinishPair(
 	return _mm256_setzero_si256();
 }
 
-NEXUSCONDITIONVM_AVX2_TARGET __m256i FConditionAvx2Interpreter::ApplyLogicalTail(
+NEXUSCONDITIONVM_AVX2_INLINE void FConditionAvx2Interpreter::ApplyLogicalTail(
 	const EConditionOpcode Opcode, const __m256i Value) noexcept
 {
 	if (Opcode == EConditionOpcode::Not)
 	{
-		return FConditionAvx2Ops::Not(Value);
+		Stack.Push(FConditionAvx2Ops::Not(Value));
+		return;
 	}
-	const __m256i Left = Pop();
-	return FConditionAvx2Ops::ApplyBoolBinary(Opcode, Left, Value);
+	Stack.ReplaceTop(FConditionAvx2Ops::ApplyBoolBinary(Opcode, Stack.GetTop(), Value));
 }
 }
 #endif

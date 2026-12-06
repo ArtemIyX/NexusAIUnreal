@@ -3,11 +3,12 @@
 #include "ConditionBatchPlatform.h"
 
 #if NEXUSCONDITIONVM_HAS_AVX2
+#include "ConditionAvx2Stack.h"
 #include "ConditionBatchPacket.h"
-#include "ConditionVM/ConditionAbi.h"
+#include "ConditionBatchStaging.h"
 #include "ConditionVM/Data/Enums/ConditionOpcode.h"
 
-#include <cassert>
+#include <cstring>
 #include <immintrin.h>
 
 namespace Nexus::ConditionVM
@@ -21,39 +22,42 @@ public:
 		FConditionBatchPacket::FInputs Inputs, FConditionBatchPacket::FWords& OutWords) noexcept;
 
 private:
-	[[nodiscard]] NEXUSCONDITIONVM_AVX2_TARGET bool Step(
+	[[nodiscard]] NEXUSCONDITIONVM_AVX2_INLINE bool Step(
 		const FConditionInstruction& Instruction, FConditionBatchPacket::FInputs Inputs) noexcept;
 #if NEXUSCONDITIONVM_BATCH_MODE == 2
 	[[nodiscard]] NEXUSCONDITIONVM_AVX2_TARGET bool StepFused(
 		std::span<const FConditionInstruction> Group, FConditionBatchPacket::FInputs Inputs) noexcept;
-	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET bool LoadFusedOperand(
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_INLINE bool LoadFusedOperand(
 		const FConditionInstruction& Instruction, FConditionBatchPacket::FInputs Inputs, __m256i& OutValue) noexcept;
-	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i FinishPair(
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_INLINE __m256i FinishPair(
 		std::span<const FConditionInstruction> Group, __m256i Left, __m256i Right) noexcept;
-	[[nodiscard]] NEXUSCONDITIONVM_AVX2_TARGET __m256i ApplyLogicalTail(
-		EConditionOpcode Opcode, __m256i Value) noexcept;
+	NEXUSCONDITIONVM_AVX2_INLINE void ApplyLogicalTail(EConditionOpcode Opcode, __m256i Value) noexcept;
 #endif
-	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i LoadWords(
-		const FConditionBatchPacket::FWords& Words) noexcept;
-	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i TestEvents(
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_INLINE __m256i TestEvents(
 		const FConditionInstruction& Instruction, FConditionBatchPacket::FContexts Contexts) noexcept;
 
-	NEXUSCONDITIONVM_AVX2_TARGET void Push(const __m256i Value) noexcept
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_INLINE __m256i LoadWords(
+		const FConditionBatchPacket::FWords& Words) noexcept
 	{
-		assert(Depth < FConditionAbi::MaxStackSlots);
-		Stack[Depth] = Value;
-		++Depth;
+		__m256i Value;
+		static_assert(sizeof(Value) == sizeof(Words));
+		std::memcpy(&Value, Words.data(), sizeof(Value));
+		return Value;
 	}
 
-	[[nodiscard]] NEXUSCONDITIONVM_AVX2_TARGET __m256i Pop() noexcept
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_INLINE bool LoadBoardOperand(
+		const FConditionInstruction& Instruction, FConditionBatchPacket::FInputs Inputs, __m256i& OutValue) noexcept
 	{
-		assert(Depth != 0);
-		--Depth;
-		return Stack[Depth];
+		FConditionBatchPacket::FWords Words;
+		if (!FConditionBatchStaging::Load(Instruction, Inputs, Words))
+		{
+			return false;
+		}
+		OutValue = LoadWords(Words);
+		return true;
 	}
 
-	__m256i Stack[FConditionAbi::MaxStackSlots];
-	FConditionStackDepth Depth = 0;
+	FConditionAvx2Stack Stack;
 };
 }
 #endif

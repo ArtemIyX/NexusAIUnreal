@@ -1,0 +1,94 @@
+#pragma once
+
+#include "ConditionBatchPlatform.h"
+
+#if NEXUSCONDITIONVM_HAS_AVX2
+#include "ConditionVM/ConditionAbi.h"
+
+#include <cassert>
+#include <immintrin.h>
+
+namespace Nexus::ConditionVM
+{
+class FConditionAvx2Stack
+{
+public:
+	[[nodiscard]] bool HasOneValue() const noexcept { return Depth == 1; }
+
+	[[nodiscard]] NEXUSCONDITIONVM_AVX2_INLINE __m256i GetTop() const noexcept
+	{
+		assert(Depth != 0);
+#if NEXUSCONDITIONVM_BATCH_MODE == 2
+		return Top;
+#else
+		return Values[Depth - 1];
+#endif
+	}
+
+	[[nodiscard]] NEXUSCONDITIONVM_AVX2_INLINE __m256i GetSecond() const noexcept
+	{
+		assert(Depth >= PairDepth);
+#if NEXUSCONDITIONVM_BATCH_MODE == 2
+		return Second;
+#else
+		return Values[Depth - PairDepth];
+#endif
+	}
+
+	NEXUSCONDITIONVM_AVX2_INLINE void Push(const __m256i Value) noexcept
+	{
+		assert(Depth < FConditionAbi::MaxStackSlots);
+#if NEXUSCONDITIONVM_BATCH_MODE == 2
+		if (Depth >= PairDepth)
+		{
+			Spills[Depth - PairDepth] = Second;
+		}
+		if (Depth != 0)
+		{
+			Second = Top;
+		}
+		Top = Value;
+#else
+		Values[Depth] = Value;
+#endif
+		++Depth;
+	}
+
+	NEXUSCONDITIONVM_AVX2_INLINE void ReplaceTop(const __m256i Value) noexcept
+	{
+		assert(Depth != 0);
+#if NEXUSCONDITIONVM_BATCH_MODE == 2
+		Top = Value;
+#else
+		Values[Depth - 1] = Value;
+#endif
+	}
+
+	NEXUSCONDITIONVM_AVX2_INLINE void MergeTopTwo(const __m256i Value) noexcept
+	{
+		assert(Depth >= PairDepth);
+		--Depth;
+		ReplaceTop(Value);
+#if NEXUSCONDITIONVM_BATCH_MODE == 2
+		if (Depth >= PairDepth)
+		{
+			Second = Spills[Depth - PairDepth];
+		}
+#endif
+	}
+
+private:
+	static constexpr FConditionStackDepth PairDepth = 2;
+
+#if NEXUSCONDITIONVM_BATCH_MODE == 2
+	// Indexed storage begins below the top pair, where deeper expressions still have the original depth limit.
+	__m256i Top;
+	__m256i Second;
+	__m256i Spills[FConditionAbi::MaxStackSlots - PairDepth];
+#else
+	__m256i Values[FConditionAbi::MaxStackSlots];
+#endif
+	FConditionStackDepth Depth = 0;
+};
+}
+#endif
