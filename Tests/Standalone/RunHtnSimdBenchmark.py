@@ -122,13 +122,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary_directory", type=Path)
     parser.add_argument("--trials", type=int, default=10)
+    parser.add_argument("--candidate", action="store_true", help="compare original.exe and candidate.exe")
     parser.add_argument("--pause", type=float, default=1.0, help="seconds between child processes")
     parser.add_argument("--cpu", type=int, default=0)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.trials < 2:
         parser.error("--trials must be at least two for a paired comparison")
-    variants = {name: args.binary_directory / f"{name}.exe" for name in ("original", "packed", "avx2", "auto")}
+    names = ("original", "candidate") if args.candidate else ("original", "packed", "avx2", "auto")
+    variants = {name: args.binary_directory / f"{name}.exe" for name in names}
     if not math.isfinite(args.pause) or args.pause < 0:
         parser.error("--pause must be a finite nonnegative duration")
     pin_to_cpu(args.cpu)
