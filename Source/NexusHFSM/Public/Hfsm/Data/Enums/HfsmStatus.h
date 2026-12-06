@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+namespace NexusHFSM
+{
 enum class EHfsmStatus : std::uint8_t
 {
 	Idle,
@@ -13,3 +15,4 @@ enum class EHfsmStatus : std::uint8_t
 	AlreadyRunning,
 	InvalidStopReason
 };
+}

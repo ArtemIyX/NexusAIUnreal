@@ -8,6 +8,8 @@
 
 #include <span>
 
+namespace NexusHFSM
+{
 // IDs are zero-based table indices. Each binding must belong to exactly one state.
 struct FHfsmProgramDefinition
 {
@@ -17,3 +19,4 @@ struct FHfsmProgramDefinition
 	std::span<const FHfsmGuard> Guards;
 	std::span<const FHfsmTransition> Transitions;
 };
+}

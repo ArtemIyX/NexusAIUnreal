@@ -5,6 +5,8 @@
 
 #include <vector>
 
+namespace NexusHFSM
+{
 class FHfsmRuntime;
 struct FHfsmStateLookup;
 
@@ -44,3 +46,4 @@ private:
 	std::vector<FHfsmTransitionId> RankedTransitions;
 	FHfsmStateId Root = FHfsmLimits::InvalidId;
 };
+}

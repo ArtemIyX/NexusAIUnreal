@@ -4,6 +4,8 @@
 #include "Hfsm/Data/Structs/HfsmTaskArgs.h"
 #include "Hfsm/Data/Structs/HfsmTaskResult.h"
 
+namespace NexusHFSM
+{
 // A callback may use its context for the duration of the call. It must not
 // re-enter the same instance or retain the temporary argument view.
 struct FHfsmTask
@@ -12,3 +14,4 @@ struct FHfsmTask
 	FHfsmTaskResult (*Tick)(void*, const FHfsmTaskArgs&) noexcept = nullptr;
 	void (*Exit)(void*, const FHfsmTaskArgs&, EHfsmExitReason) noexcept = nullptr;
 };
+}

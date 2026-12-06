@@ -2,6 +2,8 @@
 
 #include "Hfsm/Data/Structs/HfsmLimits.h"
 
+namespace NexusHFSM
+{
 struct FHfsmStateLookup
 {
 	FHfsmStateId InitialLeaf = FHfsmLimits::InvalidId;
@@ -11,3 +13,4 @@ struct FHfsmStateLookup
 	bool bHasChild = false;
 	bool bHasPollingTransition = false;
 };
+}

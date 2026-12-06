@@ -4,6 +4,8 @@
 
 #include <span>
 
+namespace NexusHFSM
+{
 struct FHfsmTransitionOrder
 {
 	[[nodiscard]] bool operator()(const FHfsmTransitionId LeftId, const FHfsmTransitionId RightId) const noexcept
@@ -23,3 +25,4 @@ struct FHfsmTransitionOrder
 
 	std::span<const FHfsmTransition> Transitions;
 };
+}

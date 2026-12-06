@@ -3,6 +3,8 @@
 #include "Hfsm/Data/Enums/HfsmTrigger.h"
 #include "Hfsm/Data/Structs/HfsmLimits.h"
 
+namespace NexusHFSM
+{
 struct FHfsmTransition
 {
 	FHfsmStateId Source = FHfsmLimits::InvalidId;
@@ -12,3 +14,4 @@ struct FHfsmTransition
 	FHfsmGuardId Guard = FHfsmLimits::InvalidId;
 	FHfsmPriority Priority = 0;
 };
+}

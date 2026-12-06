@@ -6,6 +6,8 @@
 #define NEXUSHFSM_API
 #endif
 
+namespace NexusHFSM
+{
 using FHfsmId = std::uint32_t;
 using FHfsmStateId = FHfsmId;
 using FHfsmTaskId = FHfsmId;
@@ -14,3 +16,4 @@ using FHfsmGuardId = FHfsmId;
 using FHfsmTransitionId = FHfsmId;
 using FHfsmEventMask = std::uint64_t;
 using FHfsmPriority = std::int32_t;
+}

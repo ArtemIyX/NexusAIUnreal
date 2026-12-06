@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+namespace NexusHFSM
+{
 enum class EHfsmTable : std::uint8_t
 {
 	None,
@@ -11,3 +13,4 @@ enum class EHfsmTable : std::uint8_t
 	Guards,
 	Transitions
 };
+}

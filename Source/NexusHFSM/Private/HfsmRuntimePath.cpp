@@ -2,6 +2,8 @@
 
 #include "Data/Structs/HfsmStateLookup.h"
 
+namespace NexusHFSM
+{
 void FHfsmRuntime::ChangePath(FHfsmInstance& Instance, const FHfsmStateId Target, const FHfsmEventMask Events) noexcept
 {
 	const FHfsmProgram& Program = *Instance.Program;
@@ -66,4 +68,5 @@ void FHfsmRuntime::ExitSuffix(FHfsmInstance& Instance, const std::size_t Retaine
 		Instance.ActivePath[Depth] = FHfsmLimits::InvalidId;
 		--Instance.PathSize;
 	}
+}
 }

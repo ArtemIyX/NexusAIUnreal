@@ -2,6 +2,8 @@
 
 #include "Data/Structs/HfsmStateLookup.h"
 
+namespace NexusHFSM
+{
 FHfsmDiagnostic FHfsmProgram::BuildHierarchy(
 	const std::span<const FHfsmState> States, std::vector<FHfsmStateLookup>& Lookup, FHfsmStateId& Root)
 {
@@ -75,4 +77,5 @@ FHfsmDiagnostic FHfsmProgram::BuildHierarchy(
 		Lookup[StateId].InitialLeaf = Leaf;
 	}
 	return {};
+}
 }

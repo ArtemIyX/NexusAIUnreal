@@ -1,5 +1,7 @@
 #include "Hfsm/HfsmProgram.h"
 
+namespace NexusHFSM
+{
 FHfsmDiagnostic FHfsmProgram::ValidateTables(const FHfsmProgramDefinition& Definition)
 {
 	if (Definition.States.size() > FHfsmLimits::InvalidId)
@@ -158,4 +160,5 @@ FHfsmDiagnostic FHfsmProgram::ValidateTransitions(const FHfsmProgramDefinition& 
 		}
 	}
 	return {};
+}
 }

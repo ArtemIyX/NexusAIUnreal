@@ -2,6 +2,8 @@
 
 #include "Data/Structs/HfsmCandidate.h"
 
+namespace NexusHFSM
+{
 FHfsmResult FHfsmRuntime::Start(const FHfsmProgram& Program, FHfsmInstance& Instance, void* const Host) noexcept
 {
 	if (Instance.Program != nullptr)
@@ -58,4 +60,5 @@ FHfsmResult FHfsmRuntime::Stop(FHfsmInstance& Instance, const EHfsmExitReason Re
 FHfsmStateId FHfsmRuntime::GetActiveLeaf(const FHfsmInstance& Instance) noexcept
 {
 	return Instance.PathSize == 0 ? FHfsmLimits::InvalidId : Instance.ActivePath[Instance.PathSize - 1];
+}
 }

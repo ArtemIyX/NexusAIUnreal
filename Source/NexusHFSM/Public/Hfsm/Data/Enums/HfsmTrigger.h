@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+namespace NexusHFSM
+{
 enum class EHfsmTrigger : std::uint8_t
 {
 	PerStep,
@@ -9,3 +11,4 @@ enum class EHfsmTrigger : std::uint8_t
 	Success,
 	Failure
 };
+}

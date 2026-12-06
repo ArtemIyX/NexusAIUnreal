@@ -3,6 +3,8 @@
 #include "Hfsm/Data/Enums/HfsmCompletionPolicy.h"
 #include "Hfsm/Data/Structs/HfsmLimits.h"
 
+namespace NexusHFSM
+{
 struct FHfsmState
 {
 	FHfsmStateId Parent = FHfsmLimits::InvalidId;
@@ -11,3 +13,4 @@ struct FHfsmState
 	FHfsmId BindingCount = 0;
 	EHfsmCompletionPolicy Completion = EHfsmCompletionPolicy::All;
 };
+}

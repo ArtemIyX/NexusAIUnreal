@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+namespace NexusHFSM
+{
 enum class EHfsmValidationError : std::uint8_t
 {
 	None,
@@ -25,3 +27,4 @@ enum class EHfsmValidationError : std::uint8_t
 	InvalidTrigger,
 	InvalidEventMask
 };
+}

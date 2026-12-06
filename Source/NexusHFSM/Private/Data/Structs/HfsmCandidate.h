@@ -2,6 +2,8 @@
 
 #include "Hfsm/Data/Structs/HfsmLimits.h"
 
+namespace NexusHFSM
+{
 struct FHfsmCandidate
 {
 	std::size_t Next = 0;
@@ -10,3 +12,4 @@ struct FHfsmCandidate
 	FHfsmTransitionId Transition = FHfsmLimits::InvalidId;
 	FHfsmStateId CompletingState = FHfsmLimits::InvalidId;
 };
+}

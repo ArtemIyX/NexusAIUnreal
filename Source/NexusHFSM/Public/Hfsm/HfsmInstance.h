@@ -7,6 +7,8 @@
 #include <span>
 #include <vector>
 
+namespace NexusHFSM
+{
 class FHfsmProgram;
 class FHfsmRuntime;
 
@@ -38,3 +40,4 @@ private:
 	std::array<bool, FHfsmLimits::MaxDepth> bHasCompleted{};
 	std::size_t PathSize = 0;
 };
+}

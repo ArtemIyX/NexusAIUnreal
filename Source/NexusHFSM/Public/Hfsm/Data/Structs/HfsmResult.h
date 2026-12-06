@@ -3,6 +3,8 @@
 #include "Hfsm/Data/Enums/HfsmStatus.h"
 #include "Hfsm/Data/Structs/HfsmLimits.h"
 
+namespace NexusHFSM
+{
 struct FHfsmResult
 {
 	EHfsmStatus Status = EHfsmStatus::Idle;
@@ -11,3 +13,4 @@ struct FHfsmResult
 	// For a completion transition, identifies the state that emitted the signal.
 	FHfsmStateId CompletingState = FHfsmLimits::InvalidId;
 };
+}

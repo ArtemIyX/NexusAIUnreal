@@ -4,6 +4,8 @@
 #include "Hfsm/HfsmProgram.h"
 #include "Hfsm/Data/Structs/HfsmResult.h"
 
+namespace NexusHFSM
+{
 struct FHfsmCandidate;
 
 class FHfsmRuntime
@@ -34,3 +36,4 @@ private:
 	[[nodiscard]] static bool TickState(FHfsmInstance& Instance, std::size_t Depth, FHfsmEventMask Events) noexcept;
 	static void TickTask(FHfsmInstance& Instance, const FHfsmTaskArgs& Args) noexcept;
 };
+}

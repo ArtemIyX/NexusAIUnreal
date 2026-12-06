@@ -2,6 +2,8 @@
 
 #include "Hfsm/HfsmTypes.h"
 
+namespace NexusHFSM
+{
 struct FHfsmGuardArgs
 {
 	FHfsmStateId Source;
@@ -10,3 +12,4 @@ struct FHfsmGuardArgs
 	FHfsmStateId CompletingState;
 	FHfsmEventMask Events;
 };
+}

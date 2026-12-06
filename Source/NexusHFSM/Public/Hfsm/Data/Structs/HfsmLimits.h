@@ -5,8 +5,11 @@
 #include <cstddef>
 #include <limits>
 
+namespace NexusHFSM
+{
 struct FHfsmLimits
 {
 	static constexpr FHfsmId InvalidId = std::numeric_limits<FHfsmId>::max();
 	static constexpr std::size_t MaxDepth = 8;
 };
+}

@@ -3,6 +3,8 @@
 #include "Data/Structs/HfsmCandidate.h"
 #include "Data/Structs/HfsmStateLookup.h"
 
+namespace NexusHFSM
+{
 FHfsmCandidate FHfsmRuntime::SelectTransition(const FHfsmInstance& Instance, const FHfsmEventMask Events) noexcept
 {
 	const FHfsmProgram& Program = *Instance.Program;
@@ -133,4 +135,5 @@ bool FHfsmRuntime::PassesGuard(
 			return false;
 		}
 	}
+}
 }

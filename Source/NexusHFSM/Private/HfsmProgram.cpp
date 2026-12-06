@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <numeric>
 
+namespace NexusHFSM
+{
 FHfsmProgram::FHfsmProgram() = default;
 FHfsmProgram::~FHfsmProgram() = default;
 
@@ -65,4 +67,5 @@ std::vector<FHfsmTransitionId> FHfsmProgram::BuildTransitions(
 		Source.bHasPollingTransition |= Transition.Trigger == EHfsmTrigger::PerStep;
 	}
 	return Ranked;
+}
 }

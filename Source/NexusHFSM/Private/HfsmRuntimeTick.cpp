@@ -2,6 +2,8 @@
 
 #include "Data/Structs/HfsmStateLookup.h"
 
+namespace NexusHFSM
+{
 EHfsmStatus FHfsmRuntime::TickPath(FHfsmInstance& Instance, const FHfsmEventMask Events) noexcept
 {
 	bool bNeedsStep = false;
@@ -71,4 +73,5 @@ void FHfsmRuntime::TickTask(FHfsmInstance& Instance, const FHfsmTaskArgs& Args) 
 	// Treat malformed results as failure so an invalid wait mask cannot park the agent forever.
 	Status = EHfsmTaskStatus::Failed;
 	WakeMask = 0;
+}
 }

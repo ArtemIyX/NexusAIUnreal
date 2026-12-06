@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+namespace NexusHFSM
+{
 enum class EHfsmTaskStatus : std::uint8_t
 {
 	Inactive,
@@ -10,3 +12,4 @@ enum class EHfsmTaskStatus : std::uint8_t
 	Succeeded,
 	Failed
 };
+}
