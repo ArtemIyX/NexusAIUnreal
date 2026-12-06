@@ -24,7 +24,8 @@ public class NexusAITests : ModuleRules
                 "NexusGOAP",
                 "NexusHFSM",
                 "NexusHTN",
-                "NexusBlackboard"
+                "NexusBlackboard",
+                "NexusConditionVM"
             }
         );
     }

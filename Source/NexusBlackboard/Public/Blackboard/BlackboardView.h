@@ -22,6 +22,13 @@ class FBlackboardView
 {
 public:
 	FBlackboardView() noexcept = default;
+	[[nodiscard]] const FBlackboardLayout* GetLayout() const noexcept { return Layout; }
+
+	// The bytes borrow the same storage as the view, bounded to its board stride and exact layout identity.
+	[[nodiscard]] std::span<const std::byte> GetReadBytes(const FBlackboardLayout& Expected) const noexcept
+	{
+		return Layout == &Expected ? Bytes : std::span<const std::byte>{};
+	}
 
 	[[nodiscard]] NEXUSBLACKBOARD_API EBlackboardAccessError Read(
 		const TBlackboardKey<bool>& Key, bool& OutValue) const noexcept;
