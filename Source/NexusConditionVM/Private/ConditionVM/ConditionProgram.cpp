@@ -1,5 +1,6 @@
 #include "ConditionVM/ConditionProgram.h"
 
+#include "ConditionBatchFusionPlanner.h"
 #include "ConditionBlackboardBinder.h"
 #include "ConditionDecoder.h"
 #include "ConditionInstruction.h"
@@ -66,6 +67,7 @@ FConditionPrepareDiagnostic FConditionProgram::Prepare(
 			break;
 		}
 	}
+	BatchFusionCount = bHasBranch ? 0 : FConditionBatchFusionPlanner::Mark(Pending);
 	Instructions = std::move(Pending);
 	Layouts = PendingBindings;
 	ResultKind = Definition.ResultKind;

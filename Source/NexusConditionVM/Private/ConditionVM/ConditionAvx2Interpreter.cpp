@@ -28,18 +28,31 @@ NEXUSCONDITIONVM_AVX2_TARGET bool FConditionAvx2Interpreter::Evaluate(
 	const std::span<const FConditionInstruction> Instructions, FConditionBatchPacket::FInputs Inputs,
 	FConditionBatchPacket::FWords& OutWords) noexcept
 {
-	for (const FConditionInstruction& Instruction : Instructions)
+	for (std::size_t Index = 0; Index < Instructions.size();)
 	{
+		const FConditionInstruction& Instruction = Instructions[Index];
 		if (Instruction.Opcode == EConditionOpcode::Return)
 		{
 			assert(Depth == 1);
 			std::memcpy(OutWords.data(), &Stack[0], sizeof(Stack[0]));
 			return true;
 		}
+#if NEXUSCONDITIONVM_BATCH_MODE == 2
+		if (Instruction.BatchFusion != EConditionBatchFusion::None)
+		{
+			if (!StepFused(Instructions.subspan(Index, Instruction.BatchWidth), Inputs))
+			{
+				return false;
+			}
+			Index += Instruction.BatchWidth;
+			continue;
+		}
+#endif
 		if (!Step(Instruction, Inputs))
 		{
 			return false;
 		}
+		++Index;
 	}
 	return false;
 }

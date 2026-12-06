@@ -27,7 +27,15 @@ public:
 	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i ApplyFloatUnary(
 		EConditionOpcode Opcode, __m256i Bits) noexcept;
 
+	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i ApplyBoolBinary(
+		const EConditionOpcode Opcode, const __m256i Left, const __m256i Right) noexcept
+	{
+		return Opcode == EConditionOpcode::And ? _mm256_and_si256(Left, Right) : _mm256_or_si256(Left, Right);
+	}
+
 private:
+	friend class FConditionAvx2Interpreter;
+
 	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i CompareInteger(
 		EConditionOpcode Opcode, __m256i Left, __m256i Right) noexcept;
 	[[nodiscard]] static NEXUSCONDITIONVM_AVX2_TARGET __m256i CompareFloat(

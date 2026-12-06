@@ -67,6 +67,9 @@ public:
 	// Reports SIMD eligibility on this build and host. Individual packets may use scalar evaluation.
 	[[nodiscard]] NEXUSCONDITIONVM_API bool CanUseBatchSimd() const noexcept;
 
+	// Reports recognized branchless fusion groups independently of the selected backend.
+	[[nodiscard]] FConditionInstructionIndex GetBatchFusionCount() const noexcept { return BatchFusionCount; }
+
 private:
 	template <typename T>
 	[[nodiscard]] bool EvaluateBatchTyped(
@@ -88,6 +91,7 @@ private:
 
 	std::vector<FConditionInstruction> Instructions;
 	FConditionLayoutBindings Layouts;
+	FConditionInstructionIndex BatchFusionCount = 0;
 	EConditionResultKind ResultKind = EConditionResultKind::Bool;
 	FConditionStackDepth MaxStackDepth = 0;
 	bool bIsPrepared = false;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Blackboard/BlackboardKey.h"
+#include "ConditionBatchFusion.h"
 #include "ConditionValueType.h"
 #include "ConditionVM/ConditionAbi.h"
 #include "ConditionVM/Data/Enums/ConditionOpcode.h"
@@ -19,6 +20,8 @@ struct FConditionInstruction
 	EConditionOpcode Opcode = EConditionOpcode::Invalid;
 	EConditionValueType ComparisonType = EConditionValueType::None;
 	FConditionInstructionIndex Target = InvalidTarget;
+	EConditionBatchFusion BatchFusion = EConditionBatchFusion::None;
+	std::uint8_t BatchWidth = 1;
 	std::uint32_t Immediate = 0;
 	std::variant<std::monostate, Blackboard::TBlackboardKey<bool>, Blackboard::TBlackboardKey<std::int32_t>,
 		Blackboard::TBlackboardKey<float>>
