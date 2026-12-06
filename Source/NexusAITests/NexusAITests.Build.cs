@@ -20,7 +20,8 @@ public class NexusAITests : ModuleRules
                 "Engine",
                 "Slate",
                 "SlateCore",
-                "NexusUtility"
+                "NexusUtility",
+                "NexusGOAP"
             }
         );
     }

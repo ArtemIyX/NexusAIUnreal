@@ -7,8 +7,8 @@ namespace NexusUtility
 FUtilityEvaluationSchedule::FUtilityEvaluationSchedule(
 	FUtilityTick StartTick, FUtilityTick StableInterval, FUtilityTick AgentOrdinal)
 	: StableInterval(StableInterval)
-	, LastTick(StartTick)
-	, NextTick(StartTick)
+	  , LastTick(StartTick)
+	  , NextTick(StartTick)
 {
 	if (StableInterval != 0)
 	{

@@ -1,0 +1,154 @@
+#include "Goap/GoapWorkspace.h"
+
+#include "Goap/GoapLimits.h"
+#include "GoapInsights.h"
+#include "GoapNode.h"
+
+#include <algorithm>
+#include <bit>
+#include <cassert>
+
+FGoapWorkspace::FGoapWorkspace(const std::size_t InNodeCapacity)
+	: Nodes(std::min(InNodeCapacity, FGoapLimits::MaxSupportedNodes))
+	, Open(Nodes.size())
+	, HashSlotCount(Nodes.empty() ? 0 : std::bit_ceil(2 * Nodes.size()))
+	, Visited(GetVisitedCapacity(Nodes.size(), HashSlotCount), NoNode)
+{
+	static_assert((FGoapLimits::MaxSupportedDepth + 1) * FGoapLimits::MaxSupportedNodes <= NoNode);
+	static_assert(sizeof(FNode) <= 24);
+}
+
+FGoapWorkspace::~FGoapWorkspace() = default;
+
+std::size_t FGoapWorkspace::GetVisitedCapacity(const std::size_t NodeCapacity, const std::size_t HashCapacity) noexcept
+{
+	// Small workspaces use the compact hash table to keep setup and reset cheap.
+	constexpr std::size_t MinDenseNodeCapacity = 128;
+	return NodeCapacity < MinDenseNodeCapacity ? HashCapacity : NodeCapacity * (FGoapLimits::MaxSupportedDepth + 1);
+}
+
+void FGoapWorkspace::Reset(
+	const FGoapFactMask WrittenFacts, const std::size_t MaxDepth, const bool bHasUniformCost) noexcept
+{
+	NEXUSGOAP_CPU_SCOPE(NexusGOAP_ResetWorkspace);
+	NodeCount = 0;
+	OpenCount = 0;
+	NextFifoIndex = 0;
+	bUsesFifo = bHasUniformCost;
+	DenseStride = 0;
+
+	constexpr std::size_t MaxDenseFactBits = 10;
+	// Bits above the highest writable fact retain their initial values in every reachable state.
+	const std::size_t FactBits = static_cast<std::size_t>(std::bit_width(WrittenFacts));
+	const std::size_t Stride = FactBits <= MaxDenseFactBits ? std::size_t{1} << FactBits : 0;
+	const std::size_t DenseSlots = Stride * (MaxDepth + 1);
+	if (Stride != 0 && DenseSlots <= Visited.size())
+	{
+		DenseStride = Stride;
+	}
+	std::fill_n(Visited.begin(), DenseStride != 0 ? DenseSlots : HashSlotCount, NoNode);
+}
+
+std::size_t FGoapWorkspace::FindHashedSlot(const FGoapFactMask State, const std::size_t Depth) const noexcept
+{
+	NEXUSGOAP_CPU_DETAIL_SCOPE(NexusGOAP_FindHashedSlot);
+	assert(!Visited.empty());
+	// SplitMix64's finalizer distributes both sparse and high-bit fact masks.
+	constexpr FGoapFactMask DepthMultiplier = 0x9e3779b97f4a7c15ULL;
+	constexpr FGoapFactMask MixFirst = 0xbf58476d1ce4e5b9ULL;
+	constexpr FGoapFactMask MixSecond = 0x94d049bb133111ebULL;
+	FGoapFactMask Hash = State + Depth * DepthMultiplier;
+	Hash = (Hash ^ (Hash >> 30)) * MixFirst;
+	Hash = (Hash ^ (Hash >> 27)) * MixSecond;
+	Hash ^= Hash >> 31;
+
+	const std::size_t SlotMask = HashSlotCount - 1;
+	std::size_t Slot = static_cast<std::size_t>(Hash) & SlotMask;
+	// At most one slot per admitted node is occupied, so probing reaches an empty slot.
+	while (Visited[Slot] != NoNode)
+	{
+		const FNode& Existing = Nodes[Visited[Slot]];
+		if (Existing.State == State && Existing.GetDepth() == Depth)
+		{
+			break;
+		}
+		Slot = (Slot + 1) & SlotMask;
+	}
+	return Slot;
+}
+
+void FGoapWorkspace::Admit(const FNode& Node, const std::size_t Slot) noexcept
+{
+	NEXUSGOAP_CPU_DETAIL_SCOPE(NexusGOAP_Admit);
+	assert(NodeCount < Nodes.size());
+	const FIndex NodeIndex = static_cast<FIndex>(NodeCount++);
+	FNode& Record = Nodes[NodeIndex];
+	Record = Node;
+	Record.Priority |= NodeIndex;
+	Record.VisitedSlot = static_cast<FIndex>(Slot);
+	Visited[Slot] = NodeIndex;
+	// Equal edge costs give equal costs within each depth, so admission order is the queue order.
+	if (!bUsesFifo)
+	{
+		PushOpen(NodeIndex);
+	}
+}
+
+bool FGoapWorkspace::ComesBefore(const std::size_t Left, const std::size_t Right) const noexcept
+{
+	return Nodes[Left].Priority < Nodes[Right].Priority;
+}
+
+void FGoapWorkspace::PushOpen(const std::size_t NodeIndex) noexcept
+{
+	NEXUSGOAP_CPU_DETAIL_SCOPE(NexusGOAP_PushHeap);
+	assert(OpenCount < Open.size());
+	std::size_t Child = OpenCount++;
+	while (Child > 0)
+	{
+		const std::size_t Parent = (Child - 1) / 2;
+		if (!ComesBefore(NodeIndex, Open[Parent]))
+		{
+			break;
+		}
+		Open[Child] = Open[Parent];
+		Child = Parent;
+	}
+	Open[Child] = static_cast<FIndex>(NodeIndex);
+}
+
+std::size_t FGoapWorkspace::PopHeap() noexcept
+{
+	NEXUSGOAP_CPU_DETAIL_SCOPE(NexusGOAP_PopHeap);
+	assert(OpenCount > 0);
+	const std::size_t NodeIndex = Open.front();
+	--OpenCount;
+	if (OpenCount > 0)
+	{
+		SiftOpenDown();
+	}
+	return NodeIndex;
+}
+
+void FGoapWorkspace::SiftOpenDown() noexcept
+{
+	const FIndex Last = Open[OpenCount];
+	std::size_t Parent = 0;
+	std::size_t Child = 1;
+	while (Child < OpenCount)
+	{
+		const std::size_t Right = Child + 1;
+		if (Right < OpenCount && ComesBefore(Open[Right], Open[Child]))
+		{
+			Child = Right;
+		}
+		if (!ComesBefore(Open[Child], Last))
+		{
+			break;
+		}
+		Open[Parent] = Open[Child];
+		Parent = Child;
+		Child = 2 * Parent + 1;
+	}
+	Open[Parent] = Last;
+}

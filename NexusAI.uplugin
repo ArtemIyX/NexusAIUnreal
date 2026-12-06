@@ -33,6 +33,11 @@
 			"Name": "NexusUtility",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NexusGOAP",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	]
 }
