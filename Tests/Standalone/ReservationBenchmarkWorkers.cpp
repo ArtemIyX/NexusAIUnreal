@@ -21,7 +21,7 @@ void FReservationBenchmarkWorker::Execute() noexcept
 	const FReservationOwner Owner{static_cast<std::uint64_t>(Token.Index) + 1, 1};
 	for (std::size_t Index = 0; Index < Iterations; ++Index)
 	{
-		const std::uint64_t Id = static_cast<std::uint64_t>(FirstResource + Index % ResourceCount) + 1;
+		const std::uint64_t Id = static_cast<std::uint64_t>((FirstResource + Index) % ResourceCount) + 1;
 		FReservationHandle Handle{};
 		const EReservationStatus Claim = Table->TryClaim({{ResourceKind, Id}, Owner, LeaseTicks, 0, Token}, Handle);
 		if (Claim == EReservationStatus::Acquired || Claim == EReservationStatus::AlreadyOwned)
