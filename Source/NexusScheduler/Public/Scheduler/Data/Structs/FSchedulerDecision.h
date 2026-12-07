@@ -12,7 +12,7 @@ struct FSchedulerDecision
 	FSchedulerWorkId WorkId = 0;
 	ESchedulerDisposition Disposition = ESchedulerDisposition::WaitingForCadence;
 	// Present only for due work the caller may resubmit.
-	std::optional<FSchedulerTick> FirstEligibleTick;
+	std::optional<FSchedulerTick> FirstEligibleTick{};
 	// Non-running decisions carry InvalidRunOrdinal.
 	FSchedulerCount RunOrdinal = FSchedulerLimits::InvalidRunOrdinal;
 

@@ -82,15 +82,24 @@ bool FSchedulerInitializationTest::RunTest(const FString&)
 																		&& Scheduler.IsInitialized()
 																		&& Scheduler.ReadState() == FSchedulerState{});
 
-	Slices[0].SliceId = SecondSlice;
-	bHasPassed &= TestTrue(TEXT("Failed reinitialization retains the published configuration"),
-		Scheduler.Initialize(Config) == EStatus::DuplicateSlice && Scheduler.IsInitialized());
 	const std::array<FSchedulerSliceBudget, 2> Budgets{{{FirstSlice, 0}, {SecondSlice, 0}}};
 	std::array<FSchedulerSliceSummary, 2> Summaries{};
-	const FSchedulerTickInput Input{0, {}, {0, Budgets}, std::nullopt};
+	FSchedulerTickInput Input{0, {}, {0, Budgets}, std::nullopt};
 	const FSchedulerTickOutput Output{{}, Summaries};
-	bHasPassed &= TestTrue(TEXT("Original budgets still validate"),
-		Scheduler.PlanTick(Input, Output).Status == EStatus::PlanningUnavailable);
+	bHasPassed &= TestTrue(TEXT("The published configuration can commit an empty tick"),
+		Scheduler.PlanTick(Input, Output).Status == EStatus::Success && Scheduler.ReadState().LastSuccessfulTick == 0);
+
+	const FSchedulerState Committed = Scheduler.ReadState();
+	Slices[0].SliceId = SecondSlice;
+	bHasPassed &= TestTrue(TEXT("Failed reinitialization retains the published configuration and tick state"),
+		Scheduler.Initialize(Config) == EStatus::DuplicateSlice && Scheduler.IsInitialized()
+			&& Scheduler.ReadState() == Committed);
+	++Input.Tick;
+	bHasPassed &=
+		TestTrue(TEXT("Original budgets still validate"), Scheduler.PlanTick(Input, Output).Status == EStatus::Success);
+	bHasPassed &= TestTrue(TEXT("Successful initialization replaces configuration and clears tick history"),
+		Scheduler.Initialize({}) == EStatus::Success && Scheduler.ReadState() == FSchedulerState{}
+			&& Scheduler.PlanTick({}, {}).Status == EStatus::Success);
 	return bHasPassed;
 }
 

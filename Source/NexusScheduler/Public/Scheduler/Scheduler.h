@@ -12,10 +12,13 @@
 
 namespace Nexus::Scheduler
 {
+struct FSchedulerCandidate;
 struct FSchedulerConfig;
+struct FSchedulerDecision;
 struct FSchedulerRequest;
 struct FSchedulerTickInput;
 struct FSchedulerTickOutput;
+struct FSchedulerTickPlan;
 
 // The caller serializes access and owns all queues and dispatch.
 class NEXUSSCHEDULER_API FScheduler final
@@ -52,6 +55,16 @@ private:
 	[[nodiscard]] ESchedulerStatus ValidateRequests(const FSchedulerTickInput& Input) const;
 	[[nodiscard]] ESchedulerStatus ValidateBudgets(const FSchedulerTickInput& Input) const;
 	[[nodiscard]] std::size_t FindSliceIndex(FSchedulerSliceId SliceId) const noexcept;
+
+	[[nodiscard]] static bool IsDue(
+		const FSchedulerRequest& Request, FSchedulerTick Tick, FSchedulerTick Period) noexcept;
+	[[nodiscard]] static bool SortByAdmissionOrder(
+		const FSchedulerCandidate& First, const FSchedulerCandidate& Second) noexcept;
+	[[nodiscard]] static bool SortByWorkId(const FSchedulerDecision& First, const FSchedulerDecision& Second) noexcept;
+	static void Admit(
+		const FSchedulerCandidate& Candidate, FSchedulerTickPlan& Plan, FSchedulerBudgetUnits GlobalCapacity) noexcept;
+	void PrepareCandidates(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const;
+	void PrepareSliceSummaries(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const;
 
 	std::vector<FSchedulerSliceDefinition> Slices;
 	FSchedulerCount MaxRequests = 0;

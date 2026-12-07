@@ -22,6 +22,5 @@ enum class ESchedulerStatus : std::uint8_t
 	InvalidPressure,
 	InsufficientOutput,
 	OverlappingStorage,
-	PlanningUnavailable,
 };
 }

@@ -1,7 +1,5 @@
 #include "Scheduler/Scheduler.h"
 #include "Scheduler/Data/Structs/FSchedulerConfig.h"
-#include "Scheduler/Data/Structs/FSchedulerTickInput.h"
-#include "Scheduler/Data/Structs/FSchedulerTickOutput.h"
 #include "Scheduler/SchedulerLimits.h"
 
 #include <algorithm>
@@ -92,12 +90,6 @@ ESchedulerStatus FScheduler::Initialize(const FSchedulerConfig& Config)
 	State = {};
 	bIsInitialized = true;
 	return ESchedulerStatus::Success;
-}
-
-FSchedulerTickResult FScheduler::PlanTick(const FSchedulerTickInput& Input, const FSchedulerTickOutput& Output)
-{
-	const ESchedulerStatus Status = ValidateTick(Input, Output);
-	return {Status == ESchedulerStatus::Success ? ESchedulerStatus::PlanningUnavailable : Status};
 }
 
 std::size_t FScheduler::FindSliceIndex(const FSchedulerSliceId SliceId) const noexcept
