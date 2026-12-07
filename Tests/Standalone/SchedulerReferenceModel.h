@@ -42,3 +42,4 @@ private:
 	const FSchedulerConfig Config;
 	FSchedulerState State{};
 };
+}

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Scheduler/Data/Enums/ESchedulerBackend.h"
 #include "Scheduler/Data/Structs/FSchedulerDegradationConfig.h"
 #include "Scheduler/Data/Structs/FSchedulerSliceDefinition.h"
 #include "Scheduler/Data/SchedulerTypes.h"
@@ -16,5 +17,11 @@ struct FSchedulerConfig
 	// Zero ages any due request carrying a backlog timestamp.
 	FSchedulerTick AgingWaitTicks = DefaultAgingWaitTicks;
 	FSchedulerDegradationConfig Degradation{};
+	ESchedulerBackend Backend = ESchedulerBackend::Auto;
+	// Explicit sort experiments use the selected SIMD backend when available.
+	bool bUseSimdIdSort = false;
+	bool bUseSimdCandidateSort = false;
+	// Forced AVX profiles may disable the masks to measure just the sorting stages. Auto uses scalar filters.
+	bool bUseSimdFilters = true;
 };
 }

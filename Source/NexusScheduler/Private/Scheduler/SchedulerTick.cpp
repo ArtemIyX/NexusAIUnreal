@@ -1,104 +1,66 @@
 #include "Scheduler/Scheduler.h"
+#include "SchedulerOrdering.h"
 #include "SchedulerTickPlan.h"
 #include "Scheduler/Data/Structs/FSchedulerTickInput.h"
 #include "Scheduler/Data/Structs/FSchedulerTickOutput.h"
 
 #include <algorithm>
-#include <cassert>
 #include <cstddef>
 
 namespace Nexus::Scheduler
 {
 FSchedulerTickResult FScheduler::PlanTick(const FSchedulerTickInput& Input, const FSchedulerTickOutput& Output)
 {
-	const ESchedulerStatus Status = ValidateTick(Input, Output);
+	FSchedulerTickPlan Plan;
+	const ESchedulerStatus Status = ValidateTick(Input, Output, Plan);
 	if (Status != ESchedulerStatus::Success)
 	{
 		return {Status};
 	}
 
 	const FSchedulerState NextState = EvaluateNextState(Input);
-	FSchedulerTickPlan Plan;
+	Plan.Tick = Input.Tick;
+	Plan.GlobalCapacity = Input.Budget.GlobalCapacity;
 	Plan.Result.AppliedLevel = State.ActiveLevel;
 	Plan.Result.NextLevel = NextState.ActiveLevel;
-	PrepareSliceSummaries(Input, Plan);
+	PrepareSliceFacts(Plan);
 	PrepareCandidates(Input, Plan);
-	std::ranges::sort(Plan.Candidates, FScheduler::SortByAdmissionOrder);
+	FSchedulerOrdering::SortCandidates(Plan.Candidates, SortBackend(Plan.Candidates.size(), bUseSimdCandidateSort));
 	for (const FSchedulerCandidate& Candidate : Plan.Candidates)
 	{
-		FScheduler::Admit(Candidate, Plan, Input.Budget.GlobalCapacity);
+		FScheduler::Admit(Input, Candidate, Plan);
 	}
 
-	std::ranges::sort(Plan.Decisions, FScheduler::SortByWorkId);
 	Plan.Result.Status = ESchedulerStatus::Success;
 	Plan.Result.DecisionCount = static_cast<FSchedulerCount>(Plan.Decisions.size());
 	Plan.Result.SliceSummaryCount = static_cast<FSchedulerCount>(Plan.SliceSummaries.size());
-	std::ranges::copy(Plan.Decisions, Output.Decisions.begin());
+	if (Plan.WorkOrder.empty())
+	{
+		std::ranges::copy(Plan.Decisions, Output.Decisions.begin());
+	}
+	else
+	{
+		for (std::size_t Index = 0; Index < Plan.WorkOrder.size(); ++Index)
+		{
+			Output.Decisions[Index] = Plan.Decisions[Plan.WorkOrder[Index].InputIndex];
+		}
+	}
 	std::ranges::copy(Plan.SliceSummaries, Output.SliceSummaries.begin());
 	State = NextState;
 	return Plan.Result;
 }
 
-void FScheduler::PrepareSliceSummaries(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const
-{
-	Plan.SliceSummaries.reserve(Slices.size());
-	for (const FSchedulerSliceDefinition& Slice : Slices)
-	{
-		Plan.SliceSummaries.push_back({Slice.SliceId, 0, 0});
-	}
-	for (const FSchedulerSliceBudget& Budget : Input.Budget.SliceBudgets)
-	{
-		const std::size_t SliceIndex = FindSliceIndex(Budget.SliceId);
-		assert(SliceIndex < Plan.SliceSummaries.size());
-		Plan.SliceSummaries[SliceIndex].Capacity = Budget.Capacity;
-	}
-}
-
-void FScheduler::PrepareCandidates(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const
-{
-	Plan.Decisions.reserve(Input.Requests.size());
-	Plan.Candidates.reserve(Input.Requests.size());
-	for (const FSchedulerRequest& Request : Input.Requests)
-	{
-		const std::size_t SliceIndex = FindSliceIndex(Request.SliceId);
-		assert(SliceIndex < Slices.size());
-		const FSchedulerSliceDefinition& Slice = Slices[SliceIndex];
-		const bool bIsProtected = Slice.bIsProtected || Request.WorkClass == ESchedulerWorkClass::Emergency;
-		const FSchedulerOptionalPolicy& Policy = Slice.OptionalPolicies[Plan.Result.AppliedLevel];
-		const FSchedulerTick Period = bIsProtected ? Slice.BasePeriodTicks : Policy.PeriodTicks;
-		FSchedulerDecision& Decision = Plan.Decisions.emplace_back();
-		Decision.WorkId = Request.WorkId;
-		if (!FScheduler::IsDue(Request, Input.Tick, Period))
-		{
-			continue;
-		}
-
-		Decision.FirstEligibleTick = Request.FirstEligibleTick.value_or(Input.Tick);
-		if (!bIsProtected && !Policy.bIsEnabled)
-		{
-			Decision.Disposition = ESchedulerDisposition::PolicyDeferred;
-			continue;
-		}
-
-		const bool bIsAged =
-			!bIsProtected && Request.FirstEligibleTick && Input.Tick - *Request.FirstEligibleTick >= AgingWaitTicks;
-		Decision.Disposition = ESchedulerDisposition::BudgetDeferred;
-		Plan.Candidates.push_back({&Request, Plan.Decisions.size() - 1, SliceIndex, bIsProtected, bIsAged});
-	}
-}
-
 void FScheduler::Admit(
-	const FSchedulerCandidate& Candidate, FSchedulerTickPlan& Plan, const FSchedulerBudgetUnits GlobalCapacity) noexcept
+	const FSchedulerTickInput& Input, const FSchedulerCandidate& Candidate, FSchedulerTickPlan& Plan) noexcept
 {
-	assert(Candidate.Request != nullptr);
-	const FSchedulerRequest& Request = *Candidate.Request;
+	const FSchedulerRequest& Request = Input.Requests[Candidate.InputIndex];
 	FSchedulerTickResult& Result = Plan.Result;
-	FSchedulerDecision& Decision = Plan.Decisions[Candidate.DecisionIndex];
-	FSchedulerSliceSummary& Summary = Plan.SliceSummaries[Candidate.SliceIndex];
-	if (Request.GlobalCost > GlobalCapacity - Result.AdmittedGlobalCost
+	FSchedulerDecision& Decision = Plan.Decisions[Candidate.InputIndex];
+	FSchedulerSliceSummary& Summary = Plan.SliceSummaries[Plan.RequestSlices[Candidate.InputIndex]];
+	if (Request.GlobalCost > Plan.GlobalCapacity - Result.AdmittedGlobalCost
 		|| Request.SliceCost > Summary.Capacity - Summary.AdmittedCost)
 	{
-		if (Candidate.bIsProtected)
+		if (Candidate.Group == FSchedulerCandidate::ProtectedGroup)
 		{
 			Decision.Disposition = ESchedulerDisposition::ProtectedBudgetShortfall;
 			Result.bHasProtectedShortfall = true;

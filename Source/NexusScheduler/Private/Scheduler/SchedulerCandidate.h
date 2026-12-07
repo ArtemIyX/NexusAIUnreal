@@ -1,17 +1,21 @@
 #pragma once
 
-#include <cstddef>
+#include "Scheduler/Data/SchedulerTypes.h"
+
+#include <cstdint>
 
 namespace Nexus::Scheduler
 {
-struct FSchedulerRequest;
-
 struct FSchedulerCandidate
 {
-	const FSchedulerRequest* Request = nullptr;
-	std::size_t DecisionIndex = 0;
-	std::size_t SliceIndex = 0;
-	bool bIsProtected = false;
-	bool bIsAged = false;
+	static constexpr std::uint32_t ProtectedGroup = 0;
+	static constexpr std::uint32_t AgedGroup = 1;
+	static constexpr std::uint32_t RegularGroup = 2;
+
+	FSchedulerWorkId WorkId = 0;
+	FSchedulerTick AgedSince = 0;
+	std::uint64_t ClassPriority = 0;
+	FSchedulerCount InputIndex = 0;
+	std::uint32_t Group = RegularGroup;
 };
 }

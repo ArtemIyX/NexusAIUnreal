@@ -1,5 +1,6 @@
 #include "SchedulerBenchmarkInputs.h"
 #include "SchedulerBenchmarkMeasurements.h"
+#include "SchedulerBenchmarkOptions.h"
 #include "Scheduler/Scheduler.h"
 
 #include <algorithm>
@@ -12,20 +13,23 @@
 #include <iomanip>
 #include <iostream>
 #include <ratio>
+#include <span>
+#include <string_view>
 
 namespace Nexus::Scheduler::Tests
 {
 class FSchedulerBenchmark final
 {
 public:
-	[[nodiscard]] static bool Run();
+	[[nodiscard]] static bool Run(const FSchedulerBenchmarkOptions& Options);
 
 private:
 	using FClock = std::chrono::steady_clock;
 	static constexpr std::size_t TrialCount = 7;
 
-	[[nodiscard]] static bool RunCase(ESchedulerBenchmarkWorkload Workload, FSchedulerCount RequestCount);
-	[[nodiscard]] static bool RunTrial(const FSchedulerBenchmarkInputs& Inputs,
+	[[nodiscard]] static bool RunCase(
+		ESchedulerBenchmarkWorkload Workload, FSchedulerCount RequestCount, const FSchedulerBenchmarkOptions& Options);
+	[[nodiscard]] static bool RunTrial(const FSchedulerBenchmarkInputs& Inputs, const FSchedulerConfig& Config,
 		FSchedulerBenchmarkMeasurements& Measurements, FSchedulerBenchmarkStats& Stats);
 	static void Record(
 		const FSchedulerTickResult& Result, const FSchedulerTickOutput& Output, FSchedulerBenchmarkStats& Stats);
@@ -34,19 +38,23 @@ private:
 	[[nodiscard]] static const char* Label(ESchedulerBenchmarkWorkload Workload) noexcept;
 };
 
-bool FSchedulerBenchmark::Run()
+bool FSchedulerBenchmark::Run(const FSchedulerBenchmarkOptions& Options)
 {
 	constexpr std::array<ESchedulerBenchmarkWorkload, 5> Workloads{ESchedulerBenchmarkWorkload::SparsePeriodic,
 		ESchedulerBenchmarkWorkload::MixedSaturation, ESchedulerBenchmarkWorkload::InterruptBursts,
 		ESchedulerBenchmarkWorkload::BacklogAging, ESchedulerBenchmarkWorkload::DegradationRecovery};
-	constexpr std::array<FSchedulerCount, 3> RequestCounts{128, 1'024, 5'000};
+	constexpr std::array<FSchedulerCount, 3> StandardCounts{128, 1'024, 5'000};
+	constexpr std::array<FSchedulerCount, 12> GateCounts{16, 31, 32, 63, 64, 127, 128, 255, 256, 512, 1'024, 5'000};
+	const std::span<const FSchedulerCount> RequestCounts = Options.bHasGateSweep
+															 ? std::span<const FSchedulerCount>{GateCounts}
+															 : std::span<const FSchedulerCount>{StandardCounts};
 	std::cout
 		<< "workload,request_count,ticks,trials,admitted,deferred,waiting,median_us_per_tick,p95_us_per_tick,checksum\n";
 	for (const ESchedulerBenchmarkWorkload Workload : Workloads)
 	{
 		for (const FSchedulerCount RequestCount : RequestCounts)
 		{
-			if (!FSchedulerBenchmark::RunCase(Workload, RequestCount))
+			if (!FSchedulerBenchmark::RunCase(Workload, RequestCount, Options))
 			{
 				std::cerr << "Scheduler benchmark failed for " << FSchedulerBenchmark::Label(Workload) << " with "
 						  << RequestCount << " requests\n";
@@ -57,20 +65,23 @@ bool FSchedulerBenchmark::Run()
 	return static_cast<bool>(std::cout);
 }
 
-bool FSchedulerBenchmark::RunCase(const ESchedulerBenchmarkWorkload Workload, const FSchedulerCount RequestCount)
+bool FSchedulerBenchmark::RunCase(const ESchedulerBenchmarkWorkload Workload, const FSchedulerCount RequestCount,
+	const FSchedulerBenchmarkOptions& Options)
 {
 	FSchedulerBenchmarkInputs Inputs(Workload, RequestCount);
-	if (!Inputs.Prepare())
+	if (!Inputs.Prepare(Options.bIsShuffled))
 	{
 		return false;
 	}
+	FSchedulerConfig Config = Inputs.MakeConfig();
+	Options.Configure(Config);
 	FSchedulerBenchmarkMeasurements Measurements;
 	Measurements.Decisions.resize(RequestCount);
 	Measurements.Microseconds.reserve(TrialCount * Inputs.ReadHistory().size());
 	for (std::size_t Trial = 0; Trial < TrialCount; ++Trial)
 	{
 		FSchedulerBenchmarkStats Stats;
-		if (!FSchedulerBenchmark::RunTrial(Inputs, Measurements, Stats))
+		if (!FSchedulerBenchmark::RunTrial(Inputs, Config, Measurements, Stats))
 		{
 			return false;
 		}
@@ -88,11 +99,11 @@ bool FSchedulerBenchmark::RunCase(const ESchedulerBenchmarkWorkload Workload, co
 	return true;
 }
 
-bool FSchedulerBenchmark::RunTrial(const FSchedulerBenchmarkInputs& Inputs,
+bool FSchedulerBenchmark::RunTrial(const FSchedulerBenchmarkInputs& Inputs, const FSchedulerConfig& Config,
 	FSchedulerBenchmarkMeasurements& Measurements, FSchedulerBenchmarkStats& Stats)
 {
 	FScheduler Scheduler;
-	if (Scheduler.Initialize(Inputs.MakeConfig()) != ESchedulerStatus::Success)
+	if (Scheduler.Initialize(Config) != ESchedulerStatus::Success)
 	{
 		return false;
 	}
@@ -111,6 +122,9 @@ bool FSchedulerBenchmark::RunTrial(const FSchedulerBenchmarkInputs& Inputs,
 		}
 		Measurements.Microseconds.push_back(std::chrono::duration<double, std::micro>(Stop - Start).count());
 		FSchedulerBenchmark::Record(Result, Output, Stats);
+		const FSchedulerState State = Scheduler.ReadState();
+		FSchedulerBenchmark::Fold(Stats, State.HeadroomStreak);
+		FSchedulerBenchmark::Fold(Stats, State.LastSuccessfulTick.value_or(0));
 	}
 	return true;
 }
@@ -193,7 +207,15 @@ const char* FSchedulerBenchmark::Label(const ESchedulerBenchmarkWorkload Workloa
 }
 }
 
-int main()
+int main(const int ArgCount, char* Arguments[])
 {
-	return Nexus::Scheduler::Tests::FSchedulerBenchmark::Run() ? EXIT_SUCCESS : EXIT_FAILURE;
+	using namespace Nexus::Scheduler::Tests;
+	FSchedulerBenchmarkOptions Options;
+	if (!Options.Parse(ArgCount, Arguments))
+	{
+		std::cerr << "Usage: SchedulerBenchmark [auto|scalar_fast|avx2|avx512"
+					 "[_id|_rank|_both|_sort]] [sorted|shuffled] [standard|gates]\n";
+		return EXIT_FAILURE;
+	}
+	return FSchedulerBenchmark::Run(Options) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -26,11 +26,13 @@ $schedulerReference = Join-Path $env:TEMP 'NexusSchedulerReference.exe'
 clang++ -std=c++20 -O2 -DNDEBUG -fno-vectorize -fno-slp-vectorize -fuse-ld=lld `
     -ISource/NexusScheduler/Public @schedulerSources `
     Tests/Standalone/SchedulerBenchmark.cpp Tests/Standalone/SchedulerBenchmarkInputs.cpp `
+    Tests/Standalone/SchedulerBenchmarkOptions.cpp `
     -o $schedulerBenchmark
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 clang++ -std=c++20 -fuse-ld=lld -ISource/NexusScheduler/Public @schedulerSources `
     Tests/Standalone/SchedulerReferenceTest.cpp Tests/Standalone/SchedulerReferenceModel.cpp `
+    Tests/Standalone/SchedulerBackendBoundaryTest.cpp Tests/Standalone/SchedulerBenchmarkOptions.cpp `
     -o $schedulerReference
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 ```
@@ -48,6 +50,6 @@ $schedulerCsv = Join-Path $env:TEMP 'NexusSchedulerBenchmark.csv'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 ```
 
-## Results
+## Scalar baseline results
 
-The benchmark and the scheduler-overhead target of at most 0.1 ms per tick remain unmeasured. [Scheduler design and target](Reference/01-core-runtime/scheduler-and-budgets.md)
+For the expanded backend comparison and gate sweep, see [SIMD and scalar fast-path results](NexusScheduler-Optimization-Benchmark.md). The current harness includes additional state in its checksum, so compare checksum values within a single harness version.

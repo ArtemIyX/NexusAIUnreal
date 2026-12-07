@@ -2,6 +2,7 @@
 #include "Scheduler/Scheduler.h"
 #include "Scheduler/Data/Structs/FSchedulerTickOutput.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <utility>
 
@@ -30,7 +31,7 @@ FSchedulerConfig FSchedulerBenchmarkInputs::MakeConfig() const noexcept
 	return Config;
 }
 
-bool FSchedulerBenchmarkInputs::Prepare()
+bool FSchedulerBenchmarkInputs::Prepare(const bool bIsShuffled)
 {
 	FScheduler Warmup;
 	if (Warmup.Initialize(MakeConfig()) != ESchedulerStatus::Success)
@@ -41,6 +42,8 @@ bool FSchedulerBenchmarkInputs::Prepare()
 	std::array<FSchedulerSliceSummary, FSchedulerBenchmarkTick::SliceCount> Summaries{};
 	const FSchedulerTickOutput Output{Decisions, Summaries};
 	std::vector<FSchedulerRequest> Requests = MakeRequests();
+	constexpr std::uint32_t ShuffleSeed = 0xD12E5U;
+	std::mt19937 Shuffle(ShuffleSeed);
 	History.clear();
 	History.reserve(TickCount);
 	bool bHasAged = false;
@@ -49,6 +52,10 @@ bool FSchedulerBenchmarkInputs::Prepare()
 	for (FSchedulerTick Tick = 0; Tick < TickCount; ++Tick)
 	{
 		FSchedulerBenchmarkTick Frame = MakeTick(Tick, Requests);
+		if (bIsShuffled)
+		{
+			std::shuffle(Frame.Requests.begin(), Frame.Requests.end(), Shuffle);
+		}
 		const FSchedulerTickResult Result = Warmup.PlanTick(Frame.ReadInput(), Output);
 		if (Result.Status != ESchedulerStatus::Success || Result.DecisionCount != RequestCount)
 		{

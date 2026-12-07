@@ -1,4 +1,6 @@
 #include "SchedulerReferenceModel.h"
+#include "SchedulerBackendBoundaryTest.h"
+#include "SchedulerBenchmarkOptions.h"
 #include "SchedulerReferenceObservation.h"
 #include "SchedulerReferencePlan.h"
 #include "Scheduler/Scheduler.h"
@@ -21,20 +23,20 @@ namespace Nexus::Scheduler::Tests
 class FSchedulerReferenceTest final
 {
 public:
-	[[nodiscard]] static bool Run();
+	[[nodiscard]] static bool Run(const FSchedulerBenchmarkOptions& Options, FSchedulerCount RequestCount);
 
 private:
 	static constexpr std::uint32_t Seed = 0xA108U;
 	static constexpr std::uint32_t ScenarioCount = 8;
 	static constexpr std::uint32_t TicksPerScenario = 48;
-	static constexpr FSchedulerCount RequestCount = 24;
 	static constexpr FSchedulerCount SliceCount = 3;
 	static constexpr FSchedulerSliceId FirstSlice = 1;
 	static constexpr FSchedulerSliceId SecondSlice = 3;
 	static constexpr FSchedulerSliceId ThirdSlice = 7;
 
-	explicit FSchedulerReferenceTest(std::uint32_t InScenario);
-	[[nodiscard]] bool RunScenario();
+	FSchedulerReferenceTest(std::uint32_t InScenario, FSchedulerCount RequestCount);
+	[[nodiscard]] bool RunScenario(const FSchedulerBenchmarkOptions& Options);
+	[[nodiscard]] FSchedulerWorkId ReadIdBase() const noexcept;
 	[[nodiscard]] std::uint32_t Roll(std::uint32_t Bound);
 	[[nodiscard]] std::vector<FSchedulerRequest> GenerateRequests();
 	[[nodiscard]] static std::optional<FSchedulerPressure> PressureAt(std::uint32_t Step);
@@ -48,23 +50,24 @@ private:
 	static void PrintSummary(const FSchedulerSliceSummary& Summary);
 
 	std::mt19937 Random;
-	std::array<FSchedulerRequest, RequestCount> Slots{};
+	std::vector<FSchedulerRequest> Slots;
 	std::uint32_t Scenario = 0;
 	FSchedulerTick Tick = 0;
 };
 
-FSchedulerReferenceTest::FSchedulerReferenceTest(const std::uint32_t InScenario)
+FSchedulerReferenceTest::FSchedulerReferenceTest(const std::uint32_t InScenario, const FSchedulerCount RequestCount)
 	: Random(Seed + InScenario)
+	, Slots(RequestCount)
 	, Scenario(InScenario)
 {
 }
 
-bool FSchedulerReferenceTest::Run()
+bool FSchedulerReferenceTest::Run(const FSchedulerBenchmarkOptions& Options, const FSchedulerCount RequestCount)
 {
 	for (std::uint32_t Index = 0; Index < ScenarioCount; ++Index)
 	{
-		FSchedulerReferenceTest Test(Index);
-		if (!Test.RunScenario())
+		FSchedulerReferenceTest Test(Index, RequestCount);
+		if (!Test.RunScenario(Options))
 		{
 			return false;
 		}
@@ -72,13 +75,14 @@ bool FSchedulerReferenceTest::Run()
 	return true;
 }
 
-bool FSchedulerReferenceTest::RunScenario()
+bool FSchedulerReferenceTest::RunScenario(const FSchedulerBenchmarkOptions& Options)
 {
 	const std::array<FSchedulerSliceDefinition, SliceCount> Slices{
 		{{ThirdSlice, 3, true, {{true, 3}, {false, 1}, {false, 5}}},
 			{SecondSlice, 1, false, {{true, 1}, {true, 2}, {true, 5}}},
 			{FirstSlice, 2, false, {{true, 2}, {true, 3}, {false, 4}}}}};
-	FSchedulerConfig Config{Slices, RequestCount, 3};
+	FSchedulerConfig Config{Slices, static_cast<FSchedulerCount>(Slots.size()), 3};
+	Options.Configure(Config);
 	Config.Degradation.LevelCount = 3;
 	Config.Degradation.RecoveryTicks = 3;
 
@@ -93,7 +97,7 @@ bool FSchedulerReferenceTest::RunScenario()
 	}
 	FSchedulerReferenceModel Reference(Config);
 	FSchedulerReferenceObservation Observed;
-	Observed.Decisions.resize(RequestCount);
+	Observed.Decisions.resize(Slots.size());
 	Observed.Summaries.resize(SliceCount);
 	FSchedulerReferenceObservation Replayed = Observed;
 	for (std::uint32_t Step = 0; Step < TicksPerScenario; ++Step)
@@ -136,13 +140,19 @@ std::uint32_t FSchedulerReferenceTest::Roll(const std::uint32_t Bound)
 	return static_cast<std::uint32_t>(Random() % Bound);
 }
 
+FSchedulerWorkId FSchedulerReferenceTest::ReadIdBase() const noexcept
+{
+	constexpr FSchedulerWorkId HighBit = FSchedulerWorkId{1} << 63;
+	return Scenario % 2 == 0 ? 0 : HighBit - Slots.size() / 2;
+}
+
 std::vector<FSchedulerRequest> FSchedulerReferenceTest::GenerateRequests()
 {
 	constexpr std::uint32_t ClassCount = static_cast<std::uint32_t>(ESchedulerWorkClass::Background) + 1;
 	constexpr std::array<FSchedulerSliceId, SliceCount> SliceIds{FirstSlice, SecondSlice, ThirdSlice};
 	std::vector<FSchedulerRequest> Requests;
 	Requests.reserve(Slots.size());
-	for (FSchedulerCount Index = 0; Index < RequestCount; ++Index)
+	for (FSchedulerCount Index = 0; Index < Slots.size(); ++Index)
 	{
 		FSchedulerRequest& Slot = Slots[Index];
 		if (!Slot.FirstEligibleTick)
@@ -151,7 +161,7 @@ std::vector<FSchedulerRequest> FSchedulerReferenceTest::GenerateRequests()
 			{
 				continue;
 			}
-			Slot = {Index + FSchedulerWorkId{1}, Roll(64), SliceIds[Roll(SliceCount)],
+			Slot = {ReadIdBase() + Index + FSchedulerWorkId{1}, Roll(64), SliceIds[Roll(SliceCount)],
 				static_cast<ESchedulerWorkClass>(Roll(ClassCount)), static_cast<FSchedulerPriority>(Roll(7)) - 3,
 				1 + Roll(8), 1 + Roll(6),
 				Roll(4) == 0 ? ESchedulerDispatchKind::ExplicitEvent : ESchedulerDispatchKind::Periodic};
@@ -176,7 +186,8 @@ void FSchedulerReferenceTest::KeepDeferred(const FSchedulerReferencePlan& Plan)
 {
 	for (const std::pair<const FSchedulerWorkId, FSchedulerDecision>& Item : Plan.Decisions)
 	{
-		Slots[Item.first - 1].FirstEligibleTick = Item.second.FirstEligibleTick;
+		Slots[static_cast<std::size_t>(Item.first - ReadIdBase() - 1)].FirstEligibleTick =
+			Item.second.FirstEligibleTick;
 	}
 }
 
@@ -283,7 +294,23 @@ void FSchedulerReferenceTest::PrintSummary(const FSchedulerSliceSummary& Summary
 }
 }
 
-int main()
+int main(const int ArgCount, char* Arguments[])
 {
-	return Nexus::Scheduler::Tests::FSchedulerReferenceTest::Run() ? EXIT_SUCCESS : EXIT_FAILURE;
+	using namespace Nexus::Scheduler;
+	using namespace Nexus::Scheduler::Tests;
+	FSchedulerBenchmarkOptions Options;
+	if (ArgCount > 2 || !Options.Parse(ArgCount, Arguments))
+	{
+		return EXIT_FAILURE;
+	}
+	constexpr FSchedulerCount SmallCase = 24;
+	constexpr FSchedulerCount LargeCase = 521;
+	if (!FSchedulerBackendBoundaryTest::Run(Options))
+	{
+		std::cerr << "Scheduler backend boundary case failed\n";
+		return EXIT_FAILURE;
+	}
+	return FSchedulerReferenceTest::Run(Options, SmallCase) && FSchedulerReferenceTest::Run(Options, LargeCase)
+			 ? EXIT_SUCCESS
+			 : EXIT_FAILURE;
 }

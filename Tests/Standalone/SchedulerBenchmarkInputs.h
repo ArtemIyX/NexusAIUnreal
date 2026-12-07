@@ -19,7 +19,7 @@ class FSchedulerBenchmarkInputs final
 public:
 	FSchedulerBenchmarkInputs(ESchedulerBenchmarkWorkload InWorkload, FSchedulerCount InRequestCount);
 
-	[[nodiscard]] bool Prepare();
+	[[nodiscard]] bool Prepare(bool bIsShuffled);
 	[[nodiscard]] FSchedulerConfig MakeConfig() const noexcept;
 	[[nodiscard]] std::span<const FSchedulerBenchmarkTick> ReadHistory() const noexcept { return History; }
 

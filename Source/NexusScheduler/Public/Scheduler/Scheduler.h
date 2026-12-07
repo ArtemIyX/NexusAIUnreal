@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Scheduler/Data/Enums/ESchedulerBackend.h"
 #include "Scheduler/Data/Enums/ESchedulerStatus.h"
 #include "Scheduler/Data/Structs/FSchedulerDegradationConfig.h"
 #include "Scheduler/Data/Structs/FSchedulerSliceDefinition.h"
@@ -12,9 +13,12 @@
 
 namespace Nexus::Scheduler
 {
+struct FSchedulerCadenceParams;
 struct FSchedulerCandidate;
 struct FSchedulerConfig;
-struct FSchedulerDecision;
+struct FSchedulerEligibility;
+struct FSchedulerIdOrder;
+struct FSchedulerSliceTick;
 struct FSchedulerRequest;
 struct FSchedulerTickInput;
 struct FSchedulerTickOutput;
@@ -42,6 +46,9 @@ public:
 
 	[[nodiscard]] bool IsInitialized() const noexcept { return bIsInitialized; }
 	[[nodiscard]] FSchedulerState ReadState() const noexcept { return State; }
+	// Reports the selected supported ISA. Stage size gates can still choose scalar work.
+	[[nodiscard]] ESchedulerBackend ReadBackend() const noexcept { return Backend; }
+	[[nodiscard]] static bool IsBackendAvailable(ESchedulerBackend Candidate) noexcept;
 
 private:
 	[[nodiscard]] static ESchedulerStatus ValidateConfig(const FSchedulerConfig& Config) noexcept;
@@ -56,23 +63,37 @@ private:
 		std::span<const std::byte> First, std::span<const std::byte> Second) noexcept;
 
 	[[nodiscard]] ESchedulerStatus ValidateTick(
-		const FSchedulerTickInput& Input, const FSchedulerTickOutput& Output) const;
-	[[nodiscard]] ESchedulerStatus ValidateRequests(const FSchedulerTickInput& Input) const;
-	[[nodiscard]] ESchedulerStatus ValidateBudgets(const FSchedulerTickInput& Input) const;
+		const FSchedulerTickInput& Input, const FSchedulerTickOutput& Output, FSchedulerTickPlan& Plan) const;
+	[[nodiscard]] ESchedulerStatus ValidateRequests(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const;
+	[[nodiscard]] ESchedulerStatus ValidateBudgets(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const;
+	[[nodiscard]] ESchedulerStatus ResolveRequest(
+		const FSchedulerRequest& Request, bool bIsValid, FSchedulerTickPlan& Plan) const;
+	[[nodiscard]] ESchedulerStatus PrepareWorkOrder(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const;
 	[[nodiscard]] std::size_t FindSliceIndex(FSchedulerSliceId SliceId) const noexcept;
+	[[nodiscard]] ESchedulerBackend SortBackend(std::size_t Count, bool bIsEnabled) const noexcept;
+	[[nodiscard]] ESchedulerBackend FilterBackend() const noexcept
+	{
+		return bUseSimdFilters ? Backend : ESchedulerBackend::ScalarFast;
+	}
 
-	[[nodiscard]] static bool IsDue(
-		const FSchedulerRequest& Request, FSchedulerTick Tick, FSchedulerTick Period) noexcept;
-	[[nodiscard]] static bool SortByAdmissionOrder(
-		const FSchedulerCandidate& First, const FSchedulerCandidate& Second) noexcept;
-	[[nodiscard]] static bool SortByWorkId(const FSchedulerDecision& First, const FSchedulerDecision& Second) noexcept;
+	[[nodiscard]] static FSchedulerCadenceParams PrepareCadence(FSchedulerTick Tick, FSchedulerTick Period) noexcept;
+	[[nodiscard]] static FSchedulerEligibility Classify(const FSchedulerRequest& Request,
+		const FSchedulerSliceTick& Slice, FSchedulerBudgetUnits GlobalCapacity,
+		FSchedulerBudgetUnits SliceCapacity) noexcept;
 	static void Admit(
-		const FSchedulerCandidate& Candidate, FSchedulerTickPlan& Plan, FSchedulerBudgetUnits GlobalCapacity) noexcept;
+		const FSchedulerTickInput& Input, const FSchedulerCandidate& Candidate, FSchedulerTickPlan& Plan) noexcept;
+	void EmitCandidate(const FSchedulerRequest& Request, FSchedulerCount InputIndex,
+		const FSchedulerEligibility& Eligibility, FSchedulerTickPlan& Plan) const;
 	void PrepareCandidates(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const;
-	void PrepareSliceSummaries(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const;
+	void PrepareSliceFacts(FSchedulerTickPlan& Plan) const;
 	[[nodiscard]] FSchedulerState EvaluateNextState(const FSchedulerTickInput& Input) const noexcept;
 
 	std::vector<FSchedulerSliceDefinition> Slices;
+	ESchedulerBackend Backend = ESchedulerBackend::ScalarFast;
+	bool bUseSimdIdSort = false;
+	bool bUseSimdCandidateSort = false;
+	bool bUseSimdFilters = false;
+	bool bIsAutomaticSort = false;
 	FSchedulerCount MaxRequests = 0;
 	FSchedulerTick AgingWaitTicks = 0;
 	FSchedulerDegradationConfig Degradation;

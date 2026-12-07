@@ -83,7 +83,32 @@ ESchedulerStatus FScheduler::Initialize(const FSchedulerConfig& Config)
 		}
 	}
 
+	if (!IsBackendAvailable(Config.Backend))
+	{
+		return ESchedulerStatus::UnsupportedBackend;
+	}
+
+	const bool bIsAutoBackend = Config.Backend == ESchedulerBackend::Auto;
+	const bool bHasExplicitSorts = Config.bUseSimdIdSort || Config.bUseSimdCandidateSort;
+	ESchedulerBackend Selected = Config.Backend;
+	if (bIsAutoBackend)
+	{
+		Selected = ESchedulerBackend::ScalarFast;
+		if (IsBackendAvailable(ESchedulerBackend::AVX512))
+		{
+			Selected = ESchedulerBackend::AVX512;
+		}
+		else if (bHasExplicitSorts && IsBackendAvailable(ESchedulerBackend::AVX2))
+		{
+			Selected = ESchedulerBackend::AVX2;
+		}
+	}
 	Slices = std::move(Candidate);
+	Backend = Selected;
+	bIsAutomaticSort = bIsAutoBackend && !bHasExplicitSorts;
+	bUseSimdIdSort = bIsAutomaticSort || Config.bUseSimdIdSort;
+	bUseSimdCandidateSort = bIsAutomaticSort || Config.bUseSimdCandidateSort;
+	bUseSimdFilters = !bIsAutoBackend && Config.bUseSimdFilters;
 	MaxRequests = Config.MaxRequests;
 	AgingWaitTicks = Config.AgingWaitTicks;
 	Degradation = Config.Degradation;
@@ -92,15 +117,34 @@ ESchedulerStatus FScheduler::Initialize(const FSchedulerConfig& Config)
 	return ESchedulerStatus::Success;
 }
 
+ESchedulerBackend FScheduler::SortBackend(const std::size_t Count, const bool bIsEnabled) const noexcept
+{
+	// The measured AVX-512 partition gains were on large sorts. Small sorts avoid partition scratch and gathering.
+	constexpr std::size_t AutoSortMinimum = 256;
+	if (!bIsEnabled || (bIsAutomaticSort && Count < AutoSortMinimum))
+	{
+		return ESchedulerBackend::ScalarFast;
+	}
+	return Backend;
+}
+
 std::size_t FScheduler::FindSliceIndex(const FSchedulerSliceId SliceId) const noexcept
 {
-	for (std::size_t Index = 0; Index < Slices.size(); ++Index)
+	if (Slices.empty() || SliceId < Slices.front().SliceId)
 	{
-		if (Slices[Index].SliceId == SliceId)
-		{
-			return Index;
-		}
+		return Slices.size();
 	}
-	return Slices.size();
+	const std::size_t Offset = SliceId - Slices.front().SliceId;
+	if (Offset < Slices.size() && Slices[Offset].SliceId == SliceId)
+	{
+		return Offset;
+	}
+	const std::vector<FSchedulerSliceDefinition>::const_iterator Search =
+		std::ranges::lower_bound(Slices, SliceId, {}, &FSchedulerSliceDefinition::SliceId);
+	if (Search == Slices.end() || Search->SliceId != SliceId)
+	{
+		return Slices.size();
+	}
+	return static_cast<std::size_t>(Search - Slices.begin());
 }
 }
