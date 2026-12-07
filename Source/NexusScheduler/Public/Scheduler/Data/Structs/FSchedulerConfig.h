@@ -13,6 +13,7 @@ struct FSchedulerConfig
 
 	std::span<const FSchedulerSliceDefinition> Slices;
 	FSchedulerCount MaxRequests = 0;
+	// Zero ages any due request carrying a backlog timestamp.
 	FSchedulerTick AgingWaitTicks = DefaultAgingWaitTicks;
 	FSchedulerDegradationConfig Degradation{};
 };

@@ -33,6 +33,11 @@ public:
 	// Outputs must be disjoint from all input storage and from each other.
 	// On failure only the returned Status is meaningful. State and output spans are untouched.
 	// On success only the reported prefixes are written, in ascending work/slice ID order.
+	// Admission order is protected first (emergency before other protected classes), then aged
+	// optional backlog before regular optional work. Older aged backlog wins. Remaining ties
+	// use class (emergency, engaged, normal, background), descending base priority, and ascending work ID.
+	// Cadence gates new periodic work before optional policy shedding. Due backlog and explicit events bypass cadence.
+	// Current policy applies to this tick. The pressure sample controls the level for the next successful tick.
 	[[nodiscard]] FSchedulerTickResult PlanTick(const FSchedulerTickInput& Input, const FSchedulerTickOutput& Output);
 
 	[[nodiscard]] bool IsInitialized() const noexcept { return bIsInitialized; }
@@ -65,6 +70,7 @@ private:
 		const FSchedulerCandidate& Candidate, FSchedulerTickPlan& Plan, FSchedulerBudgetUnits GlobalCapacity) noexcept;
 	void PrepareCandidates(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const;
 	void PrepareSliceSummaries(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const;
+	[[nodiscard]] FSchedulerState EvaluateNextState(const FSchedulerTickInput& Input) const noexcept;
 
 	std::vector<FSchedulerSliceDefinition> Slices;
 	FSchedulerCount MaxRequests = 0;
