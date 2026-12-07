@@ -29,5 +29,6 @@ public class NexusAITests : ModuleRules
             }
         );
         PrivateDependencyModuleNames.Add("NexusReservations");
+        PrivateDependencyModuleNames.Add("NexusScheduler");
     }
 }

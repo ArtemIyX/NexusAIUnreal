@@ -63,6 +63,11 @@
 			"Name": "NexusReservations",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NexusScheduler",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	]
 }
