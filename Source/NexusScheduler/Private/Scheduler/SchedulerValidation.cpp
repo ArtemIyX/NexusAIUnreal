@@ -100,7 +100,7 @@ ESchedulerStatus FScheduler::ValidateRequests(const FSchedulerTickInput& Input) 
 		}
 		WorkIds.push_back(Request.WorkId);
 	}
-	std::sort(WorkIds.begin(), WorkIds.end());
+	std::ranges::sort(WorkIds);
 	if (std::adjacent_find(WorkIds.begin(), WorkIds.end()) != WorkIds.end())
 	{
 		return ESchedulerStatus::DuplicateWorkId;

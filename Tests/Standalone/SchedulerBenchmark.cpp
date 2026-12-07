@@ -163,7 +163,7 @@ void FSchedulerBenchmark::WriteRow(
 	constexpr int DecimalPlaces = 3;
 	const std::size_t SampleCount = Measurements.Microseconds.size();
 	assert(SampleCount != 0);
-	std::sort(Measurements.Microseconds.begin(), Measurements.Microseconds.end());
+	std::ranges::sort(Measurements.Microseconds);
 	const std::size_t P95 = (Percentile * SampleCount + PercentScale - 1) / PercentScale - 1;
 	const double Median =
 		(Measurements.Microseconds[(SampleCount - 1) / 2] + Measurements.Microseconds[SampleCount / 2]) / 2.0;

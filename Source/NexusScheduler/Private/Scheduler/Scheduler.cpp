@@ -74,7 +74,7 @@ ESchedulerStatus FScheduler::Initialize(const FSchedulerConfig& Config)
 	{
 		Candidate.push_back(Slice);
 	}
-	std::sort(Candidate.begin(), Candidate.end(), FScheduler::SortBySliceId);
+	std::ranges::sort(Candidate, FScheduler::SortBySliceId);
 	for (std::size_t Index = 1; Index < Candidate.size(); ++Index)
 	{
 		if (Candidate[Index - 1].SliceId == Candidate[Index].SliceId)

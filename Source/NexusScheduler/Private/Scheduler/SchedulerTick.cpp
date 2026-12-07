@@ -23,18 +23,18 @@ FSchedulerTickResult FScheduler::PlanTick(const FSchedulerTickInput& Input, cons
 	Plan.Result.NextLevel = NextState.ActiveLevel;
 	PrepareSliceSummaries(Input, Plan);
 	PrepareCandidates(Input, Plan);
-	std::sort(Plan.Candidates.begin(), Plan.Candidates.end(), FScheduler::SortByAdmissionOrder);
+	std::ranges::sort(Plan.Candidates, FScheduler::SortByAdmissionOrder);
 	for (const FSchedulerCandidate& Candidate : Plan.Candidates)
 	{
 		FScheduler::Admit(Candidate, Plan, Input.Budget.GlobalCapacity);
 	}
 
-	std::sort(Plan.Decisions.begin(), Plan.Decisions.end(), FScheduler::SortByWorkId);
+	std::ranges::sort(Plan.Decisions, FScheduler::SortByWorkId);
 	Plan.Result.Status = ESchedulerStatus::Success;
 	Plan.Result.DecisionCount = static_cast<FSchedulerCount>(Plan.Decisions.size());
 	Plan.Result.SliceSummaryCount = static_cast<FSchedulerCount>(Plan.SliceSummaries.size());
-	std::copy(Plan.Decisions.begin(), Plan.Decisions.end(), Output.Decisions.begin());
-	std::copy(Plan.SliceSummaries.begin(), Plan.SliceSummaries.end(), Output.SliceSummaries.begin());
+	std::ranges::copy(Plan.Decisions, Output.Decisions.begin());
+	std::ranges::copy(Plan.SliceSummaries, Output.SliceSummaries.begin());
 	State = NextState;
 	return Plan.Result;
 }
