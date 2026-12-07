@@ -8,6 +8,7 @@
 #include "Scheduler/Data/Structs/FSchedulerTickResult.h"
 #include "Scheduler/SchedulerApi.h"
 #include <cstddef>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -28,7 +29,14 @@ struct FSchedulerTickPlan;
 class NEXUSSCHEDULER_API FScheduler final
 {
 public:
-	// Successful initialization copies configuration and resets tick history.
+	FScheduler() noexcept;
+	~FScheduler();
+	FScheduler(const FScheduler& Other);
+	FScheduler& operator=(const FScheduler& Other);
+	FScheduler(FScheduler&& Other) noexcept;
+	FScheduler& operator=(FScheduler&& Other) noexcept;
+
+	// Successful initialization copies configuration, resets tick history, and releases retained scratch.
 	// Empty slice tables and zero request limits are valid for empty ticks.
 	// Failed initialization preserves the previously committed configuration and state.
 	[[nodiscard]] ESchedulerStatus Initialize(const FSchedulerConfig& Config);
@@ -69,6 +77,10 @@ private:
 	[[nodiscard]] ESchedulerStatus ResolveRequest(
 		const FSchedulerRequest& Request, bool bIsValid, FSchedulerTickPlan& Plan) const;
 	[[nodiscard]] ESchedulerStatus PrepareWorkOrder(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const;
+	[[nodiscard]] ESchedulerStatus PrepareUnorderedWorkOrder(
+		const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const;
+	[[nodiscard]] static ESchedulerStatus PrepareDenseWorkOrder(
+		const FSchedulerTickInput& Input, FSchedulerWorkId Lowest, FSchedulerCount SlotCount, FSchedulerTickPlan& Plan);
 	[[nodiscard]] std::size_t FindSliceIndex(FSchedulerSliceId SliceId) const noexcept;
 	[[nodiscard]] ESchedulerBackend SortBackend(std::size_t Count, bool bIsEnabled) const noexcept;
 	[[nodiscard]] ESchedulerBackend FilterBackend() const noexcept
@@ -82,13 +94,20 @@ private:
 		FSchedulerBudgetUnits SliceCapacity) noexcept;
 	static void Admit(
 		const FSchedulerTickInput& Input, const FSchedulerCandidate& Candidate, FSchedulerTickPlan& Plan) noexcept;
+	void AdmitPreparedCandidates(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const;
+	static void AdmitCanonicalGroups(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan);
+	static void AdmitCanonicalGroup(const FSchedulerTickInput& Input, std::span<const FSchedulerCandidate> Group,
+		FSchedulerTickPlan& Plan) noexcept;
 	void EmitCandidate(const FSchedulerRequest& Request, FSchedulerCount InputIndex,
 		const FSchedulerEligibility& Eligibility, FSchedulerTickPlan& Plan) const;
 	void PrepareCandidates(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const;
+	void PrepareOneCandidate(const FSchedulerTickInput& Input, FSchedulerCount Index, FSchedulerTickPlan& Plan) const;
 	void PrepareSliceFacts(FSchedulerTickPlan& Plan) const;
+	static void PublishDecisions(const FSchedulerTickPlan& Plan, const FSchedulerTickOutput& Output);
 	[[nodiscard]] FSchedulerState EvaluateNextState(const FSchedulerTickInput& Input) const noexcept;
 
 	std::vector<FSchedulerSliceDefinition> Slices;
+	std::unique_ptr<FSchedulerTickPlan> TickScratch;
 	ESchedulerBackend Backend = ESchedulerBackend::ScalarFast;
 	bool bUseSimdIdSort = false;
 	bool bUseSimdCandidateSort = false;

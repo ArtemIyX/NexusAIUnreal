@@ -1,6 +1,7 @@
-#include "Scheduler/Scheduler.h"
 #include "SchedulerEligibility.h"
+#include "Scheduler/Scheduler.h"
 #include "SchedulerEligibilityLanes.h"
+#include "SchedulerOrdering.h"
 #include "SchedulerSimd.h"
 #include "SchedulerTickPlan.h"
 #include "Scheduler/Data/Structs/FSchedulerTickInput.h"
@@ -70,8 +71,29 @@ FSchedulerEligibility FScheduler::Classify(const FSchedulerRequest& Request, con
 
 void FScheduler::PrepareCandidates(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const
 {
-	Plan.Decisions.resize(Input.Requests.size());
+	Plan.Decisions.reserve(Input.Requests.size());
 	Plan.Candidates.reserve(Input.Requests.size());
+	Plan.bAreDecisionsCanonical = bIsAutomaticSort && Input.Requests.size() >= FSchedulerOrdering::CanonicalSortMinimum;
+	if (Plan.bAreDecisionsCanonical)
+	{
+		if (!Plan.DenseWorkOrder.empty())
+		{
+			for (const FSchedulerCount Encoded : Plan.DenseWorkOrder)
+			{
+				PrepareOneCandidate(Input, Encoded - 1, Plan);
+			}
+			return;
+		}
+		if (!Plan.WorkOrder.empty())
+		{
+			for (const FSchedulerIdOrder& Order : Plan.WorkOrder)
+			{
+				PrepareOneCandidate(Input, Order.InputIndex, Plan);
+			}
+			return;
+		}
+	}
+
 	const ESchedulerBackend Filter = FilterBackend();
 	const FSchedulerSimd::FEligibilityMasks ClassifyBatch = FSchedulerSimd::SelectEligibility(Filter);
 	const FSchedulerCount Width = FSchedulerSimd::LaneCount(Filter);
@@ -93,39 +115,44 @@ void FScheduler::PrepareCandidates(const FSchedulerTickInput& Input, FSchedulerT
 	}
 	for (; Read < Input.Requests.size(); ++Read)
 	{
-		const std::size_t SliceIndex = Plan.RequestSlices[Read];
-		const FSchedulerRequest& Request = Input.Requests[Read];
-		const FSchedulerEligibility Eligibility = FScheduler::Classify(
-			Request, Plan.SliceFacts[SliceIndex], Plan.GlobalCapacity, Plan.SliceSummaries[SliceIndex].Capacity);
-		EmitCandidate(Request, Read, Eligibility, Plan);
+		PrepareOneCandidate(Input, Read, Plan);
 	}
+}
+
+void FScheduler::PrepareOneCandidate(
+	const FSchedulerTickInput& Input, const FSchedulerCount Index, FSchedulerTickPlan& Plan) const
+{
+	const std::size_t SliceIndex = Plan.RequestSlices[Index];
+	const FSchedulerRequest& Request = Input.Requests[Index];
+	const FSchedulerEligibility Eligibility = FScheduler::Classify(
+		Request, Plan.SliceFacts[SliceIndex], Plan.GlobalCapacity, Plan.SliceSummaries[SliceIndex].Capacity);
+	EmitCandidate(Request, Index, Eligibility, Plan);
 }
 
 void FScheduler::EmitCandidate(const FSchedulerRequest& Request, const FSchedulerCount InputIndex,
 	const FSchedulerEligibility& Eligibility, FSchedulerTickPlan& Plan) const
 {
-	FSchedulerDecision& Decision = Plan.Decisions[InputIndex];
-	Decision.WorkId = Request.WorkId;
+	const FSchedulerCount DecisionIndex = static_cast<FSchedulerCount>(Plan.Decisions.size());
 	if (!Eligibility.bIsDue)
 	{
+		Plan.Decisions.push_back({Request.WorkId});
 		return;
 	}
-	Decision.FirstEligibleTick = Request.FirstEligibleTick.value_or(Plan.Tick);
+	const FSchedulerTick FirstEligible = Request.FirstEligibleTick.value_or(Plan.Tick);
 	if (!Eligibility.bIsEnabled)
 	{
-		Decision.Disposition = ESchedulerDisposition::PolicyDeferred;
+		Plan.Decisions.push_back({Request.WorkId, ESchedulerDisposition::PolicyDeferred, FirstEligible});
 		return;
 	}
 
-	Decision.Disposition = ESchedulerDisposition::BudgetDeferred;
+	const bool bHasShortfall = Eligibility.bIsProtected && !Eligibility.bCanFitInitially;
+	const ESchedulerDisposition Pending =
+		bHasShortfall ? ESchedulerDisposition::ProtectedBudgetShortfall : ESchedulerDisposition::BudgetDeferred;
+	Plan.Decisions.push_back({Request.WorkId, Pending, FirstEligible});
 	if (!Eligibility.bCanFitInitially)
 	{
 		// Capacity only decreases, so these requests cannot enter the eventual run set.
-		if (Eligibility.bIsProtected)
-		{
-			Decision.Disposition = ESchedulerDisposition::ProtectedBudgetShortfall;
-			Plan.Result.bHasProtectedShortfall = true;
-		}
+		Plan.Result.bHasProtectedShortfall |= bHasShortfall;
 		return;
 	}
 
@@ -134,12 +161,12 @@ void FScheduler::EmitCandidate(const FSchedulerRequest& Request, const FSchedule
 	const std::uint32_t Group = Eligibility.bIsProtected
 								  ? FSchedulerCandidate::ProtectedGroup
 								  : (bIsAged ? FSchedulerCandidate::AgedGroup : FSchedulerCandidate::RegularGroup);
-	constexpr unsigned PriorityBits = 32;
-	constexpr std::uint32_t PrioritySign = 1U << (PriorityBits - 1);
+	constexpr std::uint32_t PrioritySign = 1U << (FSchedulerCandidate::PriorityBits - 1);
 	const std::uint32_t DescendingPriority = ~(static_cast<std::uint32_t>(Request.BasePriority) ^ PrioritySign);
-	const std::uint64_t ClassPriority =
-		(static_cast<std::uint64_t>(Request.WorkClass) << PriorityBits) | DescendingPriority;
+	const std::uint64_t PackedRank =
+		(static_cast<std::uint64_t>(Group) << FSchedulerCandidate::GroupShift)
+		| (static_cast<std::uint64_t>(Request.WorkClass) << FSchedulerCandidate::PriorityBits) | DescendingPriority;
 	Plan.Candidates.push_back(
-		{Request.WorkId, bIsAged ? *Request.FirstEligibleTick : 0, ClassPriority, InputIndex, Group});
+		{Request.WorkId, bIsAged ? *Request.FirstEligibleTick : 0, PackedRank, InputIndex, DecisionIndex});
 }
 }

@@ -1,4 +1,5 @@
 #include "Scheduler/Scheduler.h"
+#include "SchedulerTickPlan.h"
 #include "Scheduler/Data/Structs/FSchedulerConfig.h"
 #include "Scheduler/SchedulerLimits.h"
 
@@ -7,6 +8,36 @@
 
 namespace Nexus::Scheduler
 {
+FScheduler::FScheduler() noexcept = default;
+FScheduler::~FScheduler() = default;
+FScheduler::FScheduler(FScheduler&& Other) noexcept = default;
+FScheduler& FScheduler::operator=(FScheduler&& Other) noexcept = default;
+
+FScheduler::FScheduler(const FScheduler& Other)
+	: Slices(Other.Slices)
+	, Backend(Other.Backend)
+	, bUseSimdIdSort(Other.bUseSimdIdSort)
+	, bUseSimdCandidateSort(Other.bUseSimdCandidateSort)
+	, bUseSimdFilters(Other.bUseSimdFilters)
+	, bIsAutomaticSort(Other.bIsAutomaticSort)
+	, MaxRequests(Other.MaxRequests)
+	, AgingWaitTicks(Other.AgingWaitTicks)
+	, Degradation(Other.Degradation)
+	, State(Other.State)
+	, bIsInitialized(Other.bIsInitialized)
+{
+}
+
+FScheduler& FScheduler::operator=(const FScheduler& Other)
+{
+	if (this != &Other)
+	{
+		FScheduler Copy(Other);
+		*this = std::move(Copy);
+	}
+	return *this;
+}
+
 bool FScheduler::SortBySliceId(const FSchedulerSliceDefinition& First, const FSchedulerSliceDefinition& Second) noexcept
 {
 	return First.SliceId < Second.SliceId;
@@ -113,6 +144,7 @@ ESchedulerStatus FScheduler::Initialize(const FSchedulerConfig& Config)
 	AgingWaitTicks = Config.AgingWaitTicks;
 	Degradation = Config.Degradation;
 	State = {};
+	TickScratch.reset();
 	bIsInitialized = true;
 	return ESchedulerStatus::Success;
 }

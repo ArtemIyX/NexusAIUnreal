@@ -13,29 +13,31 @@ bool FSchedulerOrdering::IdLess(const FSchedulerIdOrder& First, const FScheduler
 
 bool FSchedulerOrdering::CandidateLess(const FSchedulerCandidate& First, const FSchedulerCandidate& Second) noexcept
 {
-	if (First.Group != Second.Group)
+	const std::uint32_t FirstGroup = First.ReadGroup();
+	const std::uint32_t SecondGroup = Second.ReadGroup();
+	if (FirstGroup != SecondGroup)
 	{
-		return First.Group < Second.Group;
+		return FirstGroup < SecondGroup;
 	}
 	if (First.AgedSince != Second.AgedSince)
 	{
 		return First.AgedSince < Second.AgedSince;
 	}
-	if (First.ClassPriority != Second.ClassPriority)
+	if (First.PackedRank != Second.PackedRank)
 	{
-		return First.ClassPriority < Second.ClassPriority;
+		return First.PackedRank < Second.PackedRank;
 	}
 	return First.WorkId < Second.WorkId;
 }
 
 bool FSchedulerOrdering::IsProtected(const FSchedulerCandidate& Candidate) noexcept
 {
-	return Candidate.Group == FSchedulerCandidate::ProtectedGroup;
+	return Candidate.ReadGroup() == FSchedulerCandidate::ProtectedGroup;
 }
 
 bool FSchedulerOrdering::IsAged(const FSchedulerCandidate& Candidate) noexcept
 {
-	return Candidate.Group == FSchedulerCandidate::AgedGroup;
+	return Candidate.ReadGroup() == FSchedulerCandidate::AgedGroup;
 }
 
 std::uint64_t FSchedulerOrdering::IdKey(const FSchedulerIdOrder& Item) noexcept
@@ -50,7 +52,7 @@ std::uint64_t FSchedulerOrdering::AgeKey(const FSchedulerCandidate& Item) noexce
 
 std::uint64_t FSchedulerOrdering::PriorityKey(const FSchedulerCandidate& Item) noexcept
 {
-	return Item.ClassPriority;
+	return Item.ReadClassPriority();
 }
 
 std::uint64_t FSchedulerOrdering::MedianKey(
@@ -59,20 +61,21 @@ std::uint64_t FSchedulerOrdering::MedianKey(
 	return (std::max)((std::min)(First, Middle), (std::min)((std::max)(First, Middle), Last));
 }
 
-void FSchedulerOrdering::SortIds(const std::span<FSchedulerIdOrder> Order, const ESchedulerBackend Backend)
+void FSchedulerOrdering::SortIds(
+	const std::span<FSchedulerIdOrder> Order, std::vector<FSchedulerIdOrder>& Scratch, const ESchedulerBackend Backend)
 {
 	if (Order.size() < SimdSortMin || Backend == ESchedulerBackend::ScalarFast)
 	{
 		std::ranges::sort(Order, FSchedulerOrdering::IdLess);
 		return;
 	}
-	std::vector<FSchedulerIdOrder> Scratch(Order.size());
+	Scratch.resize(Order.size());
 	FSchedulerOrdering::PartitionSort<FSchedulerIdOrder, FSchedulerOrdering::IdLess, FSchedulerOrdering::IdKey>(
 		Order, Scratch, Backend, MaxPartitionDepth);
 }
 
-void FSchedulerOrdering::SortCandidates(
-	const std::span<FSchedulerCandidate> Candidates, const ESchedulerBackend Backend)
+void FSchedulerOrdering::SortCandidates(const std::span<FSchedulerCandidate> Candidates,
+	std::vector<FSchedulerCandidate>& Scratch, const ESchedulerBackend Backend)
 {
 	if (Candidates.size() < SimdSortMin || Backend == ESchedulerBackend::ScalarFast)
 	{
@@ -84,7 +87,7 @@ void FSchedulerOrdering::SortCandidates(
 		std::partition(Candidates.begin(), Candidates.end(), FSchedulerOrdering::IsProtected);
 	const std::span<FSchedulerCandidate>::iterator AgedEnd =
 		std::partition(ProtectedEnd, Candidates.end(), FSchedulerOrdering::IsAged);
-	std::vector<FSchedulerCandidate> Scratch(Candidates.size());
+	Scratch.resize(Candidates.size());
 	FSchedulerOrdering::PartitionSort<FSchedulerCandidate, FSchedulerOrdering::CandidateLess,
 		FSchedulerOrdering::PriorityKey>(
 		std::span{Candidates.begin(), ProtectedEnd}, Scratch, Backend, MaxPartitionDepth);
