@@ -11,6 +11,11 @@ public class NexusStimulusBus : ModuleRules
         bEnableExceptions = true;
         PrivateDependencyModuleNames.Add("Core");
 
+        // Use -NoUBTMakefiles when changing this setting.
+        bool EnableInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
+            && System.Environment.GetEnvironmentVariable("NEXUSSTIMULUSBUS_INSIGHTS") == "1";
+        PrivateDefinitions.Add("NEXUSSTIMULUSBUS_INSIGHTS=" + (EnableInsights ? "1" : "0"));
+
         if (Target.LinkType == TargetLinkType.Modular)
         {
             PublicDefinitions.Add("NEXUSSTIMULUSBUS_SHARED=1");

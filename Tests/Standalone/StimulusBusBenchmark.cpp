@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdio>
 #include <random>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -24,6 +25,11 @@ private:
 	static constexpr std::size_t Samples = 257;
 	static constexpr FStimulusFrameId WarmupFrames = 16;
 	static constexpr FStimulusCount LargePayload = 64;
+	static constexpr FStimulusCount MaxMixedPayload = 128;
+	static constexpr FStimulusTime MixedFrameUs = 16'000;
+	static constexpr FStimulusCount MixedCandidates = 2'048;
+	static constexpr FStimulusCount MixedOutputBytes = 32 * 1'024;
+	static constexpr FStimulusCount MixedPressureBytes = 8 * 1'024;
 	static constexpr FStimulusCount SmallPayload = 4;
 	static constexpr std::uint32_t Seed = 0x7E1A5;
 	static constexpr std::string_view Steady = "steady";
@@ -31,7 +37,11 @@ private:
 	static constexpr std::string_view Heavy = "payload-heavy";
 	static constexpr std::string_view Overflow = "overflow";
 	static constexpr std::string_view Stalled = "stalled-reader";
-	static constexpr std::array<std::string_view, 5> Histories{Steady, Burst, Heavy, Overflow, Stalled};
+	static constexpr std::string_view Mixed = "mixed";
+	static constexpr std::string_view MixedOverflow = "mixed-overflow";
+	static constexpr std::string_view MixedByteOverflow = "mixed-byte-overflow";
+	static constexpr std::array<std::string_view, 8> Histories{
+		Steady, Burst, Heavy, Overflow, Stalled, Mixed, MixedOverflow, MixedByteOverflow};
 	static constexpr std::array<const char*, 6> Stages{"emit", "seal", "publish", "acquire", "release", "full-check"};
 	static constexpr std::array<FStimulusCategory, 2> Categories{
 		{{1, EStimulusKind::Sound, 0, 0, 0}, {2, EStimulusKind::Sound, 0, 0, 1}}};
@@ -55,8 +65,10 @@ private:
 	std::string_view History;
 	std::mt19937 Random{Seed};
 	std::vector<FStimulusInput> Inputs;
-	std::array<std::byte, LargePayload> Payload{};
-	FStimulusCount PayloadLength = 0;
+	std::array<std::byte, MaxMixedPayload> Payload{};
+	std::vector<FStimulusCount> PayloadLengths;
+	FStimulusTime PublicationTimeUs = 0;
+	bool bIsMixed = false;
 	FStimulusFrameId NextFrame = 0;
 	FStimulusFrameId NextRead = 0;
 	FStimulusCount QueueDepth = 0;
@@ -73,12 +85,18 @@ FStimulusBusBenchmark::FStimulusBusBenchmark(
 	, History(InHistory)
 {
 	Config.WriterLanes = Lanes;
-	Config.CandidateEvents = Cap * 2U;
+	bIsMixed = History == Mixed || History == MixedOverflow || History == MixedByteOverflow;
+	Config.CandidateEvents = bIsMixed ? MixedCandidates : Cap * 2U;
 	Config.EventsPerLane = Config.CandidateEvents / Lanes;
-	Config.BytesPerLane = Config.EventsPerLane * LargePayload;
+	Config.BytesPerLane = Config.EventsPerLane * (bIsMixed ? MaxMixedPayload : LargePayload);
 	Config.OutputEvents = Cap;
-	Config.OutputBytes = Cap * SmallPayload;
+	Config.OutputBytes = bIsMixed ? MixedOutputBytes : Cap * SmallPayload;
+	if (History == MixedByteOverflow)
+	{
+		Config.OutputBytes = MixedPressureBytes;
+	}
 	Inputs.reserve(Config.CandidateEvents);
+	PayloadLengths.reserve(Config.CandidateEvents);
 }
 
 double FStimulusBusBenchmark::Elapsed(const FClock::time_point Start)
@@ -105,27 +123,39 @@ void FStimulusBusBenchmark::PrepareFrame()
 		constexpr FStimulusFrameId BurstEvery = 8;
 		Rows = History == Overflow || NextFrame % BurstEvery == 0 ? Config.CandidateEvents : Cap / 2;
 	}
-	PayloadLength = History == Heavy ? LargePayload : SmallPayload;
-	for (std::byte& Byte : Payload)
+	if (History == MixedOverflow || History == MixedByteOverflow)
+	{
+		Rows = Config.CandidateEvents;
+	}
+	PublicationTimeUs = bIsMixed ? (NextFrame + 1U) * MixedFrameUs : NextFrame;
+	const std::size_t PayloadCapacity = bIsMixed ? MaxMixedPayload : LargePayload;
+	for (std::byte& Byte : std::span<std::byte>(Payload).first(PayloadCapacity))
 	{
 		Byte = static_cast<std::byte>(Random() & 0xFFU);
 	}
 
 	Inputs.resize(Rows);
+	PayloadLengths.resize(Rows);
 	for (FStimulusSequence Index = 0; Index < Rows; ++Index)
 	{
 		FStimulusInput& Input = Inputs[Index];
 		Input.Key = {NextFrame, {static_cast<std::uint32_t>(Random() & 0xFFU), 1U},
 			static_cast<FStimulusCategoryId>(1U + Random() % Categories.size()), Index, 1U};
 		Input.Strength = static_cast<float>(Random() & 0xFFU);
+		PayloadLengths[Index] = History == Heavy ? LargePayload : SmallPayload;
+		if (bIsMixed)
+		{
+			Input.Key.SimTimeUs = PublicationTimeUs - Random() % MixedFrameUs;
+			PayloadLengths[Index] = static_cast<FStimulusCount>(Random() % (MaxMixedPayload + 1U));
+		}
 	}
 }
 
 bool FStimulusBusBenchmark::EmitFrame()
 {
-	const std::span<const std::byte> Bytes(Payload.data(), PayloadLength);
 	for (FStimulusLaneId Index = 0; Index < Inputs.size(); ++Index)
 	{
+		const std::span<const std::byte> Bytes(Payload.data(), PayloadLengths[Index]);
 		if (Bus.TryEmit(Index % Config.WriterLanes, Inputs[Index], Bytes) != EStatus::Ok)
 		{
 			return false;
@@ -176,7 +206,7 @@ bool FStimulusBusBenchmark::Gather(FStageTimes& Times)
 bool FStimulusBusBenchmark::Sample(FStageTimes& Times)
 {
 	PrepareFrame();
-	if (Bus.BeginFrame(NextFrame, NextFrame) != EStatus::Ok)
+	if (Bus.BeginFrame(NextFrame, PublicationTimeUs) != EStatus::Ok)
 	{
 		return false;
 	}
@@ -223,8 +253,9 @@ std::size_t FStimulusBusBenchmark::GetConfiguredBytes() const
 	const std::size_t ArenaBytes = Config.OutputEvents * sizeof(FStimulusEvent) + Config.OutputBytes
 								 + Config.AmbientOperations * sizeof(FAmbientMessage);
 	return sizeof(FStimulusBus) + sizeof(FStimulusBusState) + Config.WriterLanes * LaneBytes
-		 + Config.CandidateEvents * sizeof(FStimulusCandidate) + sizeof(Categories)
-		 + (Config.RingSlots + 1U) * ArenaBytes + Config.RingSlots * sizeof(FStimulusBatch);
+		 + Config.CandidateEvents
+			   * (sizeof(FStimulusCandidate) + sizeof(FStimulusRankedCandidate) + sizeof(std::uint8_t))
+		 + sizeof(Categories) + (Config.RingSlots + 1U) * ArenaBytes + Config.RingSlots * sizeof(FStimulusBatch);
 }
 
 void FStimulusBusBenchmark::Report(FSampleSet& Timings) const

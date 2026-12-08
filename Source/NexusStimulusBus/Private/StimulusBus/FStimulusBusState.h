@@ -4,6 +4,7 @@
 #include "FStimulusBatch.h"
 #include "FStimulusCandidate.h"
 #include "FStimulusLane.h"
+#include "FStimulusRankedCandidate.h"
 #include "FStimulusRing.h"
 #include "StimulusBus/Data/Structs/FStimulusBusConfig.h"
 #include "StimulusBus/Data/Structs/FStimulusCategory.h"
@@ -37,7 +38,8 @@ public:
 
 private:
 	[[nodiscard]] static bool IsEarlier(const FStimulusCandidate& Left, const FStimulusCandidate& Right) noexcept;
-	[[nodiscard]] static bool HasHigherRank(const FStimulusCandidate& Left, const FStimulusCandidate& Right) noexcept;
+	[[nodiscard]] static bool HasHigherRank(
+		const FStimulusRankedCandidate& Left, const FStimulusRankedCandidate& Right) noexcept;
 	[[nodiscard]] const FStimulusCategory* FindCategory(FStimulusCategoryId Id) const noexcept;
 	[[nodiscard]] EStimulusStatus EmitToLane(
 		FStimulusLane& Lane, const FStimulusInput& Input, std::span<const std::byte> Payload) const noexcept;
@@ -49,7 +51,13 @@ private:
 	void AppendAmbient(const FAmbientMessage& Message) noexcept;
 	[[nodiscard]] EStimulusStatus CollectCandidates() noexcept;
 	[[nodiscard]] EStimulusStatus BuildSealedBatch() noexcept;
+	[[nodiscard]] bool DoAllCandidatesFit() const noexcept;
 	void SelectCandidates() noexcept;
+	void PrepareRanking() noexcept;
+	[[nodiscard]] bool TrySelectRankedPrefix(std::size_t Count) noexcept;
+	void SortRankedCandidates(std::size_t PrefixCount) noexcept;
+	void SelectRankedGreedy() noexcept;
+	void CompactCandidates() noexcept;
 	void PackEvents() noexcept;
 	void FinishFrame() noexcept;
 
@@ -57,6 +65,8 @@ private:
 	std::unique_ptr<FStimulusLane[]> Lanes;
 	std::vector<FStimulusCategory> Categories;
 	std::vector<FStimulusCandidate> Candidates;
+	std::vector<FStimulusRankedCandidate> RankedCandidates;
+	std::vector<std::uint8_t> Retained;
 	FStimulusBatch Sealed;
 	FStimulusRing Ring;
 	EStimulusFrameState Mode = EStimulusFrameState::Idle;

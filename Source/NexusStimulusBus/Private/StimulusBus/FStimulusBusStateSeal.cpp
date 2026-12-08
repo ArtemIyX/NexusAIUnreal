@@ -1,6 +1,7 @@
 #include "FStimulusBusState.h"
 
 #include "FStimulusValidation.h"
+#include "StimulusBusInsights.h"
 
 #include <algorithm>
 
@@ -8,6 +9,7 @@ namespace Nexus::StimulusBus
 {
 EStimulusStatus FStimulusBusState::SealFrame() noexcept
 {
+	NEXUSSTIMULUSBUS_CPU_SCOPE(NexusStimulusBus_Seal);
 	if (Mode != EStimulusFrameState::Open)
 	{
 		return EStimulusStatus::WrongState;
@@ -39,7 +41,10 @@ EStimulusStatus FStimulusBusState::BuildSealedBatch() noexcept
 	{
 		return AmbientStatus;
 	}
-	SelectCandidates();
+	if (!DoAllCandidatesFit())
+	{
+		SelectCandidates();
+	}
 	PackEvents();
 	return EStimulusStatus::Ok;
 }
@@ -67,28 +72,34 @@ EStimulusStatus FStimulusBusState::ValidateLanes() const noexcept
 
 EStimulusStatus FStimulusBusState::CollectCandidates() noexcept
 {
-	FStimulusFrameStats& Stats = Sealed.Frame.Stats;
-	for (FStimulusLaneId LaneIndex = 0; LaneIndex < Config.WriterLanes; ++LaneIndex)
 	{
-		const FStimulusLane& Lane = Lanes[LaneIndex];
-		const std::span<const FStimulusLaneRow> Rows = Lane.GetRows();
-		if (Rows.size() > Config.CandidateEvents - Candidates.size())
+		NEXUSSTIMULUSBUS_CPU_SCOPE(NexusStimulusBus_Collect);
+		FStimulusFrameStats& Stats = Sealed.Frame.Stats;
+		for (FStimulusLaneId LaneIndex = 0; LaneIndex < Config.WriterLanes; ++LaneIndex)
 		{
-			return EStimulusStatus::CandidateLimit;
-		}
+			const FStimulusLane& Lane = Lanes[LaneIndex];
+			const std::span<const FStimulusLaneRow> Rows = Lane.GetRows();
+			if (Rows.size() > Config.CandidateEvents - Candidates.size())
+			{
+				return EStimulusStatus::CandidateLimit;
+			}
 
-		Stats.UnknownCategories =
-			FStimulusValidation::AddSaturating(Stats.UnknownCategories, Lane.GetUnknownCategories());
-		for (const FStimulusLaneRow& Row : Rows)
-		{
-			Candidates.push_back({&Lane, &Row});
-			Stats.RepresentedInputs =
-				FStimulusValidation::AddSaturating(Stats.RepresentedInputs, Row.Event.Input.Count);
+			Stats.UnknownCategories =
+				FStimulusValidation::AddSaturating(Stats.UnknownCategories, Lane.GetUnknownCategories());
+			for (const FStimulusLaneRow& Row : Rows)
+			{
+				Candidates.push_back({&Lane, &Row});
+				Stats.RepresentedInputs =
+					FStimulusValidation::AddSaturating(Stats.RepresentedInputs, Row.Event.Input.Count);
+			}
 		}
+		Stats.Candidates = static_cast<FStimulusCount>(Candidates.size());
 	}
-	Stats.Candidates = static_cast<FStimulusCount>(Candidates.size());
-
-	std::sort(Candidates.begin(), Candidates.end(), IsEarlier);
+	{
+		NEXUSSTIMULUSBUS_CPU_SCOPE(NexusStimulusBus_ChronologicalSort);
+		std::sort(Candidates.begin(), Candidates.end(), IsEarlier);
+	}
+	NEXUSSTIMULUSBUS_CPU_SCOPE(NexusStimulusBus_DuplicateScan);
 	for (std::size_t Index = 1; Index < Candidates.size(); ++Index)
 	{
 		if (Candidates[Index - 1].Row->Event.Input.Key == Candidates[Index].Row->Event.Input.Key)
@@ -104,61 +115,28 @@ bool FStimulusBusState::IsEarlier(const FStimulusCandidate& Left, const FStimulu
 	return Left.Row->Event.Input.Key < Right.Row->Event.Input.Key;
 }
 
-bool FStimulusBusState::HasHigherRank(const FStimulusCandidate& Left, const FStimulusCandidate& Right) noexcept
+bool FStimulusBusState::DoAllCandidatesFit() const noexcept
 {
-	if (Left.Row->Priority != Right.Row->Priority)
+	if (Candidates.size() > Config.OutputEvents)
 	{
-		return Left.Row->Priority > Right.Row->Priority;
+		return false;
 	}
-	const FStimulusInput& LeftInput = Left.Row->Event.Input;
-	const FStimulusInput& RightInput = Right.Row->Event.Input;
-	if (LeftInput.Key.Category != RightInput.Key.Category)
+	std::size_t RemainingBytes = Config.OutputBytes;
+	for (FStimulusLaneId Lane = 0; Lane < Config.WriterLanes; ++Lane)
 	{
-		return LeftInput.Key.Category < RightInput.Key.Category;
-	}
-	if (LeftInput.Strength != RightInput.Strength)
-	{
-		return LeftInput.Strength > RightInput.Strength;
-	}
-	return IsEarlier(Left, Right);
-}
-
-void FStimulusBusState::SelectCandidates() noexcept
-{
-	FStimulusFrameStats& Stats = Sealed.Frame.Stats;
-	if (Candidates.empty())
-	{
-		return;
-	}
-
-	std::sort(Candidates.begin(), Candidates.end(), HasHigherRank);
-	FStimulusCount RemainingBytes = Config.OutputBytes;
-	std::size_t Selected = 0;
-	for (const FStimulusCandidate& Candidate : Candidates)
-	{
-		if (Selected == Config.OutputEvents)
+		const std::size_t LaneBytes = Lanes[Lane].GetPayloadSize();
+		if (LaneBytes > RemainingBytes)
 		{
-			++Stats.DroppedForEventCap;
-			continue;
+			return false;
 		}
-
-		const FStimulusCount Length = Candidate.Row->Event.PayloadLength;
-		if (Length > RemainingBytes)
-		{
-			++Stats.DroppedForByteCap;
-			continue;
-		}
-
-		RemainingBytes -= Length;
-		Candidates[Selected] = Candidate;
-		++Selected;
+		RemainingBytes -= LaneBytes;
 	}
-	Candidates.resize(Selected);
-	std::sort(Candidates.begin(), Candidates.end(), IsEarlier);
+	return true;
 }
 
 void FStimulusBusState::PackEvents() noexcept
 {
+	NEXUSSTIMULUSBUS_CPU_SCOPE(NexusStimulusBus_Pack);
 	for (const FStimulusCandidate& Candidate : Candidates)
 	{
 		FStimulusEvent Event = Candidate.Row->Event;

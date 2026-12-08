@@ -22,6 +22,7 @@ public:
 	[[nodiscard]] EStimulusStatus GetFailure() const noexcept { return Failure; }
 	[[nodiscard]] std::uint64_t GetUnknownCategories() const noexcept { return UnknownCategories; }
 	[[nodiscard]] std::span<const FStimulusLaneRow> GetRows() const noexcept { return Rows; }
+	[[nodiscard]] std::size_t GetPayloadSize() const noexcept { return Bytes.size(); }
 	[[nodiscard]] std::span<const std::byte> GetPayload(const FStimulusEvent& Event) const noexcept;
 #ifndef NDEBUG
 	void TakeWriter() noexcept;

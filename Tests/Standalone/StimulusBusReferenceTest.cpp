@@ -66,6 +66,8 @@ private:
 	[[nodiscard]] static bool CheckReplay(FStimulusLaneId Lanes);
 	[[nodiscard]] static bool CheckContracts();
 	[[nodiscard]] static bool CheckCapacity();
+	[[nodiscard]] static bool CheckAllFitBoundary();
+	[[nodiscard]] static bool CheckRankedPrefixBoundary();
 	[[nodiscard]] static bool EmitFrame(FStimulusBus& Bus, const FLogicalFrame& Rows, FStimulusLaneId Lanes);
 };
 
@@ -351,6 +353,90 @@ bool FStimulusBusReferenceTest::CheckCapacity()
 		&& std::equal(Fits.begin(), Fits.end(), Lease.GetPayload().begin(), Lease.GetPayload().end());
 }
 
+bool FStimulusBusReferenceTest::CheckAllFitBoundary()
+{
+	constexpr FStimulusLaneId Lanes = 2;
+	constexpr FStimulusCount FullCap = 4;
+	constexpr FStimulusBusConfig Config{Lanes, 1, FullCap, Lanes, Lanes, FullCap, 2};
+	FStimulusBus Bus;
+	if (Bus.Initialize(Config, Categories) != EStatus::Ok)
+	{
+		return false;
+	}
+
+	FLogicalFrame Rows(Lanes);
+	Rows.front().Input.Key = {0, {1, 0}, First, 0, 1};
+	Rows.front().Bytes = {std::byte{1}, std::byte{2}};
+	Rows.back().Input.Key = {0, {0, 0}, Second, 0, 1};
+	Rows.back().Input.Kind = EStimulusKind::Light;
+	Rows.back().Bytes = {std::byte{3}, std::byte{4}};
+
+	FStimulusConsumer Consumer = Bus.GetConsumer();
+	FExpectedQueue Expected;
+	constexpr FStimulusFrameId BoundaryFrames = 2;
+	for (FStimulusFrameId Frame = 0; Frame < BoundaryFrames; ++Frame)
+	{
+		if (Frame != 0)
+		{
+			// The frame is one byte over budget although both lanes fit.
+			Rows.back().Bytes.push_back(std::byte{5});
+		}
+		Expected.push_back(Model(Rows, Config, Frame));
+		if (Bus.BeginFrame(Frame, Frame * FrameDuration) != EStatus::Ok || !EmitFrame(Bus, Rows, Lanes)
+			|| Bus.SealFrame() != EStatus::Ok || Bus.TryPublish() != EStatus::Ok || !CompareNext(Consumer, Expected))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool FStimulusBusReferenceTest::CheckRankedPrefixBoundary()
+{
+	constexpr FStimulusLaneId Lanes = 2;
+	constexpr FStimulusCount CandidateCount = 5;
+	constexpr FStimulusCount RowLimit = 2;
+	constexpr FStimulusCount ByteLimit = 3;
+	constexpr FStimulusBusConfig Config{Lanes, CandidateCount, MaxPayload, CandidateCount, RowLimit, ByteLimit, 2};
+	FStimulusBus Bus;
+	if (Bus.Initialize(Config, Categories) != EStatus::Ok)
+	{
+		return false;
+	}
+
+	FLogicalFrame Rows(CandidateCount);
+	for (FStimulusSequence Index = 0; Index < CandidateCount; ++Index)
+	{
+		FStimulusInput& Input = Rows[Index].Input;
+		Input.Key = {CandidateCount - Index, {}, First, Index, 1};
+		Input.Strength = static_cast<float>(CandidateCount - Index);
+	}
+	Rows[0].Bytes.resize(ByteLimit, std::byte{1});
+	Rows[1].Bytes.resize(ByteLimit - 1, std::byte{2});
+	Rows[2].Bytes.push_back(std::byte{3});
+	Rows[3].Input.Strength = 0.0F;
+	Rows[4].Input.Strength = -0.0F;
+
+	FStimulusConsumer Consumer = Bus.GetConsumer();
+	FExpectedQueue Expected;
+	constexpr FStimulusFrameId BytePressureFrame = 1;
+	constexpr FStimulusFrameId ExactPrefixFrame = 2;
+	for (FStimulusFrameId Frame = BytePressureFrame; Frame <= ExactPrefixFrame; ++Frame)
+	{
+		if (Frame == ExactPrefixFrame)
+		{
+			Rows.front().Bytes.resize(1);
+		}
+		Expected.push_back(Model(Rows, Config, Frame));
+		if (Bus.BeginFrame(Frame, Frame * FrameDuration) != EStatus::Ok || !EmitFrame(Bus, Rows, Lanes)
+			|| Bus.SealFrame() != EStatus::Ok || Bus.TryPublish() != EStatus::Ok || !CompareNext(Consumer, Expected))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool FStimulusBusReferenceTest::Run()
 {
 	constexpr std::array<FStimulusLaneId, 4> LaneCounts{1, 2, 4, 8};
@@ -362,7 +448,7 @@ bool FStimulusBusReferenceTest::Run()
 			return false;
 		}
 	}
-	if (!CheckContracts() || !CheckCapacity())
+	if (!CheckContracts() || !CheckCapacity() || !CheckAllFitBoundary() || !CheckRankedPrefixBoundary())
 	{
 		std::fputs("Stimulus reference contract or capacity fixture failed\n", stderr);
 		return false;

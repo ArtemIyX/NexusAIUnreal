@@ -45,6 +45,8 @@ bool FStimulusBusState::IsConfigValid(
 	}
 	return FStimulusValidation::AddStorageBytes(Config.WriterLanes, sizeof(FStimulusLane), Total)
 		&& FStimulusValidation::AddStorageBytes(Config.CandidateEvents, sizeof(FStimulusCandidate), Total)
+		&& FStimulusValidation::AddStorageBytes(Config.CandidateEvents, sizeof(FStimulusRankedCandidate), Total)
+		&& FStimulusValidation::AddStorageBytes(Config.CandidateEvents, sizeof(std::uint8_t), Total)
 		&& FStimulusValidation::AddStorageBytes(Categories.size(), sizeof(FStimulusCategory), Total)
 		&& std::all_of(Categories.begin(), Categories.end(), FStimulusValidation::IsCategoryValid);
 }
@@ -72,6 +74,8 @@ EStimulusStatus FStimulusBusState::Prepare(
 		Lanes[Lane].Prepare(Config.EventsPerLane, Config.BytesPerLane);
 	}
 	Candidates.reserve(Config.CandidateEvents);
+	RankedCandidates.reserve(Config.CandidateEvents);
+	Retained.resize(Config.CandidateEvents);
 	Sealed.Events.reserve(Config.OutputEvents);
 	Sealed.Bytes.reserve(Config.OutputBytes);
 	Sealed.Ambient.reserve(Config.AmbientOperations);
