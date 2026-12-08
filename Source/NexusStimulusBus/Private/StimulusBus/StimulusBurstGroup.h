@@ -1,6 +1,6 @@
 #pragma once
 
-#include "StimulusBus/Data/Structs/FStimulusInput.h"
+#include "StimulusBus/Data/Structs/StimulusInput.h"
 
 namespace Nexus::StimulusBus
 {

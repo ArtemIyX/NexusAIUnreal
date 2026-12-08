@@ -1,4 +1,4 @@
-#include "FStimulusBurstState.h"
+#include "StimulusBurstState.h"
 
 namespace Nexus::StimulusBus
 {

@@ -1,9 +1,9 @@
 #pragma once
 
-#include "FStimulusBurstGroup.h"
+#include "StimulusBurstGroup.h"
 #include "StimulusBus/Data/Enums/EStimulusStatus.h"
-#include "StimulusBus/Data/Structs/FStimulusBurstCategory.h"
-#include "StimulusBus/Data/Structs/FStimulusBurstConfig.h"
+#include "StimulusBus/Data/Structs/StimulusBurstCategory.h"
+#include "StimulusBus/Data/Structs/StimulusBurstConfig.h"
 
 #include <cstddef>
 #include <span>

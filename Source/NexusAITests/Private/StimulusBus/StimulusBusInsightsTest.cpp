@@ -2,10 +2,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && defined(NEXUSSTIMULUSBUS_INSIGHTS) && NEXUSSTIMULUSBUS_INSIGHTS
 
-#include "StimulusBus/Data/Structs/FStimulusBusConfig.h"
-#include "StimulusBus/Data/Structs/FStimulusCategory.h"
-#include "StimulusBus/Data/Structs/FStimulusFrameInfo.h"
-#include "StimulusBus/Data/Structs/FStimulusInput.h"
+#include "StimulusBus/Data/Structs/StimulusBusConfig.h"
+#include "StimulusBus/Data/Structs/StimulusCategory.h"
+#include "StimulusBus/Data/Structs/StimulusFrameInfo.h"
+#include "StimulusBus/Data/Structs/StimulusInput.h"
 #include "StimulusBus/StimulusBus.h"
 #include "StimulusBus/StimulusConsumer.h"
 #include "StimulusBus/StimulusLease.h"

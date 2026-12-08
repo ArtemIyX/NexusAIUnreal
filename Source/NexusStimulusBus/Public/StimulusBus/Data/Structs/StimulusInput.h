@@ -1,8 +1,8 @@
 #pragma once
 
 #include "StimulusBus/Data/Enums/EStimulusKind.h"
-#include "StimulusBus/Data/Structs/FStimulusKey.h"
-#include "StimulusBus/Data/Structs/FStimulusVector.h"
+#include "StimulusBus/Data/Structs/StimulusKey.h"
+#include "StimulusBus/Data/Structs/StimulusVector.h"
 
 namespace Nexus::StimulusBus
 {

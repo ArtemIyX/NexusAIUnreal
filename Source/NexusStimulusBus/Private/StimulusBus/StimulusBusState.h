@@ -1,13 +1,13 @@
 #pragma once
 
-#include "EStimulusFrameState.h"
-#include "FStimulusBatch.h"
-#include "FStimulusCandidate.h"
-#include "FStimulusLane.h"
-#include "FStimulusRankedCandidate.h"
-#include "FStimulusRing.h"
-#include "StimulusBus/Data/Structs/FStimulusBusConfig.h"
-#include "StimulusBus/Data/Structs/FStimulusCategory.h"
+#include "StimulusFrameState.h"
+#include "StimulusBatch.h"
+#include "StimulusCandidate.h"
+#include "StimulusLane.h"
+#include "StimulusRankedCandidate.h"
+#include "StimulusRing.h"
+#include "StimulusBus/Data/Structs/StimulusBusConfig.h"
+#include "StimulusBus/Data/Structs/StimulusCategory.h"
 
 #include <atomic>
 #include <memory>

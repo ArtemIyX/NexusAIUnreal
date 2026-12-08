@@ -1,7 +1,7 @@
-#include "FStimulusBusState.h"
+#include "StimulusBusState.h"
 
-#include "FStimulusValidation.h"
-#include "StimulusBus/Data/Structs/FAmbientReplacement.h"
+#include "StimulusValidation.h"
+#include "StimulusBus/Data/Structs/AmbientReplacement.h"
 
 #include <algorithm>
 #include <cmath>

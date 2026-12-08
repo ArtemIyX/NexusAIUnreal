@@ -1,6 +1,6 @@
 #pragma once
 
-#include "StimulusBus/Data/Structs/FAmbientMessage.h"
+#include "StimulusBus/Data/Structs/AmbientMessage.h"
 
 namespace Nexus::StimulusBus
 {

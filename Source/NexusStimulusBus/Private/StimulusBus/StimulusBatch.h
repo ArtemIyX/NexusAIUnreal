@@ -1,8 +1,8 @@
 #pragma once
 
-#include "StimulusBus/Data/Structs/FAmbientMessage.h"
-#include "StimulusBus/Data/Structs/FStimulusEvent.h"
-#include "StimulusBus/Data/Structs/FStimulusFrameInfo.h"
+#include "StimulusBus/Data/Structs/AmbientMessage.h"
+#include "StimulusBus/Data/Structs/StimulusEvent.h"
+#include "StimulusBus/Data/Structs/StimulusFrameInfo.h"
 
 #include <cstddef>
 #include <vector>

@@ -1,8 +1,8 @@
-#include "FStimulusValidation.h"
+#include "StimulusValidation.h"
 
 #include "StimulusBus/Data/Enums/EStimulusFlag.h"
-#include "StimulusBus/Data/Structs/FStimulusCategory.h"
-#include "StimulusBus/Data/Structs/FStimulusInput.h"
+#include "StimulusBus/Data/Structs/StimulusCategory.h"
+#include "StimulusBus/Data/Structs/StimulusInput.h"
 
 #include <cmath>
 #include <limits>

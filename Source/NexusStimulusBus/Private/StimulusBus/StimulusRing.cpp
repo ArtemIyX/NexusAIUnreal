@@ -1,6 +1,6 @@
-#include "FStimulusRing.h"
+#include "StimulusRing.h"
 
-#include "StimulusBus/Data/Structs/FStimulusBusConfig.h"
+#include "StimulusBus/Data/Structs/StimulusBusConfig.h"
 #include "StimulusBus/StimulusLease.h"
 
 #include <cassert>

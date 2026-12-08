@@ -1,6 +1,6 @@
 #include "StimulusBus/StimulusBus.h"
 
-#include "FStimulusBusState.h"
+#include "StimulusBusState.h"
 #include "StimulusBus/StimulusConsumer.h"
 
 #include <new>

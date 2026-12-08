@@ -1,6 +1,6 @@
 #pragma once
 
-#include "FStimulusLaneRow.h"
+#include "StimulusLaneRow.h"
 
 namespace Nexus::StimulusBus
 {

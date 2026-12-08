@@ -1,6 +1,6 @@
-#include "FStimulusBurstState.h"
+#include "StimulusBurstState.h"
 
-#include "FStimulusValidation.h"
+#include "StimulusValidation.h"
 
 #include <algorithm>
 #include <cassert>

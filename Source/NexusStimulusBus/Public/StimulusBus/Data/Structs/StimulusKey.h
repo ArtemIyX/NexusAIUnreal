@@ -1,7 +1,7 @@
 #pragma once
 
 #include "StimulusBus/Data/StimulusIds.h"
-#include "StimulusBus/Data/Structs/FStimulusSource.h"
+#include "StimulusBus/Data/Structs/StimulusSource.h"
 
 namespace Nexus::StimulusBus
 {
