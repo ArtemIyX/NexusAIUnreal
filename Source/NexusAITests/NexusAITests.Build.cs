@@ -30,5 +30,9 @@ public class NexusAITests : ModuleRules
         );
         PrivateDependencyModuleNames.Add("NexusReservations");
         PrivateDependencyModuleNames.Add("NexusScheduler");
+        PrivateDependencyModuleNames.Add("NexusStimulusBus");
+        bool EnableStimulusBusInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
+            && System.Environment.GetEnvironmentVariable("NEXUSSTIMULUSBUS_INSIGHTS") == "1";
+        PrivateDefinitions.Add("NEXUSSTIMULUSBUS_INSIGHTS=" + (EnableStimulusBusInsights ? "1" : "0"));
     }
 }
