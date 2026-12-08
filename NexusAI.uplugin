@@ -68,6 +68,11 @@
 			"Name": "NexusScheduler",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NexusStimulusBus",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	]
 }

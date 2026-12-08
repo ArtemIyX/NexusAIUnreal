@@ -1,0 +1,71 @@
+#pragma once
+
+#include "EStimulusFrameState.h"
+#include "FStimulusBatch.h"
+#include "FStimulusCandidate.h"
+#include "FStimulusLane.h"
+#include "FStimulusRing.h"
+#include "StimulusBus/Data/Structs/FStimulusBusConfig.h"
+#include "StimulusBus/Data/Structs/FStimulusCategory.h"
+
+#include <atomic>
+#include <memory>
+#include <span>
+#include <vector>
+
+namespace Nexus::StimulusBus
+{
+struct FAmbientReplacement;
+
+class FStimulusBusState
+{
+public:
+	[[nodiscard]] static bool IsConfigValid(
+		const FStimulusBusConfig& Config, std::span<const FStimulusCategory> Categories) noexcept;
+	[[nodiscard]] EStimulusStatus Prepare(
+		const FStimulusBusConfig& InConfig, std::span<const FStimulusCategory> InCategories);
+	[[nodiscard]] EStimulusStatus BeginFrame(FStimulusFrameId Id, FStimulusTime PublicationTimeUs) noexcept;
+	[[nodiscard]] EStimulusStatus Emit(
+		FStimulusLaneId Lane, const FStimulusInput& Input, std::span<const std::byte> Payload) noexcept;
+	[[nodiscard]] EStimulusStatus EmitAmbient(const FAmbientMessage& Message) noexcept;
+	[[nodiscard]] EStimulusStatus ReplaceAmbient(const FAmbientReplacement& Replacement) noexcept;
+	[[nodiscard]] EStimulusStatus SealFrame() noexcept;
+	[[nodiscard]] EStimulusStatus TryPublish() noexcept;
+	[[nodiscard]] EStimulusStatus TryAcquireNext(FStimulusLease& OutLease) noexcept;
+	[[nodiscard]] EStimulusStatus DiscardFrame() noexcept;
+	[[nodiscard]] bool CanReinitialize() const noexcept;
+
+private:
+	[[nodiscard]] static bool IsEarlier(const FStimulusCandidate& Left, const FStimulusCandidate& Right) noexcept;
+	[[nodiscard]] static bool HasHigherRank(const FStimulusCandidate& Left, const FStimulusCandidate& Right) noexcept;
+	[[nodiscard]] const FStimulusCategory* FindCategory(FStimulusCategoryId Id) const noexcept;
+	[[nodiscard]] EStimulusStatus EmitToLane(
+		FStimulusLane& Lane, const FStimulusInput& Input, std::span<const std::byte> Payload) const noexcept;
+	[[nodiscard]] EStimulusStatus ValidateLanes() const noexcept;
+	[[nodiscard]] bool IsAmbientValid(const FAmbientMessage& Message) const noexcept;
+	[[nodiscard]] EStimulusStatus ReserveAmbient(FStimulusCount Count) noexcept;
+	[[nodiscard]] EStimulusStatus SealAmbient() noexcept;
+	static bool IsAmbientEarlier(const FAmbientMessage& Left, const FAmbientMessage& Right) noexcept;
+	void AppendAmbient(const FAmbientMessage& Message) noexcept;
+	[[nodiscard]] EStimulusStatus CollectCandidates() noexcept;
+	[[nodiscard]] EStimulusStatus BuildSealedBatch() noexcept;
+	void SelectCandidates() noexcept;
+	void PackEvents() noexcept;
+	void FinishFrame() noexcept;
+
+	FStimulusBusConfig Config;
+	std::unique_ptr<FStimulusLane[]> Lanes;
+	std::vector<FStimulusCategory> Categories;
+	std::vector<FStimulusCandidate> Candidates;
+	FStimulusBatch Sealed;
+	FStimulusRing Ring;
+	EStimulusFrameState Mode = EStimulusFrameState::Idle;
+	EStimulusStatus AmbientFailure = EStimulusStatus::Ok;
+	FStimulusFrameId LastFrame = 0;
+	FStimulusTime LastTimeUs = 0;
+	std::uint64_t DiscardedFrames = 0;
+	std::uint64_t RejectedFrames = 0;
+	bool bHasHistory = false;
+	std::atomic<bool> InvalidLane{false};
+};
+}
