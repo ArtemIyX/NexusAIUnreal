@@ -1,10 +1,10 @@
-#include "StimulusBatch.h"
-#include "StimulusRing.h"
+#include "StimulusBus/Frame/StimulusBatch.h"
+#include "StimulusBus/Transport/StimulusRing.h"
 #include "StimulusBus/Data/Structs/StimulusBusConfig.h"
 #include "StimulusBus/Data/Structs/StimulusCategory.h"
 #include "StimulusBus/StimulusBus.h"
-#include "StimulusBus/StimulusConsumer.h"
-#include "StimulusBus/StimulusLease.h"
+#include "StimulusBus/Consumer/StimulusConsumer.h"
+#include "StimulusBus/Consumer/StimulusLease.h"
 
 #include <array>
 #include <cstdio>

@@ -1,7 +1,7 @@
-#include "StimulusRing.h"
+#include "StimulusBus/Transport/StimulusRing.h"
 
 #include "StimulusBus/Data/Structs/StimulusBusConfig.h"
-#include "StimulusBus/StimulusLease.h"
+#include "StimulusBus/Consumer/StimulusLease.h"
 
 #include <cassert>
 

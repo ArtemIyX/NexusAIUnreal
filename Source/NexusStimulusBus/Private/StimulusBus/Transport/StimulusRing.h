@@ -1,6 +1,6 @@
 #pragma once
 
-#include "StimulusBatch.h"
+#include "StimulusBus/Frame/StimulusBatch.h"
 #include "StimulusBus/Data/Enums/EStimulusStatus.h"
 
 #include <atomic>

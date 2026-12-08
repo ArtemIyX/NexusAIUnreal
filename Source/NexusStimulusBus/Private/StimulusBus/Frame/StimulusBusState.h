@@ -1,11 +1,11 @@
 #pragma once
 
-#include "StimulusFrameState.h"
-#include "StimulusBatch.h"
-#include "StimulusCandidate.h"
-#include "StimulusLane.h"
-#include "StimulusRankedCandidate.h"
-#include "StimulusRing.h"
+#include "StimulusBus/Frame/StimulusFrameState.h"
+#include "StimulusBus/Frame/StimulusBatch.h"
+#include "StimulusBus/Frame/StimulusCandidate.h"
+#include "StimulusBus/Producer/StimulusLane.h"
+#include "StimulusBus/Frame/StimulusRankedCandidate.h"
+#include "StimulusBus/Transport/StimulusRing.h"
 #include "StimulusBus/Data/Structs/StimulusBusConfig.h"
 #include "StimulusBus/Data/Structs/StimulusCategory.h"
 

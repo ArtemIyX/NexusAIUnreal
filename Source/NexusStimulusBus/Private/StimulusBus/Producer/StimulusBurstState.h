@@ -1,6 +1,6 @@
 #pragma once
 
-#include "StimulusBurstGroup.h"
+#include "StimulusBus/Producer/StimulusBurstGroup.h"
 #include "StimulusBus/Data/Enums/EStimulusStatus.h"
 #include "StimulusBus/Data/Structs/StimulusBurstCategory.h"
 #include "StimulusBus/Data/Structs/StimulusBurstConfig.h"

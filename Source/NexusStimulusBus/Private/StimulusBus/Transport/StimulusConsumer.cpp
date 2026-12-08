@@ -1,4 +1,4 @@
-#include "StimulusBus/StimulusConsumer.h"
+#include "StimulusBus/Consumer/StimulusConsumer.h"
 
 #include "StimulusBus/StimulusBus.h"
 

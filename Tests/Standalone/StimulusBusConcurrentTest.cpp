@@ -3,8 +3,8 @@
 #include "StimulusBus/Data/Structs/StimulusEvent.h"
 #include "StimulusBus/Data/Structs/StimulusFrameInfo.h"
 #include "StimulusBus/StimulusBus.h"
-#include "StimulusBus/StimulusConsumer.h"
-#include "StimulusBus/StimulusLease.h"
+#include "StimulusBus/Consumer/StimulusConsumer.h"
+#include "StimulusBus/Consumer/StimulusLease.h"
 
 #include <array>
 #include <atomic>

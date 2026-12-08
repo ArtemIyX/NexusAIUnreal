@@ -1,7 +1,7 @@
 #include "StimulusBus/StimulusBus.h"
 
-#include "StimulusBusState.h"
-#include "StimulusBus/StimulusConsumer.h"
+#include "StimulusBus/Frame/StimulusBusState.h"
+#include "StimulusBus/Consumer/StimulusConsumer.h"
 
 #include <new>
 #include <stdexcept>

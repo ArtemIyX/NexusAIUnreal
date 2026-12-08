@@ -1,6 +1,6 @@
-#include "StimulusLane.h"
+#include "StimulusBus/Producer/StimulusLane.h"
 
-#include "StimulusValidation.h"
+#include "StimulusBus/Validation/StimulusValidation.h"
 
 #include <cassert>
 

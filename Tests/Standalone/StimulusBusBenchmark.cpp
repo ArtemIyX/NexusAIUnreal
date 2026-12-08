@@ -1,7 +1,7 @@
-#include "StimulusBusState.h"
+#include "StimulusBus/Frame/StimulusBusState.h"
 #include "StimulusBus/StimulusBus.h"
-#include "StimulusBus/StimulusConsumer.h"
-#include "StimulusBus/StimulusLease.h"
+#include "StimulusBus/Consumer/StimulusConsumer.h"
+#include "StimulusBus/Consumer/StimulusLease.h"
 
 #include <algorithm>
 #include <array>

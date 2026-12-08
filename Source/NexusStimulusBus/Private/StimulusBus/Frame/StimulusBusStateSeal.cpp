@@ -1,7 +1,7 @@
-#include "StimulusBusState.h"
+#include "StimulusBus/Frame/StimulusBusState.h"
 
-#include "StimulusValidation.h"
-#include "StimulusBusInsights.h"
+#include "StimulusBus/Validation/StimulusValidation.h"
+#include "StimulusBus/StimulusBusInsights.h"
 
 #include <algorithm>
 

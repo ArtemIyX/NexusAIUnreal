@@ -1,4 +1,4 @@
-#include "StimulusValidation.h"
+#include "StimulusBus/Validation/StimulusValidation.h"
 
 #include "StimulusBus/Data/Enums/EStimulusFlag.h"
 #include "StimulusBus/Data/Structs/StimulusCategory.h"

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "StimulusLaneRow.h"
+#include "StimulusBus/Producer/StimulusLaneRow.h"
 #include "StimulusBus/Data/Enums/EStimulusStatus.h"
 
 #include <atomic>

@@ -7,8 +7,8 @@
 #include "StimulusBus/Data/Structs/StimulusFrameInfo.h"
 #include "StimulusBus/Data/Structs/StimulusInput.h"
 #include "StimulusBus/StimulusBus.h"
-#include "StimulusBus/StimulusConsumer.h"
-#include "StimulusBus/StimulusLease.h"
+#include "StimulusBus/Consumer/StimulusConsumer.h"
+#include "StimulusBus/Consumer/StimulusLease.h"
 #include "ProfilingDebugging/MiscTrace.h"
 
 #include <array>

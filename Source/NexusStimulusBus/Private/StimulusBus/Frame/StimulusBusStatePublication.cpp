@@ -1,4 +1,4 @@
-#include "StimulusBusState.h"
+#include "StimulusBus/Frame/StimulusBusState.h"
 
 namespace Nexus::StimulusBus
 {

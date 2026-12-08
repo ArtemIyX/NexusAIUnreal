@@ -1,6 +1,6 @@
-#include "StimulusBus/StimulusBurstCoalescer.h"
+#include "StimulusBus/Producer/StimulusBurstCoalescer.h"
 
-#include "StimulusBurstState.h"
+#include "StimulusBus/Producer/StimulusBurstState.h"
 
 #include <new>
 #include <stdexcept>

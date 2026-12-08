@@ -1,6 +1,6 @@
-#include "StimulusBus/StimulusLease.h"
+#include "StimulusBus/Consumer/StimulusLease.h"
 
-#include "StimulusRing.h"
+#include "StimulusBus/Transport/StimulusRing.h"
 
 #include <utility>
 

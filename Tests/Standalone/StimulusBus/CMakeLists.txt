@@ -7,16 +7,18 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 get_filename_component(NEXUS_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 set(NEXUS_MODULE "${NEXUS_ROOT}/Source/NexusStimulusBus")
-file(GLOB NEXUS_SOURCES CONFIGURE_DEPENDS "${NEXUS_MODULE}/Private/StimulusBus/*.cpp")
+file(GLOB_RECURSE NEXUS_SOURCES CONFIGURE_DEPENDS "${NEXUS_MODULE}/Private/StimulusBus/*.cpp")
 
 add_library(NexusStimulusBus STATIC ${NEXUS_SOURCES})
 target_compile_features(NexusStimulusBus PUBLIC cxx_std_20)
-target_include_directories(NexusStimulusBus PUBLIC "${NEXUS_MODULE}/Public")
+target_include_directories(NexusStimulusBus
+    PUBLIC "${NEXUS_MODULE}/Public"
+    PRIVATE "${NEXUS_MODULE}/Private")
 target_link_libraries(NexusStimulusBus PRIVATE Threads::Threads)
 
 function(add_stimulus_executable target)
     add_executable(${target} "../${target}.cpp")
-    target_include_directories(${target} PRIVATE "${NEXUS_MODULE}/Private/StimulusBus")
+    target_include_directories(${target} PRIVATE "${NEXUS_MODULE}/Private")
     target_link_libraries(${target} PRIVATE NexusStimulusBus Threads::Threads)
 endfunction()
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "StimulusLaneRow.h"
+#include "StimulusBus/Producer/StimulusLaneRow.h"
 
 namespace Nexus::StimulusBus
 {
