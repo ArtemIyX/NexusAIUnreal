@@ -9,8 +9,8 @@ struct FAttentionResult
 {
 	EAttentionStatus Status = EAttentionStatus::Unprepared;
 	std::size_t InboxDropped = 0;
-	FAttentionLaneStats Reflex;
-	FAttentionLaneStats Cognitive;
+	FAttentionLaneStats Reflex{};
+	FAttentionLaneStats Cognitive{};
 
 	[[nodiscard]] bool operator==(const FAttentionResult&) const noexcept = default;
 };

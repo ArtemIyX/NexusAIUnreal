@@ -21,6 +21,7 @@ private:
 	[[nodiscard]] static bool TestRelease();
 	[[nodiscard]] static bool TestSaturation();
 	[[nodiscard]] static bool TestStartlePriority();
+	[[nodiscard]] static bool TestStartleInbox();
 	[[nodiscard]] static bool TestLateAndOverflow();
 };
 
@@ -125,6 +126,43 @@ bool FAttentionDelayTest::TestStartlePriority()
 		"rear startle uses raw priority in the reflex lane without altering the cognitive lane");
 }
 
+bool FAttentionDelayTest::TestStartleInbox()
+{
+	using F = FAttentionFixture;
+	FAttention Attention;
+	FAttentionListener Listener;
+	const std::array<FAttentionCategory, 3> Categories = F::Categories();
+	FAttentionProfile Profile = F::Profile(Categories);
+	Profile.NearInboxSlots = 1;
+	Profile.FarInboxSlots = 1;
+	if (!F::Check(Attention.Prepare(Profile) == EAttentionStatus::Ok
+					  && Listener.Prepare(Attention, {F::Binding.Listener}).Status == EAttentionStatus::Ok,
+			"prepare saturated startle inbox"))
+	{
+		return false;
+	}
+	std::array<FAttentionCue, 2> Incoming{F::Cue(1), F::Cue(2)};
+	Incoming[0].ExplanationFactor = 0.8;
+	Incoming[1].Category = F::StartleId;
+	Incoming[1].Direction = F::Rear;
+	Incoming[1].Distance = FAttentionDistance{1.0, 5.0};
+	FAttentionSnapshot Focused = F::Snapshot(0);
+	Focused.FocusDirection = F::Front;
+	Focused.FocusStrength = 1.0;
+	Focused.CognitiveLoad = 1.0;
+	std::array<FAttentionDiagnostic, 2> Diagnostics{};
+	const FAttentionResult Submitted = Listener.Submit({Focused, Incoming, Diagnostics});
+	std::array<FAttentionReflex, 1> Reflex{};
+	std::array<FAttentionCognitive, 1> Cognitive{};
+	const FAttentionResult Released = Listener.Release({F::Binding, F::CognitiveUs, true, true, Reflex, Cognitive});
+	return F::Check(Submitted.Status == EAttentionStatus::Ok && Submitted.InboxDropped == 1
+						&& Diagnostics[0].Score.Effective > 0.0
+						&& Diagnostics[0].Score.Effective < Diagnostics[1].Score.Raw
+						&& Diagnostics[1].Score.Effective == 0.0 && Released.Reflex.Released == 1
+						&& Released.Cognitive.Released == 0 && Reflex[0].Cue.Ordinal == 2 && Reflex[0].bMayInterrupt,
+		"rear startle bypasses focus under shared inbox pressure");
+}
+
 bool FAttentionDelayTest::TestLateAndOverflow()
 {
 	using F = FAttentionFixture;
@@ -162,7 +200,7 @@ bool FAttentionDelayTest::TestLateAndOverflow()
 
 bool FAttentionDelayTest::Run()
 {
-	return TestRelease() && TestSaturation() && TestStartlePriority() && TestLateAndOverflow();
+	return TestRelease() && TestSaturation() && TestStartlePriority() && TestStartleInbox() && TestLateAndOverflow();
 }
 }
 

@@ -56,8 +56,13 @@ void FAttentionListenerStorage::QueueAdmission(const FAttentionAdmission& Entry,
 bool FAttentionListenerStorage::IsInboxBefore(
 	const FAttentionAdmission& Left, const FAttentionAdmission& Right) noexcept
 {
-	const double LeftRank = Left.Score.Effective;
-	const double RightRank = Right.Score.Effective;
+	// A startle bypasses focus at admission as well as when competing for the reflex lane.
+	const double LeftRank = Left.Score.Band == EAttentionBand::Startle
+							  ? (std::max)(Left.Score.Raw, Left.Score.Effective)
+							  : Left.Score.Effective;
+	const double RightRank = Right.Score.Band == EAttentionBand::Startle
+							   ? (std::max)(Right.Score.Raw, Right.Score.Effective)
+							   : Right.Score.Effective;
 	if (LeftRank != RightRank)
 	{
 		return LeftRank > RightRank;
