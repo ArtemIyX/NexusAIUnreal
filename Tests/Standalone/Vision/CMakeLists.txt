@@ -1,0 +1,32 @@
+cmake_minimum_required(VERSION 3.20)
+project(NexusVision LANGUAGES CXX)
+
+include(CTest)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+get_filename_component(NEXUS_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+set(NEXUS_VISION "${NEXUS_ROOT}/Source/NexusVision")
+set(VISION_PRIVATE "${NEXUS_VISION}/Private/Vision")
+
+function(vision_precise target)
+   if(MSVC)
+       target_compile_options(${target} PRIVATE /fp:strict /W4)
+   else()
+       target_compile_options(${target} PRIVATE -fno-fast-math -ffp-contract=off -Wall -Wextra -Wpedantic)
+   endif()
+endfunction()
+
+add_library(NexusVision STATIC
+   "${VISION_PRIVATE}/Vision.cpp"
+   "${VISION_PRIVATE}/VisionMath.cpp"
+   "${VISION_PRIVATE}/VisionStorage.cpp"
+   "${VISION_PRIVATE}/VisionTrace.cpp"
+   "${VISION_PRIVATE}/VisionInsights.cpp"
+   "${VISION_PRIVATE}/Selection/VisionCandidates.cpp"
+   "${VISION_PRIVATE}/Selection/VisionSelection.cpp"
+   "${VISION_PRIVATE}/Scheduling/VisionScheduling.cpp"
+   "${VISION_PRIVATE}/Scheduling/VisionResults.cpp"
+   "${VISION_PRIVATE}/Detection/VisionDetection.cpp")
+target_compile_features(NexusVision PUBLIC cxx_std_20)
+target_include_directories(NexusVision PUBLIC "${NEXUS_VISION}/Public" PRIVATE "${VISION_PRIVATE}")
+vision_precise(NexusVision)
