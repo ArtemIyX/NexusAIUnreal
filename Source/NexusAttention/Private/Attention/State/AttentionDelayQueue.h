@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../AttentionInsights.h"
 #include "Attention/Data/AttentionTypes.h"
 #include "Attention/Data/Structs/AttentionLaneStats.h"
 
@@ -27,6 +28,7 @@ public:
 			Queue.push_back(Entry);
 			return;
 		}
+		NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_QueueFullOffer);
 		if (Index != nullptr && Capacity >= MinIndexedCapacity && Index->capacity() >= Capacity)
 		{
 			InsertIndexed(Queue, Entry, Stats, *Index);
@@ -35,11 +37,13 @@ public:
 		typename std::vector<FEntry>::iterator Weakest;
 		bool bShouldReplace;
 		{
+			NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_QueueCheckLinear);
 			Weakest = std::max_element(Queue.begin(), Queue.end(), IsHigherPriority<FEntry>);
 			bShouldReplace = Weakest != Queue.end() && IsHigherPriority(Entry, *Weakest);
 		}
 		if (bShouldReplace)
 		{
+			NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_QueueReplaceLinear);
 			*Weakest = Entry;
 			++Stats.Replaced;
 			return;
@@ -109,18 +113,21 @@ private:
 		const FIndexOrder<FEntry> Order(Queue);
 		if (Index.empty())
 		{
+			NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_QueueBuildIndex);
 			Index.resize(Queue.size());
 			std::iota(Index.begin(), Index.end(), std::size_t{0});
 			std::make_heap(Index.begin(), Index.end(), Order);
 		}
 		const std::size_t Weakest = Index.front();
 		{
+			NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_QueueCheckIndexed);
 			if (!IsHigherPriority(Entry, Queue[Weakest]))
 			{
 				++Stats.Dropped;
 				return;
 			}
 		}
+		NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_QueueReplaceIndexed);
 		Queue[Weakest] = Entry;
 		SiftRootDown(Index, Weakest, Order);
 		++Stats.Replaced;

@@ -16,6 +16,10 @@ public class NexusAttention : ModuleRules
             && System.Environment.GetEnvironmentVariable("NEXUSATTENTION_INSIGHTS") == "1";
         PrivateDefinitions.Add("NEXUSATTENTION_INSIGHTS=" + (EnableInsights ? "1" : "0"));
 
+        bool EnableDetails = EnableInsights
+            && System.Environment.GetEnvironmentVariable("NEXUSATTENTION_INSIGHTS_DETAIL") == "1";
+        PrivateDefinitions.Add("NEXUSATTENTION_INSIGHTS_DETAIL=" + (EnableDetails ? "1" : "0"));
+
         if (Target.LinkType == TargetLinkType.Modular)
         {
             PublicDefinitions.Add("NEXUSATTENTION_SHARED=1");

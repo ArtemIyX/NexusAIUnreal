@@ -1,5 +1,7 @@
 #include "AttentionScoring.h"
 
+#include "../AttentionInsights.h"
+
 #include "AttentionGeometry.h"
 #include "AttentionRules.h"
 #include "AttentionScoringContext.h"
@@ -25,6 +27,7 @@ FAttentionScore FAttentionScoring::Score(const FAttentionProfile& Profile, const
 FAttentionScoringContext FAttentionScoring::Prepare(
 	const FAttentionProfile& Profile, const FAttentionSnapshot& Snapshot) noexcept
 {
+	NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_PrepareScoring);
 	FAttentionScoringContext Context{Profile, Snapshot};
 	if (Snapshot.Heading && FAttentionGeometry::HasHorizontalDirection(*Snapshot.Heading))
 	{
@@ -46,6 +49,7 @@ FAttentionScoringContext FAttentionScoring::Prepare(
 
 const FAttentionDirection* FAttentionScoring::GetHorizontalCue(const FAttentionCue& Cue) noexcept
 {
+	NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_HorizontalCue);
 	return Cue.Direction && FAttentionGeometry::HasHorizontalDirection(*Cue.Direction) ? &*Cue.Direction : nullptr;
 }
 
@@ -53,18 +57,24 @@ FAttentionScore FAttentionScoring::ScorePrepared(const FAttentionScoringContext&
 	const FAttentionCategory& Category, const FAttentionScoreRequest& Request, const EAttentionQuadrant Quadrant,
 	const FAttentionDirection* const Direction) noexcept
 {
+	NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_Score);
 	FAttentionScore Scores;
 	Scores.Status = EAttentionStatus::Ok;
 	Scores.Quadrant = Quadrant;
-	Scores.SnrFactor = EvaluateCurve(Category.Snr, Request.Cue.SnrDb);
-	Scores.ProximityFactor = Request.Cue.Distance ? EvaluateCurve(Category.Proximity, Request.Cue.Distance->MaxMetres)
-												  : Category.Proximity.MissingFactor;
+	{
+		NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_Curves);
+		Scores.SnrFactor = EvaluateCurve(Category.Snr, Request.Cue.SnrDb);
+		Scores.ProximityFactor = Request.Cue.Distance
+								   ? EvaluateCurve(Category.Proximity, Request.Cue.Distance->MaxMetres)
+								   : Category.Proximity.MissingFactor;
+	}
 	Scores.NoveltyFactor = 1.0 - static_cast<double>(Request.Habituation) / FAttentionRules::MaxHabituation;
 	Scores.ExplanationFactor = Request.Cue.ExplanationFactor;
 	Scores.Raw = Category.Prior * Category.Onset * Scores.SnrFactor * Scores.ProximityFactor * Scores.NoveltyFactor
 			   * Scores.ExplanationFactor;
 	if (Context.Focus != nullptr && Direction != nullptr)
 	{
+		NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_FocusGeometry);
 		const bool bIsInside = FAttentionGeometry::Dot(*Context.Focus, *Direction) >= Context.Profile.FocusConeCosine;
 		Scores.FocusGain = bIsInside ? Context.InsideGain : Context.OutsideGain;
 	}

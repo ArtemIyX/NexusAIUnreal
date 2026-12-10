@@ -1,5 +1,7 @@
 #include "AttentionPrepared.h"
 
+#include "../AttentionInsights.h"
+
 #include "AttentionRules.h"
 #include <algorithm>
 #include <cmath>
@@ -22,6 +24,7 @@ const FAttentionProfile& FAttentionPrepared::GetProfile() const noexcept
 
 const FAttentionCategory* FAttentionPrepared::FindCategory(const FAttentionCategoryId Id) const noexcept
 {
+	NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_LookupCategory);
 	const std::vector<FAttentionCategory>::const_iterator Found =
 		std::lower_bound(Categories.begin(), Categories.end(), Id, IsCategoryBeforeId);
 	return Found != Categories.end() && Found->Id == Id ? &*Found : nullptr;

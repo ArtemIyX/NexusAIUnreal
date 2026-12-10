@@ -23,6 +23,7 @@ namespace Nexus::Attention
 FAttentionResult FAttentionListenerStorage::Submit(const FAttentionSubmitRequest& Request) noexcept
 {
 	NEXUSATTENTION_CPU_SCOPE(NexusAttention_Submit);
+	NEXUSATTENTION_DETAIL_SUBMIT();
 	const EAttentionStatus Status = ValidateSubmit(Request);
 	if (Status != EAttentionStatus::Ok)
 	{
@@ -34,6 +35,7 @@ FAttentionResult FAttentionListenerStorage::Submit(const FAttentionSubmitRequest
 		Admissions.clear();
 		return {Built};
 	}
+	NEXUSATTENTION_DETAIL_RECORD_REUSE(Admissions);
 	// The entire request is now valid. Everything below uses only reserved storage.
 	for (std::size_t Index = 0; Index < Admissions.size() && !Request.Diagnostics.empty(); ++Index)
 	{
@@ -86,6 +88,7 @@ EAttentionStatus FAttentionListenerStorage::BuildAdmissions(const FAttentionSubm
 		NEXUSATTENTION_CPU_SCOPE(NexusAttention_OrderAndDeduplicate);
 		bool bNeedsReorder = false;
 		{
+			NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_ConstructAdmissions);
 			const FAttentionCue* Previous = nullptr;
 			for (const FAttentionCue& Cue : Request.Cues)
 			{
@@ -106,6 +109,7 @@ EAttentionStatus FAttentionListenerStorage::BuildAdmissions(const FAttentionSubm
 		}
 		if (bNeedsReorder)
 		{
+			NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_ReorderAdmissions);
 			std::sort(Admissions.begin(), Admissions.end(), IsCueBefore);
 			if (HasDuplicateAdmission())
 			{

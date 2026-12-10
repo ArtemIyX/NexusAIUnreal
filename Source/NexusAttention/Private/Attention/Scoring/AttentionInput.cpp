@@ -1,5 +1,7 @@
 #include "AttentionPrepared.h"
 
+#include "../AttentionInsights.h"
+
 #include "AttentionGeometry.h"
 #include "AttentionRules.h"
 #include "Attention/Data/Structs/AttentionCue.h"
@@ -21,6 +23,7 @@ bool FAttentionPrepared::IsValidSnapshot(const FAttentionSnapshot& Snapshot) noe
 
 bool FAttentionPrepared::IsValidCue(const FAttentionCue& Cue, const FAttentionTimeUs SampleUs) noexcept
 {
+	NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_ValidateCue);
 	using FRules = FAttentionRules;
 	return Cue.Key.Modality <= EAttentionModality::Smell && Cue.ArrivalUs <= SampleUs && FRules::IsNumeric(Cue.SnrDb)
 		&& FRules::IsUnitFactor(Cue.ExplanationFactor) && (!Cue.Direction || FAttentionGeometry::IsUnit(*Cue.Direction))

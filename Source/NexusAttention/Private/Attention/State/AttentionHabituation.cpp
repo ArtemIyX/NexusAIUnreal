@@ -12,6 +12,7 @@ namespace Nexus::Attention
 FAttentionHabituation FAttentionListenerStorage::Recover(
 	const FAttentionBucket& Bucket, const FAttentionTimeUs NowUs) const noexcept
 {
+	NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_RecoverHabituation);
 	const FAttentionTimeUs Elapsed = NowUs - Bucket.LastStimulationUs;
 	const FAttentionTimeUs Recovery = Profile->GetProfile().HabituationRecoveryUs;
 	if (Elapsed >= Recovery)

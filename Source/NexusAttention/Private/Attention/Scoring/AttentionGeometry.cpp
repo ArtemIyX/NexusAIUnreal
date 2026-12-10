@@ -1,5 +1,7 @@
 #include "AttentionGeometry.h"
 
+#include "../AttentionInsights.h"
+
 #include "AttentionRules.h"
 #include "Attention/Data/Structs/AttentionDirection.h"
 
@@ -20,6 +22,7 @@ bool FAttentionGeometry::IsUnit(const FAttentionDirection& Direction) noexcept
 EAttentionQuadrant FAttentionGeometry::GetQuadrant(
 	const FAttentionDirection* const Heading, const FAttentionDirection* const Direction) noexcept
 {
+	NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_QuadrantGeometry);
 	if (Heading == nullptr || Direction == nullptr)
 	{
 		return EAttentionQuadrant::Unknown;

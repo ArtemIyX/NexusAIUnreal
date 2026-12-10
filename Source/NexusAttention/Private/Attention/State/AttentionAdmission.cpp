@@ -26,8 +26,10 @@ void FAttentionListenerStorage::Admit(const FAttentionSnapshot& Snapshot, FAtten
 		NEXUSATTENTION_CPU_SCOPE(NexusAttention_RankInbox);
 		std::vector<FAttentionAdmission>::iterator EligibleEnd;
 		{
+			NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_CompactEligible);
 			EligibleEnd = std::partition(Admissions.begin(), Admissions.end(), HasResponse);
 		}
+		NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_RankEligible);
 		const std::size_t Eligible = static_cast<std::size_t>(EligibleEnd - Admissions.begin());
 		KeptEnd = EligibleEnd;
 		if (Eligible > Capacity)
@@ -55,6 +57,7 @@ void FAttentionListenerStorage::AdmitTiny(const std::size_t Capacity, FAttention
 	std::size_t Count = 0;
 	{
 		NEXUSATTENTION_CPU_SCOPE(NexusAttention_RankInbox);
+		NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_RankTinyInbox);
 		std::size_t Eligible = 0;
 		for (const FAttentionAdmission& Entry : Admissions)
 		{
@@ -96,6 +99,7 @@ void FAttentionListenerStorage::AdmitTiny(const std::size_t Capacity, FAttention
 
 void FAttentionListenerStorage::QueueAdmission(const FAttentionAdmission& Entry, FAttentionResult& Result) noexcept
 {
+	NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_QueueLaneDispatch);
 	const FAttentionCue& Cue = *Entry.Cue;
 	const FAttentionScore& Score = Entry.Score;
 	const bool bIsStartle = Score.Band == EAttentionBand::Startle;
