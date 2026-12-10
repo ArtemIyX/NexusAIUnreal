@@ -47,4 +47,6 @@ if(BUILD_TESTING)
    vision_precise(VisionBenchmark)
    target_sources(VisionAllocationTest PRIVATE "${ALLOCATION_PROBE}/AttentionAllocationProbe.cpp")
    target_include_directories(VisionAllocationTest PRIVATE "${ALLOCATION_PROBE}")
+   add_test(NAME VisionTruthIsolation
+       COMMAND "${CMAKE_COMMAND}" "-DNEXUS_ROOT=${NEXUS_ROOT}" -P "${CMAKE_CURRENT_LIST_DIR}/CheckVisionIsolation.cmake")
 endif()
