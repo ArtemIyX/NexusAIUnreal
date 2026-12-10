@@ -83,6 +83,11 @@
 			"Name": "NexusAttention",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NexusVision",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	]
 }
