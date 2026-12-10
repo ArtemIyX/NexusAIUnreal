@@ -1,0 +1,269 @@
+#include "AttentionFixture.h"
+
+#include "Attention/Data/Structs/AttentionDiagnostic.h"
+#include "Attention/Data/Structs/AttentionReleaseRequest.h"
+#include "Attention/Data/Structs/AttentionReflex.h"
+#include "Attention/Data/Structs/AttentionResult.h"
+#include "Attention/Data/Structs/AttentionSubmitRequest.h"
+
+#include <array>
+
+namespace Nexus::Attention::Tests
+{
+class FAttentionStateTest
+{
+public:
+	[[nodiscard]] static bool Run();
+
+private:
+	[[nodiscard]] static bool TestSameTick();
+	[[nodiscard]] static bool TestRecovery();
+	[[nodiscard]] static bool TestInvalidRequests();
+	[[nodiscard]] static bool TestRebind();
+	[[nodiscard]] static bool TestProfileRevision();
+	[[nodiscard]] static bool TestInboxPermutation();
+};
+
+bool FAttentionStateTest::TestSameTick()
+{
+	using F = FAttentionFixture;
+	FAttention Attention;
+	FAttentionListener Listener;
+	if (!F::Prepare(Attention, Listener))
+	{
+		return false;
+	}
+
+	std::array<FAttentionCue, 2> Same{F::Cue(2), F::Cue(1)};
+	Same[0].ExplanationFactor = 0.1;
+	Same[1].ExplanationFactor = 0.1;
+	const FAttentionSnapshot First = F::Snapshot(0);
+	std::array<FAttentionDiagnostic, 2> Initial{};
+	const FAttentionResult Result = Listener.Submit({First, Same, Initial});
+	const std::uint64_t FirstDigest = Listener.GetStateDigest();
+	const FAttentionResult Duplicate = Listener.Submit({First, Same});
+	if (!F::Check(Result.Status == EAttentionStatus::Ok && Duplicate.Status == EAttentionStatus::DuplicateTick
+					  && FirstDigest == Listener.GetStateDigest(),
+			"same successful tick cannot double-update"))
+	{
+		return false;
+	}
+
+	std::array<FAttentionCue, 2> Next{F::Cue(3), F::Cue(4)};
+	Next[1].Direction = F::Rear;
+	std::array<FAttentionDiagnostic, 2> After{};
+	const FAttentionResult Later = Listener.Submit({F::Snapshot(1), Next, After});
+	return F::Check(Initial[0].Key.Ordinal == 1 && Initial[1].Key.Ordinal == 2 && Initial[0].Score == Initial[1].Score
+						&& Initial[0].Score.Band == EAttentionBand::None && Initial[0].Score.NoveltyFactor == 1.0,
+			   "both below-notice cues score from the same frozen bucket, in canonical order")
+		&& F::Check(Later.Status == EAttentionStatus::Ok && After[0].Score.NoveltyFactor == 0.0
+						&& After[1].Score.NoveltyFactor == 1.0,
+			"below-notice repetition saturates only its quadrant");
+}
+
+bool FAttentionStateTest::TestRecovery()
+{
+	using F = FAttentionFixture;
+	FAttention Attention;
+	FAttentionListener Long;
+	FAttentionListener Short;
+	if (!F::Prepare(Attention, Long)
+		|| !F::Check(Short.Prepare(Attention, {F::Binding.Listener}).Status == EAttentionStatus::Ok,
+			"bind recovery comparison listener"))
+	{
+		return false;
+	}
+
+	const std::array<FAttentionCue, 1> First{F::Cue(1)};
+	const std::array<FAttentionCue, 1> Next{F::Cue(2)};
+	if (!F::Check(Long.Submit({F::Snapshot(0), First}).Status == EAttentionStatus::Ok
+					  && Short.Submit({F::Snapshot(0), First}).Status == EAttentionStatus::Ok,
+			"seed habituation"))
+	{
+		return false;
+	}
+	constexpr FAttentionTimeUs StepUs = 123'457;
+	constexpr std::size_t Steps = 24;
+	for (std::size_t Index = 1; Index < Steps; ++Index)
+	{
+		if (!F::Check(Short.Submit({F::Snapshot(Index * StepUs), {}}).Status == EAttentionStatus::Ok,
+				"advance empty short steps"))
+		{
+			return false;
+		}
+	}
+
+	const FAttentionSnapshot End = F::Snapshot(Steps * StepUs);
+	std::array<FAttentionDiagnostic, 1> LongOutput{};
+	std::array<FAttentionDiagnostic, 1> ShortOutput{};
+	const FAttentionResult LongResult = Long.Submit({End, Next, LongOutput});
+	const FAttentionResult ShortResult = Short.Submit({End, Next, ShortOutput});
+	// Independent expected fixed-point value after 2,962,968 us at 45 s recovery.
+	constexpr double ExpectedNovelty = 1.0 - 28'453.0 / 65'535.0;
+	return F::Check(LongResult.Status == EAttentionStatus::Ok && ShortResult == LongResult && ShortOutput == LongOutput
+						&& LongOutput[0].Score.NoveltyFactor == ExpectedNovelty
+						&& Short.GetStateDigest() == Long.GetStateDigest(),
+		"fractional recovery is partition independent and state digests agree");
+}
+
+bool FAttentionStateTest::TestInvalidRequests()
+{
+	using F = FAttentionFixture;
+	FAttention Attention;
+	FAttentionListener Listener;
+	if (!F::Prepare(Attention, Listener, {F::Binding.Listener, 2, 1, 1}))
+	{
+		return false;
+	}
+
+	const FAttentionSnapshot Initial = F::Snapshot(10);
+	std::array<FAttentionDiagnostic, 1> Output{};
+	std::array<FAttentionCue, 3> Input{F::Cue(5), F::Cue(5), F::Cue(7)};
+	const std::span<const FAttentionCue> Pair = std::span<const FAttentionCue>(Input).first(2);
+	const std::uint64_t Before = Listener.GetStateDigest();
+	const std::array<FAttentionDiagnostic, 1> Sentinel = Output;
+	const FAttentionResult Cap = Listener.Submit({Initial, Input});
+	const FAttentionResult Short = Listener.Submit({Initial, Pair, Output});
+	const FAttentionResult Duplicate = Listener.Submit({Initial, Pair});
+	Input[1] = F::Cue(6);
+	Input[1].ArrivalUs = 11;
+	const FAttentionResult Future = Listener.Submit({Initial, Pair});
+	if (!F::Check(Cap.Status == EAttentionStatus::IngressCapacity && Short.Status == EAttentionStatus::OutputCapacity
+					  && Duplicate.Status == EAttentionStatus::DuplicateCue
+					  && Future.Status == EAttentionStatus::InvalidCue && Listener.GetStateDigest() == Before
+					  && Output == Sentinel,
+			"invalid submits leave digest and output untouched"))
+	{
+		return false;
+	}
+	const FAttentionResult Retry = Listener.Submit({Initial, Pair.first(1), Output});
+	const FAttentionResult Regression = Listener.Submit({F::Snapshot(9), {}});
+	return F::Check(Retry.Status == EAttentionStatus::Ok && Output.front().Key.Ordinal == 5
+						&& Regression.Status == EAttentionStatus::ClockRegression,
+		"failed request can be retried on its original tick");
+}
+
+bool FAttentionStateTest::TestRebind()
+{
+	using F = FAttentionFixture;
+	FAttentionListener Listener;
+	{
+		FAttention Temporary;
+		if (!F::Prepare(Temporary, Listener))
+		{
+			return false;
+		}
+	}
+	const std::array<FAttentionCue, 1> Cues{F::Cue(1)};
+	const FAttentionResult Initial = Listener.Submit({F::Snapshot(4), Cues});
+	FAttention Next;
+	const std::array<FAttentionCategory, 3> Cats = F::Categories();
+	FAttentionProfile Profile = F::Profile(Cats);
+	Profile.Revision = 2;
+	if (!F::Check(Initial.Status == EAttentionStatus::Ok && Next.Prepare(Profile) == EAttentionStatus::Ok,
+			"bound profile survives evaluator destruction"))
+	{
+		return false;
+	}
+
+	const FAttentionResult Reset = Listener.Prepare(Next, {{F::Binding.Listener.Id, 2}});
+	const std::uint64_t Digest = Listener.GetStateDigest();
+	const FAttentionResult Old = Listener.Submit({F::Snapshot(5), Cues});
+	const FAttentionResult Regress = Listener.Prepare(Next, {F::Binding.Listener});
+	FAttentionSnapshot Snapshot = F::Snapshot(0);
+	Snapshot.Binding = {{F::Binding.Listener.Id, 2}, 2};
+	std::array<FAttentionDiagnostic, 1> Diagnostic{};
+	if (!F::Check(Reset.Status == EAttentionStatus::Ok && Reset.Reflex.ExpiredGeneration == 1
+					  && Reset.Cognitive.ExpiredGeneration == 1 && Old.Status == EAttentionStatus::StaleBinding
+					  && Regress.Status == EAttentionStatus::StaleBinding && Listener.GetStateDigest() == Digest,
+			"respawn expires queued work and a stale binding cannot mutate it"))
+	{
+		return false;
+	}
+	return F::Check(Listener.Submit({Snapshot, Cues, Diagnostic}).Status == EAttentionStatus::Ok
+						&& Diagnostic.front().Score.NoveltyFactor == 1.0,
+		"respawn resets habituation");
+}
+
+bool FAttentionStateTest::TestProfileRevision()
+{
+	using F = FAttentionFixture;
+	FAttention Attention;
+	FAttentionListener Listener;
+	if (!F::Prepare(Attention, Listener))
+	{
+		return false;
+	}
+	constexpr FAttentionTimeUs Tick = 10;
+	const std::array<FAttentionCue, 1> Cues{F::Cue(1)};
+	if (!F::Check(Listener.Submit({F::Snapshot(Tick), Cues}).Status == EAttentionStatus::Ok, "queue old profile work"))
+	{
+		return false;
+	}
+
+	const std::array<FAttentionCategory, 3> Cats = F::Categories();
+	FAttentionProfile Revised = F::Profile(Cats);
+	Revised.Revision = 2;
+	if (!F::Check(Attention.Prepare(Revised) == EAttentionStatus::Ok, "prepare later profile"))
+	{
+		return false;
+	}
+	const FAttentionResult Bind = Listener.Prepare(Attention, {F::Binding.Listener});
+	FAttentionSnapshot NewSnapshot = F::Snapshot(Tick);
+	NewSnapshot.Binding.ProfileRevision = Revised.Revision;
+	const FAttentionResult Duplicate = Listener.Submit({NewSnapshot, Cues});
+	--NewSnapshot.SampleUs;
+	const FAttentionResult Regression = Listener.Submit({NewSnapshot, Cues});
+	NewSnapshot.SampleUs = Tick + 1;
+	std::array<FAttentionDiagnostic, 1> Diagnostic{};
+	const FAttentionResult Fresh = Listener.Submit({NewSnapshot, Cues, Diagnostic});
+	return F::Check(Bind.Status == EAttentionStatus::Ok && Bind.Reflex.ClearedOnRebind == 1
+						&& Bind.Cognitive.ClearedOnRebind == 1 && Duplicate.Status == EAttentionStatus::DuplicateTick
+						&& Regression.Status == EAttentionStatus::ClockRegression
+						&& Fresh.Status == EAttentionStatus::Ok && Diagnostic.front().Score.NoveltyFactor == 1.0,
+		"profile rebind clears old queued work and habituation but preserves the live listener timeline");
+}
+
+bool FAttentionStateTest::TestInboxPermutation()
+{
+	using F = FAttentionFixture;
+	FAttention Attention;
+	const std::array<FAttentionCategory, 3> Cats = F::Categories();
+	FAttentionProfile Profile = F::Profile(Cats);
+	Profile.NearInboxSlots = 1;
+	Profile.FarInboxSlots = 1;
+	FAttentionListener Ascending;
+	FAttentionListener Descending;
+	if (!F::Check(Attention.Prepare(Profile) == EAttentionStatus::Ok
+					  && Ascending.Prepare(Attention, {F::Binding.Listener}).Status == EAttentionStatus::Ok
+					  && Descending.Prepare(Attention, {F::Binding.Listener}).Status == EAttentionStatus::Ok,
+			"prepare single-slot inboxes"))
+	{
+		return false;
+	}
+	const FAttentionSnapshot Snapshot = F::Snapshot(0);
+	const std::array<FAttentionCue, 2> Early{F::Cue(1), F::Cue(2)};
+	const std::array<FAttentionCue, 2> Reverse{Early[1], Early[0]};
+	const FAttentionResult A = Ascending.Submit({Snapshot, Early});
+	const FAttentionResult B = Descending.Submit({Snapshot, Reverse});
+	std::array<FAttentionReflex, 1> Left{};
+	std::array<FAttentionReflex, 1> Right{};
+	const FAttentionResult LeftRelease = Ascending.Release({F::Binding, F::ReflexUs, true, false, Left});
+	const FAttentionResult RightRelease = Descending.Release({F::Binding, F::ReflexUs, true, false, Right});
+	return F::Check(A.Status == EAttentionStatus::Ok && A == B && A.InboxDropped == 1 && LeftRelease == RightRelease
+						&& LeftRelease.Reflex.Released == 1 && Left == Right && Left.front().Cue.Ordinal == 1
+						&& Ascending.GetStateDigest() == Descending.GetStateDigest(),
+		"inbox ties retain lowest canonical key independently of input traversal");
+}
+
+bool FAttentionStateTest::Run()
+{
+	return TestSameTick() && TestRecovery() && TestInvalidRequests() && TestRebind() && TestProfileRevision()
+		&& TestInboxPermutation();
+}
+}
+
+int main()
+{
+	return Nexus::Attention::Tests::FAttentionStateTest::Run() ? 0 : 1;
+}

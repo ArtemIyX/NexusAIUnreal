@@ -1,0 +1,172 @@
+#include "AttentionFixture.h"
+
+#include "Attention/Data/Structs/AttentionCognitive.h"
+#include "Attention/Data/Structs/AttentionDiagnostic.h"
+#include "Attention/Data/Structs/AttentionReflex.h"
+#include "Attention/Data/Structs/AttentionReleaseRequest.h"
+#include "Attention/Data/Structs/AttentionResult.h"
+#include "Attention/Data/Structs/AttentionSubmitRequest.h"
+
+#include <array>
+#include <limits>
+
+namespace Nexus::Attention::Tests
+{
+class FAttentionDelayTest
+{
+public:
+	[[nodiscard]] static bool Run();
+
+private:
+	[[nodiscard]] static bool TestRelease();
+	[[nodiscard]] static bool TestSaturation();
+	[[nodiscard]] static bool TestStartlePriority();
+	[[nodiscard]] static bool TestLateAndOverflow();
+};
+
+bool FAttentionDelayTest::TestRelease()
+{
+	using F = FAttentionFixture;
+	FAttention Attention;
+	FAttentionListener Listener;
+	if (!F::Prepare(Attention, Listener))
+	{
+		return false;
+	}
+	const std::array<FAttentionCue, 2> Cues{F::Cue(2), F::Cue(1)};
+	const FAttentionResult Submitted = Listener.Submit({F::Snapshot(0), Cues});
+	std::array<FAttentionReflex, 2> Reflex{};
+	std::array<FAttentionCognitive, 2> Cognitive{};
+	const FAttentionResult Early = Listener.Release({F::Binding, F::ReflexUs - 1, true, true, Reflex, Cognitive});
+	const std::uint64_t Before = Listener.GetStateDigest();
+	const FAttentionResult Short = Listener.Release({F::Binding, F::CognitiveUs, true, true, Reflex, {}});
+	if (!F::Check(Submitted.Status == EAttentionStatus::Ok && Early.Status == EAttentionStatus::Ok
+					  && Early.Reflex.Released == 0 && Early.Reflex.Deferred == 2 && Early.Cognitive.Deferred == 2
+					  && Short.Status == EAttentionStatus::OutputCapacity && Listener.GetStateDigest() == Before
+					  && Reflex[0] == FAttentionReflex{},
+			"short cognitive span cannot drain reflexes or advance clock"))
+	{
+		return false;
+	}
+	const FAttentionResult ReflexDue = Listener.Release({F::Binding, F::ReflexUs, true, true, Reflex, Cognitive});
+	const FAttentionResult CogDue = Listener.Release({F::Binding, F::CognitiveUs, true, true, Reflex, Cognitive});
+	const FAttentionResult Repeat = Listener.Release({F::Binding, F::CognitiveUs, true, true, Reflex, Cognitive});
+	const FAttentionResult Old = Listener.Release({F::Binding, F::CognitiveUs - 1, true, true, Reflex, Cognitive});
+	return F::Check(ReflexDue.Reflex.Released == 2 && ReflexDue.Cognitive.Released == 0 && CogDue.Reflex.Released == 0
+						&& CogDue.Cognitive.Released == 2 && Reflex[0].Cue.Ordinal == 1 && Reflex[1].Cue.Ordinal == 2
+						&& Cognitive[0].Cue.Ordinal == 1 && Cognitive[1].Cue.Ordinal == 2
+						&& Reflex[0].ReadyUs == F::ReflexUs && Cognitive[0].ReadyUs == F::CognitiveUs,
+			   "releases at exact independent deadlines with stable equal-time ties")
+		&& F::Check(Repeat.Status == EAttentionStatus::Ok && Repeat.Cognitive.Released == 0
+						&& Old.Status == EAttentionStatus::ClockRegression,
+			"repeated release accepted at same tick; regression rejected");
+}
+
+bool FAttentionDelayTest::TestSaturation()
+{
+	using F = FAttentionFixture;
+	FAttention Attention;
+	FAttentionListener Listener;
+	if (!F::Prepare(Attention, Listener, {F::Binding.Listener, 4, 1, 2}))
+	{
+		return false;
+	}
+	std::array<FAttentionCue, 1> First{F::Cue(1)};
+	First[0].ExplanationFactor = 0.8;
+	First[0].Direction.reset();
+	std::array<FAttentionCue, 1> Strong{F::Cue(2)};
+	Strong[0].Direction.reset();
+	std::array<FAttentionCue, 1> Weak{F::Cue(3)};
+	Weak[0].ExplanationFactor = 0.4;
+	Weak[0].Direction.reset();
+
+	const FAttentionResult A = Listener.Submit({F::Snapshot(0), First});
+	const FAttentionResult B = Listener.Submit({F::Snapshot(1), Strong});
+	const FAttentionResult C = Listener.Submit({F::Snapshot(2), Weak});
+	std::array<FAttentionReflex, 1> Reflex{};
+	std::array<FAttentionCognitive, 2> Cognitive{};
+	const FAttentionResult Release = Listener.Release({F::Binding, F::CognitiveUs, true, true, Reflex, Cognitive});
+	return F::Check(A.Status == EAttentionStatus::Ok && B.Reflex.Replaced == 1 && B.Cognitive.Replaced == 0
+						&& C.Cognitive.Dropped == 1 && Release.Reflex.Released == 1 && Release.Cognitive.Released == 2
+						&& Reflex.front().Cue.Ordinal == 2 && Cognitive[0].Cue.Ordinal == 1
+						&& Cognitive[1].Cue.Ordinal == 2,
+		"two lanes use independent caps, preserve the stronger cue, and count replacement/drop separately");
+}
+
+bool FAttentionDelayTest::TestStartlePriority()
+{
+	using F = FAttentionFixture;
+	FAttention Attention;
+	FAttentionListener Listener;
+	if (!F::Prepare(Attention, Listener, {F::Binding.Listener, 4, 1, 1}))
+	{
+		return false;
+	}
+
+	const std::array<FAttentionCue, 1> Ordinary{F::Cue(1)};
+	const FAttentionResult First = Listener.Submit({F::Snapshot(0), Ordinary});
+	std::array<FAttentionCue, 1> Startle{F::Cue(2)};
+	Startle[0].Category = F::StartleId;
+	Startle[0].Direction = F::Rear;
+	Startle[0].Distance = FAttentionDistance{1.0, 5.0};
+	FAttentionSnapshot Focused = F::Snapshot(1);
+	Focused.FocusDirection = F::Front;
+	Focused.FocusStrength = 1.0;
+	Focused.CognitiveLoad = 1.0;
+	const FAttentionResult Second = Listener.Submit({Focused, Startle});
+	std::array<FAttentionReflex, 1> Reflex{};
+	std::array<FAttentionCognitive, 1> Cognitive{};
+	const FAttentionResult Release = Listener.Release({F::Binding, F::CognitiveUs, true, true, Reflex, Cognitive});
+	return F::Check(First.Status == EAttentionStatus::Ok && Second.Status == EAttentionStatus::Ok
+						&& Second.Reflex.Replaced == 1 && Second.Cognitive.Replaced == 0 && Release.Reflex.Released == 1
+						&& Release.Cognitive.Released == 1 && Reflex[0].Cue.Ordinal == 2 && Reflex[0].Salience == 0.9
+						&& Reflex[0].bMayInterrupt && Reflex[0].Quadrant == EAttentionQuadrant::Rear
+						&& Cognitive[0].Cue.Ordinal == 1,
+		"rear startle uses raw priority in the reflex lane without altering the cognitive lane");
+}
+
+bool FAttentionDelayTest::TestLateAndOverflow()
+{
+	using F = FAttentionFixture;
+	FAttention Attention;
+	FAttentionListener Listener;
+	if (!F::Prepare(Attention, Listener))
+	{
+		return false;
+	}
+	constexpr FAttentionTimeUs LateUs = 1'000'000;
+	const std::array<FAttentionCue, 1> Late{F::Cue(1)};
+	const FAttentionResult First = Listener.Submit({F::Snapshot(LateUs), Late});
+	std::array<FAttentionReflex, 1> Reflex{};
+	std::array<FAttentionCognitive, 1> Cognitive{};
+	const FAttentionResult Ready = Listener.Release({F::Binding, LateUs, true, true, Reflex, Cognitive});
+	if (!F::Check(First.Status == EAttentionStatus::Ok && Ready.Reflex.Released == 1 && Ready.Cognitive.Released == 1
+					  && Reflex.front().ArrivalUs == 0 && Cognitive.front().ArrivalUs == 0
+					  && Reflex.front().ReadyUs == F::ReflexUs && Cognitive.front().ReadyUs == F::CognitiveUs,
+			"late intake preserves physical arrival and is already eligible"))
+	{
+		return false;
+	}
+	std::array<FAttentionCue, 1> Overflow{F::Cue(2)};
+	constexpr FAttentionTimeUs Last = (std::numeric_limits<FAttentionTimeUs>::max)();
+	Overflow[0].ArrivalUs = Last - F::ReflexUs;
+	// Reflex deadline is representable, but the peer cognitive deadline overflows.
+	std::array<FAttentionDiagnostic, 1> Output{};
+	const std::array<FAttentionDiagnostic, 1> Sentinel = Output;
+	const std::uint64_t Before = Listener.GetStateDigest();
+	const FAttentionResult Failed = Listener.Submit({F::Snapshot(Last), Overflow, Output});
+	return F::Check(
+		Failed.Status == EAttentionStatus::TimeOverflow && Listener.GetStateDigest() == Before && Output == Sentinel,
+		"overflow in one path preserves both queues, state and diagnostics");
+}
+
+bool FAttentionDelayTest::Run()
+{
+	return TestRelease() && TestSaturation() && TestStartlePriority() && TestLateAndOverflow();
+}
+}
+
+int main()
+{
+	return Nexus::Attention::Tests::FAttentionDelayTest::Run() ? 0 : 1;
+}
