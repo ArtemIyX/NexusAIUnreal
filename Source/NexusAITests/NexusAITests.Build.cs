@@ -33,6 +33,10 @@ public class NexusAITests : ModuleRules
         PrivateDependencyModuleNames.Add("NexusStimulusBus");
         PrivateDependencyModuleNames.Add("NexusHearing");
         PrivateDependencyModuleNames.Add("NexusAttention");
+        PrivateDependencyModuleNames.Add("NexusVision");
+        bool EnableVisionInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
+            && System.Environment.GetEnvironmentVariable("NEXUSVISION_INSIGHTS") == "1";
+        PrivateDefinitions.Add("NEXUSVISION_INSIGHTS=" + (EnableVisionInsights ? "1" : "0"));
         bool EnableAttentionInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
             && System.Environment.GetEnvironmentVariable("NEXUSATTENTION_INSIGHTS") == "1";
         PrivateDefinitions.Add("NEXUSATTENTION_INSIGHTS=" + (EnableAttentionInsights ? "1" : "0"));
