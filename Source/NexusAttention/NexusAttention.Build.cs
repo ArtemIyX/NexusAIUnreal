@@ -11,6 +11,11 @@ public class NexusAttention : ModuleRules
         bEnableExceptions = true;
         PrivateDependencyModuleNames.Add("Core");
 
+        // Use -NoUBTMakefiles when changing this setting.
+        bool EnableInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
+            && System.Environment.GetEnvironmentVariable("NEXUSATTENTION_INSIGHTS") == "1";
+        PrivateDefinitions.Add("NEXUSATTENTION_INSIGHTS=" + (EnableInsights ? "1" : "0"));
+
         if (Target.LinkType == TargetLinkType.Modular)
         {
             PublicDefinitions.Add("NEXUSATTENTION_SHARED=1");

@@ -1,5 +1,6 @@
 #include "AttentionListenerStorage.h"
 
+#include "../AttentionInsights.h"
 #include "AttentionDeadline.h"
 #include "AttentionSpan.h"
 #include "../Scoring/AttentionGeometry.h"
@@ -20,6 +21,7 @@ namespace Nexus::Attention
 {
 FAttentionResult FAttentionListenerStorage::Submit(const FAttentionSubmitRequest& Request) noexcept
 {
+	NEXUSATTENTION_CPU_SCOPE(NexusAttention_Submit);
 	const EAttentionStatus Status = ValidateSubmit(Request);
 	if (Status != EAttentionStatus::Ok)
 	{
@@ -48,6 +50,7 @@ FAttentionResult FAttentionListenerStorage::Submit(const FAttentionSubmitRequest
 
 EAttentionStatus FAttentionListenerStorage::ValidateSubmit(const FAttentionSubmitRequest& Request) const noexcept
 {
+	NEXUSATTENTION_CPU_SCOPE(NexusAttention_ValidateSubmit);
 	const FAttentionSnapshot& Snapshot = Request.Snapshot;
 	if (Snapshot.Binding != Binding)
 	{
@@ -79,6 +82,7 @@ EAttentionStatus FAttentionListenerStorage::ValidateSubmit(const FAttentionSubmi
 EAttentionStatus FAttentionListenerStorage::BuildAdmissions(const FAttentionSubmitRequest& Request) noexcept
 {
 	{
+		NEXUSATTENTION_CPU_SCOPE(NexusAttention_OrderAndDeduplicate);
 		for (const FAttentionCue& Cue : Request.Cues)
 		{
 			FAttentionAdmission Entry;
@@ -103,6 +107,7 @@ EAttentionStatus FAttentionListenerStorage::BuildAdmissions(const FAttentionSubm
 			}
 		}
 	}
+	NEXUSATTENTION_CPU_SCOPE(NexusAttention_ValidateScoreAndSchedule);
 	FAttentionScoringContext Context = FAttentionScoring::Prepare(Profile->GetProfile(), Request.Snapshot);
 	Context.ReflexDelayUs =
 		FAttentionDeadline::CalculateDelay(Context.Profile.ReflexLatency, Request.Snapshot.ReflexDelayFactor);

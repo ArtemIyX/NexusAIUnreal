@@ -1,5 +1,6 @@
 #include "AttentionListenerStorage.h"
 
+#include "../AttentionInsights.h"
 #include "AttentionDelayQueue.h"
 #include "AttentionSpan.h"
 #include "Attention/Data/Structs/AttentionReleaseRequest.h"
@@ -9,6 +10,7 @@ namespace Nexus::Attention
 {
 FAttentionResult FAttentionListenerStorage::Release(const FAttentionReleaseRequest& Request) noexcept
 {
+	NEXUSATTENTION_CPU_SCOPE(NexusAttention_Release);
 	if (Request.Binding != Binding)
 	{
 		return {EAttentionStatus::StaleBinding};

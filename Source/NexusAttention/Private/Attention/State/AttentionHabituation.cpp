@@ -1,5 +1,6 @@
 #include "AttentionListenerStorage.h"
 
+#include "../AttentionInsights.h"
 #include "../Scoring/AttentionPrepared.h"
 #include "../Scoring/AttentionRules.h"
 
@@ -23,6 +24,7 @@ FAttentionHabituation FAttentionListenerStorage::Recover(
 
 void FAttentionListenerStorage::ApplyHabituation(const FAttentionTimeUs NowUs) noexcept
 {
+	NEXUSATTENTION_CPU_SCOPE(NexusAttention_ApplyHabituation);
 	for (const FAttentionAdmission& Entry : Admissions)
 	{
 		if (Entry.Bucket == FAttentionAdmission::NoBucket || Entry.Increment == 0)

@@ -1,5 +1,6 @@
 #include "AttentionListenerStorage.h"
 
+#include "../AttentionInsights.h"
 #include "AttentionDelayQueue.h"
 #include "../Scoring/AttentionPrepared.h"
 #include "Attention/Data/Structs/AttentionCue.h"
@@ -16,6 +17,7 @@ void FAttentionListenerStorage::Admit(const FAttentionSnapshot& Snapshot, FAtten
 	const std::size_t Capacity = Snapshot.Tier == EAttentionTier::Near ? Values.NearInboxSlots : Values.FarInboxSlots;
 	std::vector<FAttentionAdmission>::iterator KeptEnd;
 	{
+		NEXUSATTENTION_CPU_SCOPE(NexusAttention_RankInbox);
 		const std::vector<FAttentionAdmission>::iterator EligibleEnd =
 			std::partition(Admissions.begin(), Admissions.end(), HasResponse);
 		const std::size_t Eligible = static_cast<std::size_t>(EligibleEnd - Admissions.begin());
@@ -32,6 +34,7 @@ void FAttentionListenerStorage::Admit(const FAttentionSnapshot& Snapshot, FAtten
 		}
 	}
 
+	NEXUSATTENTION_CPU_SCOPE(NexusAttention_AdmitAndPush);
 	ReflexIndex.clear();
 	CognitiveIndex.clear();
 	for (std::vector<FAttentionAdmission>::const_iterator It = Admissions.begin(); It != KeptEnd; ++It)
