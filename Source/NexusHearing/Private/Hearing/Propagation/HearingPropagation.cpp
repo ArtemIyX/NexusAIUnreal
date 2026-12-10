@@ -38,17 +38,31 @@ double FHearingPropagation::Length(const FHearingPosition& Delta, const double S
 	return std::sqrt(Squared);
 }
 
-EHearingStatus FHearingPropagation::CheckRange(const FHearingConfig& Config, const FHearingCategory& Category,
-	const FHearingSound& Sound, const FHearingPosition& Listener) noexcept
+bool FHearingPropagation::IsSourceValid(const FHearingConfig& Config, const FHearingSound& Sound) noexcept
 {
-	if (!IsPositionValid(Sound.Source, Config.MaxAbsCoordinateM) || !IsPositionValid(Listener, Config.MaxAbsCoordinateM)
-		|| !(std::abs(Sound.SourceDbAtReference) <= Config.MaxAbsSourceDb))
+	return IsPositionValid(Sound.Source, Config.MaxAbsCoordinateM)
+		&& std::abs(Sound.SourceDbAtReference) <= Config.MaxAbsSourceDb;
+}
+
+EHearingStatus FHearingPropagation::CheckListenerRange(const FHearingConfig& Config, const FHearingPosition& Source,
+	const FHearingPosition& Listener, const double MaxRangeSquared) noexcept
+{
+	if (!IsPositionValid(Listener, Config.MaxAbsCoordinateM))
 	{
 		return EHearingStatus::InvalidInput;
 	}
-	return LengthSquared(Subtract(Sound.Source, Listener)) > Category.MaxRangeM * Category.MaxRangeM
-			 ? EHearingStatus::OutOfRange
-			 : EHearingStatus::Ok;
+	return LengthSquared(Subtract(Source, Listener)) > MaxRangeSquared ? EHearingStatus::OutOfRange
+																	   : EHearingStatus::Ok;
+}
+
+EHearingStatus FHearingPropagation::CheckRange(const FHearingConfig& Config, const FHearingCategory& Category,
+	const FHearingSound& Sound, const FHearingPosition& Listener) noexcept
+{
+	if (!IsSourceValid(Config, Sound))
+	{
+		return EHearingStatus::InvalidInput;
+	}
+	return CheckListenerRange(Config, Sound.Source, Listener, Category.MaxRangeM * Category.MaxRangeM);
 }
 
 bool FHearingPropagation::TryCalculateArrival(

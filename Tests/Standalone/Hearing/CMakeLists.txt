@@ -40,7 +40,7 @@ target_link_libraries(HearingBenchmark PRIVATE HearingFixtures)
 hearing_precise(HearingBenchmark)
 
 if(BUILD_TESTING)
-    foreach(target IN ITEMS HearingKernelTest HearingReceptionTest)
+    foreach(target IN ITEMS HearingKernelTest HearingReceptionTest HearingRangeBatchTest)
         add_executable(${target} "${target}.cpp")
         target_link_libraries(${target} PRIVATE NexusHearing)
         add_test(NAME ${target} COMMAND ${target})

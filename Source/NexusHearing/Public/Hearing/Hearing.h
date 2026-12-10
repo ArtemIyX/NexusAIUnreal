@@ -48,6 +48,12 @@ public:
 	// squared distance. Path facts are validated only during evaluation.
 	[[nodiscard]] EHearingStatus CheckRange(const FHearingCategoryRef& Category, const FHearingSound& Sound,
 		const FHearingPosition& Listener) const noexcept;
+	// Request failures preserve output. A valid request writes one scalar-
+	// equivalent status per listener using the native backend where available.
+	[[nodiscard]] EHearingStatus CheckRangeBatch(const FHearingCategoryRef& Category, const FHearingSound& Sound,
+		std::span<const FHearingPosition> Listeners, std::span<EHearingStatus> Output) const noexcept;
+	[[nodiscard]] static bool HasNativeRangeBatch() noexcept;
+
 	[[nodiscard]] FHearingPropagationResult EvaluateResolvedPair(
 		const FHearingCategoryRef& Category, const FHearingPair& Pair) const noexcept;
 

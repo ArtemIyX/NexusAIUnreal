@@ -4,6 +4,8 @@
 #include "Hearing/Data/Enums/HearingTerrainUse.h"
 #include "Hearing/Data/HearingTypes.h"
 
+#include <span>
+
 namespace Nexus::Hearing
 {
 enum class EHearingTerrainPolicy : std::uint8_t;
@@ -21,10 +23,16 @@ class FHearingPropagation
 public:
 	[[nodiscard]] static EHearingStatus CheckRange(const FHearingConfig& Config, const FHearingCategory& Category,
 		const FHearingSound& Sound, const FHearingPosition& Listener) noexcept;
+	static void CheckRangeBatch(const FHearingConfig& Config, const FHearingCategory& Category,
+		const FHearingSound& Sound, std::span<const FHearingPosition> Listeners,
+		std::span<EHearingStatus> Output) noexcept;
 	[[nodiscard]] static FHearingPropagationResult Evaluate(
 		const FHearingConfig& Config, const FHearingCategory& Category, const FHearingPair& Pair) noexcept;
 
 private:
+	[[nodiscard]] static bool IsSourceValid(const FHearingConfig& Config, const FHearingSound& Sound) noexcept;
+	[[nodiscard]] static EHearingStatus CheckListenerRange(const FHearingConfig& Config, const FHearingPosition& Source,
+		const FHearingPosition& Listener, double MaxRangeSquared) noexcept;
 	[[nodiscard]] static bool IsPositionValid(const FHearingPosition& Position, double MaxAbsCoordinateM) noexcept;
 	[[nodiscard]] static bool IsPathValid(const FHearingPathFacts& Path, double MaxPathLossDb) noexcept;
 	[[nodiscard]] static FHearingPosition Subtract(
