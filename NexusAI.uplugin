@@ -73,6 +73,11 @@
 			"Name": "NexusStimulusBus",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NexusHearing",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	]
 }
