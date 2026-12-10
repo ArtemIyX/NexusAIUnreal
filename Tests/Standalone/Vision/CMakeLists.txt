@@ -30,3 +30,10 @@ add_library(NexusVision STATIC
 target_compile_features(NexusVision PUBLIC cxx_std_20)
 target_include_directories(NexusVision PUBLIC "${NEXUS_VISION}/Public" PRIVATE "${VISION_PRIVATE}")
 vision_precise(NexusVision)
+
+if(BUILD_TESTING)
+   add_library(VisionFixtures STATIC Fixtures/ScriptedVisionRayPort.cpp Fixtures/VisionScene.cpp Fixtures/VisionFixture.cpp)
+   target_link_libraries(VisionFixtures PUBLIC NexusVision)
+   target_include_directories(VisionFixtures PUBLIC Fixtures)
+   vision_precise(VisionFixtures)
+endif()
