@@ -26,6 +26,10 @@ private:
 	[[nodiscard]] static bool TestStartleInbox();
 	[[nodiscard]] static bool TestLateAndOverflow();
 	[[nodiscard]] static bool TestIndexedLane();
+	[[nodiscard]] static bool TestIndexedTieSlots(std::size_t Capacity);
+	[[nodiscard]] static bool TestPersistentLaneIndexes();
+	[[nodiscard]] static FAttentionCue MakeIndexedCue(
+		std::uint64_t Ordinal, FAttentionTimeUs Arrival, double Explanation = 1.0);
 };
 
 bool FAttentionDelayTest::TestRelease()
@@ -218,7 +222,6 @@ bool FAttentionDelayTest::TestIndexedLane()
 
 	for (std::size_t Batch = 0; Batch < BatchCount; ++Batch)
 	{
-		Scratch.clear();
 		FAttentionLaneStats Expected;
 		FAttentionLaneStats Actual;
 		for (std::size_t Offer = 0; Offer < Offers; ++Offer)
@@ -239,18 +242,34 @@ bool FAttentionDelayTest::TestIndexedLane()
 		std::array<FAttentionCognitive, Capacity> IndexedOutput{};
 		const std::size_t Due = FQueue::CountDue(Linear, Batch);
 		FQueue::Release(Linear, std::span<FAttentionCognitive>(LinearOutput), Due);
-		FQueue::Release(Indexed, std::span<FAttentionCognitive>(IndexedOutput), Due);
+		const FQueue::FIndex Held = Scratch;
+		FQueue::Release(Indexed, std::span<FAttentionCognitive>(IndexedOutput), 0, &Scratch);
+		if (!F::Check(Scratch == Held, "a zero-count release preserves a live index"))
+		{
+			return false;
+		}
+		FQueue::Release(Indexed, std::span<FAttentionCognitive>(IndexedOutput), Due, &Scratch);
 		if (!F::Check(Expected.Dropped > 0 && Expected.Replaced > 0 && Due > 0 && Linear == Indexed
-						  && LinearOutput == IndexedOutput,
+						  && LinearOutput == IndexedOutput && Scratch.empty(),
 				"indexed lane handles pressure and the next batch rebuilds after release"))
 		{
 			return false;
 		}
 	}
 
-	Linear.clear();
-	Indexed.clear();
-	Scratch.clear();
+	return true;
+}
+
+bool FAttentionDelayTest::TestIndexedTieSlots(const std::size_t Capacity)
+{
+	using F = FAttentionFixture;
+	using FQueue = FAttentionDelayQueue;
+	std::vector<FAttentionCognitive> Linear;
+	std::vector<FAttentionCognitive> Indexed;
+	FQueue::FIndex Scratch;
+	Linear.reserve(Capacity);
+	Indexed.reserve(Capacity);
+	Scratch.reserve(Capacity);
 	FAttentionLaneStats Expected;
 	FAttentionLaneStats Actual;
 	for (std::size_t Slot = 0; Slot < Capacity; ++Slot)
@@ -259,17 +278,126 @@ bool FAttentionDelayTest::TestIndexedLane()
 		FQueue::Insert(Linear, Capacity, Item, Expected);
 		FQueue::Insert(Indexed, Capacity, Item, Actual, &Scratch);
 	}
-	const FAttentionCognitive Stronger{F::Binding.Listener, F::Cue(0).Key, 0, Capacity, EAttentionBand::Notice, 1.0};
-	FQueue::Insert(Linear, Capacity, Stronger, Expected);
-	FQueue::Insert(Indexed, Capacity, Stronger, Actual, &Scratch);
-	return F::Check(Expected == Actual && Indexed == Linear && Indexed.front() == Stronger,
-		"equal-priority residents replace the lowest slot first");
+	for (std::size_t Slot = 0; Slot < Capacity; ++Slot)
+	{
+		const FAttentionCognitive Stronger{
+			F::Binding.Listener, F::Cue(0).Key, 0, Capacity + Slot, EAttentionBand::Notice, 1.0};
+		FQueue::Insert(Linear, Capacity, Stronger, Expected);
+		FQueue::Insert(Indexed, Capacity, Stronger, Actual, &Scratch);
+		if (!F::Check(Expected == Actual && Indexed == Linear && Indexed[Slot] == Stronger,
+				"successive replacements of tied residents use ascending physical slots"))
+		{
+			return false;
+		}
+	}
+	const FAttentionCognitive Equal{F::Binding.Listener, F::Cue(0).Key, 0, 0, EAttentionBand::Notice, 1.0};
+	FQueue::Insert(Linear, Capacity, Equal, Expected);
+	FQueue::Insert(Indexed, Capacity, Equal, Actual, &Scratch);
+	std::vector<FAttentionCognitive> LinearOutput(Capacity);
+	std::vector<FAttentionCognitive> IndexedOutput(Capacity);
+	const FAttentionTimeUs Now = Capacity + Capacity / 2U;
+	const std::size_t Due = FQueue::CountDue(Linear, Now);
+	FQueue::Release(Linear, std::span<FAttentionCognitive>(LinearOutput), Due);
+	FQueue::Release(Indexed, std::span<FAttentionCognitive>(IndexedOutput), Due);
+	return F::Check(Expected == Actual && Actual.Replaced == Capacity && Actual.Dropped == 1
+						&& Due == Capacity / 2U + 1U && Linear == Indexed && LinearOutput == IndexedOutput,
+		"equal offer drops and due release matches linear after repeated sifts");
+}
+
+FAttentionCue FAttentionDelayTest::MakeIndexedCue(
+	const std::uint64_t Ordinal, const FAttentionTimeUs Arrival, const double Explanation)
+{
+	FAttentionCue Cue = FAttentionFixture::Cue(Ordinal);
+	Cue.ArrivalUs = Arrival;
+	Cue.ExplanationFactor = Explanation;
+	Cue.Direction.reset();
+	return Cue;
+}
+
+bool FAttentionDelayTest::TestPersistentLaneIndexes()
+{
+	using F = FAttentionFixture;
+	using EStatus = EAttentionStatus;
+	constexpr std::size_t Depth = FAttentionDelayQueue::MinIndexedCapacity;
+	FAttention Attention;
+	FAttentionListener Listener;
+	const std::array<FAttentionCategory, 3> Categories = F::Categories();
+	FAttentionProfile Profile = F::Profile(Categories);
+	Profile.NearInboxSlots = Depth;
+	if (Attention.Prepare(Profile) != EStatus::Ok
+		|| Listener.Prepare(Attention, {F::Binding.Listener, Depth, Depth, Depth}).Status != EStatus::Ok)
+	{
+		return false;
+	}
+
+	std::array<FAttentionCue, Depth> Initial{};
+	for (std::size_t Slot = 0; Slot < Depth; ++Slot)
+	{
+		Initial[Slot] = MakeIndexedCue(Slot + 1U, Slot, 0.75);
+	}
+	const std::array<FAttentionCue, 1> BuildIndex{MakeIndexedCue(Depth + 1U, Depth + 1U)};
+	if (!F::Check(Listener.Submit({F::Snapshot(Depth), Initial}).Status == EStatus::Ok
+					  && Listener.Submit({F::Snapshot(Depth + 1U), BuildIndex}).Reflex.Replaced == 1,
+			"fill both lanes and build their heap indexes"))
+	{
+		return false;
+	}
+
+	std::array<FAttentionReflex, Depth> Reflex{};
+	std::array<FAttentionCognitive, Depth> Cognitive{};
+	const FAttentionResult NoOp = Listener.Release({F::Binding, F::ReflexUs - 1U, true, true, Reflex, Cognitive});
+	const std::array<FAttentionCue, 1> AfterNoOp{MakeIndexedCue(Depth + 2U, F::ReflexUs - 2U)};
+	const FAttentionResult NoOpOffer = Listener.Submit({F::Snapshot(F::ReflexUs - 1U), AfterNoOp});
+	const std::uint64_t BeforeFailure = Listener.GetStateDigest();
+	const FAttentionResult Failed = Listener.Release({F::Binding, F::CognitiveUs, true, true, Reflex, {}});
+	if (!F::Check(NoOp.Status == EStatus::Ok && NoOp.Reflex.Released == 0 && NoOp.Cognitive.Released == 0
+					  && NoOpOffer.Status == EStatus::Ok && NoOpOffer.Reflex.Replaced == 1
+					  && NoOpOffer.Cognitive.Replaced == 1 && Failed.Status == EStatus::OutputCapacity
+					  && Listener.GetStateDigest() == BeforeFailure && Reflex.front() == FAttentionReflex{},
+			"no-op and failed release preserve live queues"))
+	{
+		return false;
+	}
+
+	const std::array<FAttentionCue, 1> AfterFailure{MakeIndexedCue(Depth + 3U, F::ReflexUs - 1U)};
+	const FAttentionResult FailedOffer = Listener.Submit({F::Snapshot(F::ReflexUs), AfterFailure});
+	const FAttentionResult Partial = Listener.Release({F::Binding, F::ReflexUs, true, false, Reflex});
+	const std::array<FAttentionCue, 2> Refill{
+		MakeIndexedCue(Depth + 4U, F::ReflexUs), MakeIndexedCue(Depth + 5U, F::ReflexUs + 1U)};
+	const FAttentionResult Refilled = Listener.Submit({F::Snapshot(F::ReflexUs + 1U), Refill});
+	if (!F::Check(
+			FailedOffer.Status == EStatus::Ok && FailedOffer.Reflex.Replaced == 1 && FailedOffer.Cognitive.Replaced == 1
+				&& Partial.Status == EStatus::Ok && Partial.Reflex.Released == 1 && Reflex.front().Cue.Ordinal == 1
+				&& Partial.Cognitive.Released == 0 && Partial.Cognitive.Deferred == Depth
+				&& Refilled.Status == EStatus::Ok && Refilled.Reflex.Replaced == 1 && Refilled.Cognitive.Replaced == 2,
+			"partial reflex release permits independent refill and preserves the full peer lane"))
+	{
+		return false;
+	}
+
+	const FAttentionTimeUs FinalTime = F::ReflexUs + F::CognitiveUs + 1U;
+	const FAttentionResult Drained = Listener.Release({F::Binding, FinalTime, true, true, Reflex, Cognitive});
+	for (std::size_t Slot = 0; Slot < Depth; ++Slot)
+	{
+		constexpr std::size_t New = 5;
+		const std::size_t ReflexOrdinal = Slot < Depth - New ? Slot + 2U : Slot + New + 1U;
+		const std::size_t CognitiveOrdinal = Slot < Depth - New ? Slot + 1U : Slot + New + 1U;
+		if (!F::Check(Reflex[Slot].Cue.Ordinal == ReflexOrdinal && Cognitive[Slot].Cue.Ordinal == CognitiveOrdinal,
+				"retained cue sequence matches both independent lane capacities"))
+		{
+			return false;
+		}
+	}
+	return F::Check(
+		Drained.Status == EStatus::Ok && Drained.Reflex.Released == Depth && Drained.Cognitive.Released == Depth,
+		"drain both lanes after the reflex index rebuild");
 }
 
 bool FAttentionDelayTest::Run()
 {
 	return TestRelease() && TestSaturation() && TestStartlePriority() && TestStartleInbox() && TestLateAndOverflow()
-		&& TestIndexedLane();
+		&& TestIndexedLane() && TestIndexedTieSlots(FAttentionDelayQueue::MinIndexedCapacity)
+		&& TestIndexedTieSlots(FAttentionDelayQueue::MinIndexedCapacity + 1U) && TestPersistentLaneIndexes();
 }
 }
 

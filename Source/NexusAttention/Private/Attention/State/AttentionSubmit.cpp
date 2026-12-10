@@ -2,6 +2,7 @@
 
 #include "../AttentionInsights.h"
 #include "AttentionDeadline.h"
+#include "AttentionRecoveryCache.h"
 #include "AttentionSpan.h"
 #include "../Scoring/AttentionGeometry.h"
 #include "../Scoring/AttentionPrepared.h"
@@ -83,27 +84,32 @@ EAttentionStatus FAttentionListenerStorage::BuildAdmissions(const FAttentionSubm
 {
 	{
 		NEXUSATTENTION_CPU_SCOPE(NexusAttention_OrderAndDeduplicate);
-		for (const FAttentionCue& Cue : Request.Cues)
+		bool bNeedsReorder = false;
 		{
-			FAttentionAdmission Entry;
-			Entry.Cue = &Cue;
-			Admissions.push_back(Entry);
+			const FAttentionCue* Previous = nullptr;
+			for (const FAttentionCue& Cue : Request.Cues)
+			{
+				if (!bNeedsReorder && Previous != nullptr)
+				{
+					const std::strong_ordering Order = Previous->Key <=> Cue.Key;
+					if (Order == std::strong_ordering::equal)
+					{
+						return EAttentionStatus::DuplicateCue;
+					}
+					bNeedsReorder = Order == std::strong_ordering::greater;
+				}
+				FAttentionAdmission Entry;
+				Entry.Cue = &Cue;
+				Admissions.push_back(Entry);
+				Previous = &Cue;
+			}
 		}
-		for (std::size_t Index = 1; Index < Admissions.size(); ++Index)
+		if (bNeedsReorder)
 		{
-			const std::strong_ordering Order = Admissions[Index - 1].Cue->Key <=> Admissions[Index].Cue->Key;
-			if (Order == std::strong_ordering::equal)
+			std::sort(Admissions.begin(), Admissions.end(), IsCueBefore);
+			if (HasDuplicateAdmission())
 			{
 				return EAttentionStatus::DuplicateCue;
-			}
-			if (Order == std::strong_ordering::greater)
-			{
-				std::sort(Admissions.begin(), Admissions.end(), IsCueBefore);
-				if (HasDuplicateAdmission())
-				{
-					return EAttentionStatus::DuplicateCue;
-				}
-				break;
 			}
 		}
 	}
@@ -113,9 +119,10 @@ EAttentionStatus FAttentionListenerStorage::BuildAdmissions(const FAttentionSubm
 		FAttentionDeadline::CalculateDelay(Context.Profile.ReflexLatency, Request.Snapshot.ReflexDelayFactor);
 	Context.CognitiveDelayUs =
 		FAttentionDeadline::CalculateDelay(Context.Profile.CognitiveLatency, Request.Snapshot.CognitiveDelayFactor);
+	FAttentionRecoveryCache Recovery;
 	for (FAttentionAdmission& Entry : Admissions)
 	{
-		const EAttentionStatus Status = ScoreAdmission(Context, Entry);
+		const EAttentionStatus Status = ScoreAdmission(Context, Entry, Recovery);
 		if (Status != EAttentionStatus::Ok)
 		{
 			return Status;
@@ -124,8 +131,8 @@ EAttentionStatus FAttentionListenerStorage::BuildAdmissions(const FAttentionSubm
 	return EAttentionStatus::Ok;
 }
 
-EAttentionStatus FAttentionListenerStorage::ScoreAdmission(
-	const FAttentionScoringContext& Context, FAttentionAdmission& Entry) const noexcept
+EAttentionStatus FAttentionListenerStorage::ScoreAdmission(const FAttentionScoringContext& Context,
+	FAttentionAdmission& Entry, FAttentionRecoveryCache& Recovery) const noexcept
 {
 	const FAttentionSnapshot& Snapshot = Context.Snapshot;
 	const FAttentionCue& Cue = *Entry.Cue;
@@ -146,10 +153,29 @@ EAttentionStatus FAttentionListenerStorage::ScoreAdmission(
 		Entry.Bucket =
 			Profile->GetCategorySlot(*Category) * FAttentionRules::QuadrantCount + static_cast<std::size_t>(Quadrant);
 		Entry.Increment = Category->HabituationIncrement;
-		Level = Recover(Buckets[Entry.Bucket], Snapshot.SampleUs);
+		Level = RecoverForScoring(Entry.Bucket, Snapshot.SampleUs, Recovery);
 	}
 	Entry.Score = FAttentionScoring::ScorePrepared(Context, *Category, {Snapshot, Cue, Level}, Quadrant, Direction);
 	return ScheduleAdmission(Context, Entry) ? EAttentionStatus::Ok : EAttentionStatus::TimeOverflow;
+}
+
+FAttentionHabituation FAttentionListenerStorage::RecoverForScoring(
+	const std::size_t Bucket, const FAttentionTimeUs NowUs, FAttentionRecoveryCache& Recovery) const noexcept
+{
+	if (Bucket == Recovery.FirstBucket)
+	{
+		return Recovery.FirstLevel;
+	}
+	if (Bucket == Recovery.SecondBucket)
+	{
+		return Recovery.SecondLevel;
+	}
+	const FAttentionHabituation Level = Recover(Buckets[Bucket], NowUs);
+	Recovery.SecondBucket = Recovery.FirstBucket;
+	Recovery.SecondLevel = Recovery.FirstLevel;
+	Recovery.FirstBucket = Bucket;
+	Recovery.FirstLevel = Level;
+	return Level;
 }
 
 bool FAttentionListenerStorage::HasDuplicateAdmission() const noexcept

@@ -1,5 +1,6 @@
 #include "AttentionFixture.h"
 
+#include "Attention/Data/Structs/AttentionCognitive.h"
 #include "Attention/Data/Structs/AttentionDiagnostic.h"
 #include "Attention/Data/Structs/AttentionReleaseRequest.h"
 #include "Attention/Data/Structs/AttentionReflex.h"
@@ -20,10 +21,13 @@ public:
 private:
 	[[nodiscard]] static bool TestSameTick();
 	[[nodiscard]] static bool TestRecovery();
+	[[nodiscard]] static bool TestAlternatingRecoveryAfterFailure();
 	[[nodiscard]] static bool TestInvalidRequests();
 	[[nodiscard]] static bool TestRebind();
 	[[nodiscard]] static bool TestProfileRevision();
 	[[nodiscard]] static bool TestInboxPermutation();
+	[[nodiscard]] static bool TestTinyInboxSelection(std::size_t Capacity);
+	[[nodiscard]] static bool TestAdmissionOrderFailures();
 	[[nodiscard]] static bool TestDirectionalScoring();
 };
 
@@ -107,6 +111,55 @@ bool FAttentionStateTest::TestRecovery()
 						&& LongOutput[0].Score.NoveltyFactor == ExpectedNovelty
 						&& Short.GetStateDigest() == Long.GetStateDigest(),
 		"fractional recovery is partition independent and state digests agree");
+}
+
+bool FAttentionStateTest::TestAlternatingRecoveryAfterFailure()
+{
+	using F = FAttentionFixture;
+	FAttention Attention;
+	FAttentionListener Listener;
+	if (!F::Prepare(Attention, Listener))
+	{
+		return false;
+	}
+	std::array<FAttentionCue, 3> Seed{F::Cue(1), F::Cue(2), F::Cue(3)};
+	Seed.back().Direction = F::Rear;
+	if (!F::Check(Listener.Submit({F::Snapshot(0), Seed}).Status == EAttentionStatus::Ok,
+			"seed two differently habituated quadrants"))
+	{
+		return false;
+	}
+
+	std::array<FAttentionCue, 5> Cues{F::Cue(4), F::Cue(5), F::Cue(6), F::Cue(7), F::Cue(8)};
+	Cues[1].Direction = F::Rear;
+	Cues[3].Direction = F::Rear;
+	const std::uint64_t Before = Listener.GetStateDigest();
+	Cues.back().ArrivalUs = 2;
+	if (!F::Check(Listener.Submit({F::Snapshot(1), Cues}).Status == EAttentionStatus::InvalidCue
+					  && Listener.GetStateDigest() == Before,
+			"reject a malformed cue after earlier scoring"))
+	{
+		return false;
+	}
+
+	// After half the configured 45 s recovery, both seeded levels decay by floor(65535 / 2).
+	const FAttentionSnapshot Snapshot = F::Snapshot(22'500'000);
+	constexpr std::array<FAttentionHabituation, Cues.size()> ExpectedLevels{32'768, 1, 32'768, 1, 32'768};
+	std::array<FAttentionDiagnostic, Cues.size()> Scores{};
+	if (!F::Check(
+			Listener.Submit({Snapshot, Cues, Scores}).Status == EAttentionStatus::Ok, "retry at a later tick succeeds"))
+	{
+		return false;
+	}
+	for (std::size_t Index = 0; Index < Cues.size(); ++Index)
+	{
+		const FAttentionScore Expected = Attention.Evaluate({Snapshot, Cues[Index], ExpectedLevels[Index]});
+		if (!F::Check(Scores[Index].Score == Expected, "alternating cues retain exact pre-tick scores after retry"))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 bool FAttentionStateTest::TestInvalidRequests()
@@ -280,6 +333,96 @@ bool FAttentionStateTest::TestInboxPermutation()
 		"top-K excludes inactive cues and retains lowest eligible tie independently of traversal");
 }
 
+bool FAttentionStateTest::TestTinyInboxSelection(const std::size_t Capacity)
+{
+	using F = FAttentionFixture;
+	using EStatus = EAttentionStatus;
+	constexpr std::size_t LaneCapacity = 2;
+	constexpr std::size_t Eligible = 6;
+	FAttention Attention;
+	FAttentionListener Listener;
+	const std::array<FAttentionCategory, 3> Categories = F::Categories();
+	FAttentionProfile Profile = F::Profile(Categories);
+	Profile.NearInboxSlots = Capacity;
+	Profile.FarInboxSlots = Capacity;
+	if (Attention.Prepare(Profile) != EStatus::Ok
+		|| Listener.Prepare(Attention, {F::Binding.Listener, Eligible + 1U, LaneCapacity, LaneCapacity}).Status
+			   != EStatus::Ok)
+	{
+		return false;
+	}
+	// Three max-priority cues, including an exact strength/time tie at keys 3 and 5.
+	constexpr std::array<std::uint64_t, Eligible + 1U> Ordinals{8, 5, 6, 3, 4, 2, 7};
+	constexpr std::array<double, Ordinals.size()> Explanation{0.8, 1.0, 0.2, 1.0, 0.9, 0.8, 1.0};
+	constexpr std::array<FAttentionTimeUs, Ordinals.size()> Arrivals{1, 2, 0, 2, 0, 1, 3};
+	std::array<FAttentionCue, Ordinals.size()> Cues{};
+	for (std::size_t Index = 0; Index < Cues.size(); ++Index)
+	{
+		Cues[Index] = F::Cue(Ordinals[Index]);
+		Cues[Index].ExplanationFactor = Explanation[Index];
+		Cues[Index].ArrivalUs = Arrivals[Index];
+		Cues[Index].Direction.reset();
+	}
+
+	const FAttentionResult Submitted = Listener.Submit({F::Snapshot(Arrivals.back()), Cues});
+	const std::size_t Kept = (std::min)(Capacity, LaneCapacity);
+	const std::size_t LaneDrops = Capacity - Kept;
+	std::array<FAttentionReflex, LaneCapacity> Reflex{};
+	std::array<FAttentionCognitive, LaneCapacity> Cognitive{};
+	const FAttentionResult Drained =
+		Listener.Release({F::Binding, F::CognitiveUs + Arrivals.back(), true, true, Reflex, Cognitive});
+	const bool bHasFirst = Kept == 0 || (Reflex[0].Cue.Ordinal == 3 && Cognitive[0].Cue.Ordinal == 3);
+	const bool bHasSecond = Kept < LaneCapacity || (Reflex[1].Cue.Ordinal == 5 && Cognitive[1].Cue.Ordinal == 5);
+	return F::Check(Submitted.Status == EStatus::Ok && Submitted.InboxDropped == Eligible - Capacity
+						&& Submitted.Reflex.Dropped == LaneDrops && Submitted.Cognitive.Dropped == LaneDrops
+						&& Submitted.Reflex.Replaced == 0 && Submitted.Cognitive.Replaced == 0
+						&& Drained.Status == EStatus::Ok && Drained.Reflex.Released == Kept
+						&& Drained.Cognitive.Released == Kept && bHasFirst && bHasSecond,
+		"tiny inbox counts only eligible cues and offers retained ties to lanes in priority order");
+}
+
+bool FAttentionStateTest::TestAdmissionOrderFailures()
+{
+	using F = FAttentionFixture;
+	FAttention Attention;
+	FAttentionListener Ordered;
+	FAttentionListener Reordered;
+	if (!F::Prepare(Attention, Ordered)
+		|| Reordered.Prepare(Attention, {F::Binding.Listener}).Status != EAttentionStatus::Ok)
+	{
+		return false;
+	}
+
+	const FAttentionSnapshot Snapshot = F::Snapshot(0);
+	const std::array<FAttentionCue, 4> Canonical{F::Cue(1), F::Cue(2), F::Cue(3), F::Cue(4)};
+	std::array<FAttentionDiagnostic, Canonical.size()> Observed{};
+	Observed.front().Key.Ordinal = Canonical.back().Key.Ordinal + 1U;
+	const std::array<FAttentionDiagnostic, Canonical.size()> Sentinel = Observed;
+	const std::uint64_t Before = Reordered.GetStateDigest();
+	std::array<FAttentionCue, Canonical.size()> PrefixDuplicate{Canonical[1], Canonical[1], Canonical[0], Canonical[3]};
+	std::array<FAttentionCue, Canonical.size()> UnorderedDuplicate{
+		Canonical[2], Canonical[0], Canonical[3], Canonical[2]};
+	PrefixDuplicate[1].ArrivalUs = Snapshot.SampleUs + 1U;
+	UnorderedDuplicate[1].ArrivalUs = Snapshot.SampleUs + 1U;
+	if (!F::Check(
+			Reordered.Submit({Snapshot, PrefixDuplicate, Observed}).Status == EAttentionStatus::DuplicateCue
+				&& Reordered.Submit({Snapshot, UnorderedDuplicate, Observed}).Status == EAttentionStatus::DuplicateCue
+				&& Reordered.GetStateDigest() == Before && Observed == Sentinel,
+			"duplicates in the ordered prefix or after inversion take precedence over malformed cues"))
+	{
+		return false;
+	}
+
+	std::array<FAttentionCue, Canonical.size()> MostlyOrdered = Canonical;
+	std::swap(MostlyOrdered[2], MostlyOrdered[3]);
+	std::array<FAttentionDiagnostic, Canonical.size()> Expected{};
+	const FAttentionResult OrderedResult = Ordered.Submit({Snapshot, Canonical, Expected});
+	const FAttentionResult Retry = Reordered.Submit({Snapshot, MostlyOrdered, Observed});
+	return F::Check(OrderedResult.Status == EAttentionStatus::Ok && Retry == OrderedResult && Observed == Expected
+						&& Reordered.GetStateDigest() == Ordered.GetStateDigest(),
+		"retry after duplicate rejection matches the canonical submit for a mostly ordered batch");
+}
+
 bool FAttentionStateTest::TestDirectionalScoring()
 {
 	using F = FAttentionFixture;
@@ -332,8 +475,10 @@ bool FAttentionStateTest::TestDirectionalScoring()
 
 bool FAttentionStateTest::Run()
 {
-	return TestSameTick() && TestRecovery() && TestInvalidRequests() && TestRebind() && TestProfileRevision()
-		&& TestInboxPermutation() && TestDirectionalScoring();
+	return TestSameTick() && TestRecovery() && TestAlternatingRecoveryAfterFailure() && TestInvalidRequests()
+		&& TestRebind() && TestProfileRevision() && TestInboxPermutation() && TestAdmissionOrderFailures()
+		&& TestTinyInboxSelection(0) && TestTinyInboxSelection(1) && TestTinyInboxSelection(2)
+		&& TestTinyInboxSelection(3) && TestTinyInboxSelection(4) && TestDirectionalScoring();
 }
 }
 

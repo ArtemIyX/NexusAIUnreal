@@ -14,6 +14,7 @@
 namespace Nexus::Attention
 {
 class FAttentionPrepared;
+struct FAttentionRecoveryCache;
 struct FAttentionReleaseRequest;
 struct FAttentionResult;
 struct FAttentionScoringContext;
@@ -38,12 +39,16 @@ private:
 	[[nodiscard]] EAttentionStatus ValidateSubmit(const FAttentionSubmitRequest& Request) const noexcept;
 	[[nodiscard]] EAttentionStatus BuildAdmissions(const FAttentionSubmitRequest& Request) noexcept;
 	[[nodiscard]] bool HasDuplicateAdmission() const noexcept;
-	[[nodiscard]] EAttentionStatus ScoreAdmission(
-		const FAttentionScoringContext& Context, FAttentionAdmission& Entry) const noexcept;
+	[[nodiscard]] EAttentionStatus ScoreAdmission(const FAttentionScoringContext& Context, FAttentionAdmission& Entry,
+		FAttentionRecoveryCache& Recovery) const noexcept;
+	[[nodiscard]] FAttentionHabituation RecoverForScoring(
+		std::size_t Bucket, FAttentionTimeUs NowUs, FAttentionRecoveryCache& Recovery) const noexcept;
 	[[nodiscard]] bool ScheduleAdmission(
 		const FAttentionScoringContext& Context, FAttentionAdmission& Entry) const noexcept;
 	void ApplyHabituation(const FAttentionTimeUs NowUs) noexcept;
+	static constexpr std::size_t MaxTinyInbox = 4;
 	void Admit(const FAttentionSnapshot& Snapshot, FAttentionResult& Result) noexcept;
+	void AdmitTiny(std::size_t Capacity, FAttentionResult& Result) noexcept;
 	void QueueAdmission(const FAttentionAdmission& Entry, FAttentionResult& Result) noexcept;
 	[[nodiscard]] FAttentionHabituation Recover(const FAttentionBucket& Bucket, FAttentionTimeUs NowUs) const noexcept;
 	[[nodiscard]] static bool IsCueBefore(const FAttentionAdmission& Left, const FAttentionAdmission& Right) noexcept;

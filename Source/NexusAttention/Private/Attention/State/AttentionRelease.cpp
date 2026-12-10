@@ -32,8 +32,8 @@ FAttentionResult FAttentionListenerStorage::Release(const FAttentionReleaseReque
 		return {EAttentionStatus::OutputOverlap};
 	}
 
-	FAttentionDelayQueue::Release(Reflex, Request.Reflex, ReflexDue);
-	FAttentionDelayQueue::Release(Cognitive, Request.Cognitive, CognitiveDue);
+	FAttentionDelayQueue::Release(Reflex, Request.Reflex, ReflexDue, &ReflexIndex);
+	FAttentionDelayQueue::Release(Cognitive, Request.Cognitive, CognitiveDue, &CognitiveIndex);
 	ClockUs = Request.NowUs;
 	FAttentionResult Result{EAttentionStatus::Ok};
 	Result.Reflex.Released = ReflexDue;

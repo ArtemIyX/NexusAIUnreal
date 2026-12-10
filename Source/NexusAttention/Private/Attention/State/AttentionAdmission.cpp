@@ -8,6 +8,7 @@
 #include "Attention/Data/Structs/AttentionSnapshot.h"
 
 #include <algorithm>
+#include <array>
 
 namespace Nexus::Attention
 {
@@ -15,11 +16,18 @@ void FAttentionListenerStorage::Admit(const FAttentionSnapshot& Snapshot, FAtten
 {
 	const FAttentionProfile& Values = Profile->GetProfile();
 	const std::size_t Capacity = Snapshot.Tier == EAttentionTier::Near ? Values.NearInboxSlots : Values.FarInboxSlots;
+	if (Capacity <= MaxTinyInbox && Admissions.size() > Capacity)
+	{
+		AdmitTiny(Capacity, Result);
+		return;
+	}
 	std::vector<FAttentionAdmission>::iterator KeptEnd;
 	{
 		NEXUSATTENTION_CPU_SCOPE(NexusAttention_RankInbox);
-		const std::vector<FAttentionAdmission>::iterator EligibleEnd =
-			std::partition(Admissions.begin(), Admissions.end(), HasResponse);
+		std::vector<FAttentionAdmission>::iterator EligibleEnd;
+		{
+			EligibleEnd = std::partition(Admissions.begin(), Admissions.end(), HasResponse);
+		}
 		const std::size_t Eligible = static_cast<std::size_t>(EligibleEnd - Admissions.begin());
 		KeptEnd = EligibleEnd;
 		if (Eligible > Capacity)
@@ -35,11 +43,54 @@ void FAttentionListenerStorage::Admit(const FAttentionSnapshot& Snapshot, FAtten
 	}
 
 	NEXUSATTENTION_CPU_SCOPE(NexusAttention_AdmitAndPush);
-	ReflexIndex.clear();
-	CognitiveIndex.clear();
 	for (std::vector<FAttentionAdmission>::const_iterator It = Admissions.begin(); It != KeptEnd; ++It)
 	{
 		QueueAdmission(*It, Result);
+	}
+}
+
+void FAttentionListenerStorage::AdmitTiny(const std::size_t Capacity, FAttentionResult& Result) noexcept
+{
+	std::array<const FAttentionAdmission*, MaxTinyInbox> Winners{};
+	std::size_t Count = 0;
+	{
+		NEXUSATTENTION_CPU_SCOPE(NexusAttention_RankInbox);
+		std::size_t Eligible = 0;
+		for (const FAttentionAdmission& Entry : Admissions)
+		{
+			if (!HasResponse(Entry))
+			{
+				continue;
+			}
+			++Eligible;
+			if (Capacity == 0)
+			{
+				continue;
+			}
+			if (Count == Capacity)
+			{
+				if (!IsInboxBefore(Entry, *Winners[Count - 1U]))
+				{
+					continue;
+				}
+				--Count;
+			}
+			std::size_t Position = Count;
+			while (Position != 0 && IsInboxBefore(Entry, *Winners[Position - 1U]))
+			{
+				Winners[Position] = Winners[Position - 1U];
+				--Position;
+			}
+			Winners[Position] = &Entry;
+			++Count;
+		}
+		Result.InboxDropped = Eligible - Count;
+	}
+
+	NEXUSATTENTION_CPU_SCOPE(NexusAttention_AdmitAndPush);
+	for (std::size_t Index = 0; Index < Count; ++Index)
+	{
+		QueueAdmission(*Winners[Index], Result);
 	}
 }
 
