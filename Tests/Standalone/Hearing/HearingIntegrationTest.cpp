@@ -6,7 +6,10 @@
 #include "HearingReadyQueue.h"
 #include "HearingTerrainGrid.h"
 #include "Hearing/Data/Structs/HearingConfig.h"
+#include "Hearing/Data/Structs/HearingReceptionResult.h"
+#include "Hearing/Data/Structs/HearingReceptionSnapshot.h"
 #include "Hearing/Hearing.h"
+#include "Hearing/Reception/HearingReception.h"
 #include "StimulusBus/Consumer/StimulusConsumer.h"
 #include "StimulusBus/Data/Enums/EStimulusFlag.h"
 #include "StimulusBus/Data/Structs/StimulusBusConfig.h"
@@ -56,6 +59,7 @@ private:
 		std::span<const FHearingPropagationResult> Scalar, const FHearingListenerSnapshot& Snapshot);
 	[[nodiscard]] static bool CheckPropagatedArrivals(std::span<const FHearingWork> Work,
 		std::span<const FHearingPropagationResult> Results, const FHearingListenerSnapshot& Snapshot);
+	[[nodiscard]] static bool CheckArrivalReception(const FHearingArrival& Near, const FHearingArrival& Far);
 	[[nodiscard]] static bool CheckTerrainBinding(FHearingTerrainGrid& Terrain, const FHearingFixtureHost& Host);
 	[[nodiscard]] static bool SamePropagation(const FHearingPropagationResult& Left, FHearingPropagationResult Right);
 	[[nodiscard]] static bool CheckPairCap(const FHearingQueryRequest& Request);
@@ -192,13 +196,48 @@ bool FHearingIntegrationTest::CheckPropagatedArrivals(const std::span<const FHea
 	std::array<FHearingArrival, ExpectedPairs> Output{};
 	FHearingArrivalStats Stats;
 	return Queue.Push(Work, Results) == EStatus::Ok && Queue.GetSize() == ExpectedPairs
+		&& Queue.Release(NearArrival - 1U, Snapshot, Output, Stats) == EStatus::Ok && Stats.Released == 0
 		&& Queue.Release(DispatchNowUs, Snapshot, Output, Stats) == EStatus::Ok && Stats.Released == 4
 		&& Stats.Stale == 0 && Output[0].Key.Sound == FHearingSoundKey{Frame, 0}
 		&& Output[1].Key.Sound == FHearingSoundKey{Frame, 1} && Output[0].Key.Listener == FHearingListenerKey{5, 1}
 		&& Output[1].Key.Listener == FHearingListenerKey{5, 1} && Output[0].Result.ArrivalUs == NearArrival
 		&& Output[1].Result.ArrivalUs == NearArrival && Output[2].Key.Listener == FHearingListenerKey{9, 1}
 		&& Output[3].Key.Listener == FHearingListenerKey{9, 1} && Output[2].Result.ArrivalUs == NextArrival
-		&& Output[3].Result.ArrivalUs == NextArrival && Queue.GetSize() == ExpectedPairs - 4U;
+		&& Output[3].Result.ArrivalUs == NextArrival && Queue.GetSize() == ExpectedPairs - 4U
+		&& CheckArrivalReception(Output[0], Output[2]);
+}
+
+bool FHearingIntegrationTest::CheckArrivalReception(const FHearingArrival& Near, const FHearingArrival& Far)
+{
+	constexpr double QuietDb = 40.0;
+	constexpr double NearbyNoiseDb = 80.0;
+	constexpr double EquipmentLossDb = 10.0;
+	constexpr double HearingThresholdDb = 3.0;
+	constexpr std::size_t HighBand = static_cast<std::size_t>(EHearingBand::High);
+	FHearingReceptionSnapshot Quiet;
+	Quiet.SampleTimeUs = Near.Result.ArrivalUs;
+	Quiet.EnvironmentDb = QuietDb;
+	Quiet.ThresholdDb = HearingThresholdDb;
+
+	// Both slots were released at the first processing tick. The near
+	// listener's floor and modifier have changed since physical arrival.
+	FHearingReceptionSnapshot NearNow = Quiet;
+	NearNow.SampleTimeUs = DispatchNowUs;
+	NearNow.RecentSoundsDb = NearbyNoiseDb;
+	NearNow.BandModifierDb[HighBand] = EquipmentLossDb;
+	FHearingReceptionSnapshot FarNow = Quiet;
+	FarNow.SampleTimeUs = DispatchNowUs;
+	const std::array<FHearingReceptionSnapshot, 2> ReplayInputs{NearNow, FarNow};
+	const FHearingReceptionResult NearResult = FHearingReception::Evaluate(Near.Result, NearNow);
+	const FHearingReceptionResult FarResult = FHearingReception::Evaluate(Far.Result, FarNow);
+	NearNow = Quiet;
+
+	return Near.Key.Sound == Far.Key.Sound
+		&& FHearingReception::Evaluate(Near.Result, NearNow).Status == EHearingReceptionStatus::Heard
+		&& NearResult.Status == EHearingReceptionStatus::Masked && NearResult.EffectiveFloorDb == NearbyNoiseDb
+		&& FarResult.Status == EHearingReceptionStatus::Heard && FarResult.EffectiveFloorDb == QuietDb
+		&& FHearingReception::Evaluate(Near.Result, ReplayInputs.front()) == NearResult
+		&& FHearingReception::Evaluate(Far.Result, ReplayInputs.back()) == FarResult;
 }
 
 bool FHearingIntegrationTest::CheckPairCap(const FHearingQueryRequest& Request)
