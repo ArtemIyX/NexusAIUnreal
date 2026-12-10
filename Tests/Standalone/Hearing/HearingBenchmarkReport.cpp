@@ -1,5 +1,7 @@
 #include "HearingBenchmarkVariant.h"
 
+#include "Hearing/Hearing.h"
+
 #include <algorithm>
 #include <cinttypes>
 #include <cstdio>
@@ -20,8 +22,8 @@ double FHearingBenchmarkVariant::Percentile(const std::span<const double> Sorted
 
 void FHearingBenchmarkVariant::Report(const std::string_view Scene, const double CellSizeM) const
 {
-	constexpr std::array<const char*, Stages> Names{
-		"terrain-bake", "listener-bake", "terrain-index", "query", "propagate", "total"};
+	constexpr std::array<const char*, Stages> Names{"terrain-bake", "listener-bake", "terrain-index", "query",
+		"propagate", "queue-push", "queue-release", "snapshot-select", "reception-evaluate", "pipeline-total"};
 	const FHearingQueryStats& Query = Totals.Queries;
 	const FHearingEvaluationStats& Eval = Totals.Evaluations;
 	for (std::size_t Stage = 0; Stage < Stages; ++Stage)
@@ -45,10 +47,33 @@ void FHearingBenchmarkVariant::Report(const std::string_view Scene, const double
 					",%" PRIu64 ",",
 			Query.CategoryLookups + Eval.CategoryLookups, Eval.TerrainLookups, Eval.Certified, Eval.Blocked,
 			Eval.Missing, Eval.Fallback, Eval.Invalid, Eval.Produced, Query.OutOfRangePairs);
-		std::printf("%zu,%zu,%zu,%zu,%zu,%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%.4f\n",
+		std::printf("%zu,%zu,%zu,%zu,%zu,%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%.4f,",
 			Terrain.GetStoredProfileCount(), Terrain.GetStoredBytes(), Snapshot.GetStoredBytes(), Host.GetStoredBytes(),
 			Results.capacity() * sizeof(FHearingPropagationResult), LookupHash, Totals.Checksum,
 			Totals.ThresholdDisagreements, Totals.OcclusionDisagreements, Totals.MaxReceivedErrorDb);
+		const std::uint64_t Invocations = Stage == static_cast<std::size_t>(EHearingBenchmarkStage::QueueRelease)
+											? Totals.Reception.Releases
+											: Measured.size();
+		std::printf("frame-isolated,%" PRIu64 ",%" PRIu64 ",", FHearingBenchmarkClock::TicksPerSecond, Invocations);
+		ReportReceptionCounters();
 	}
+}
+
+void FHearingBenchmarkVariant::ReportReceptionCounters() const
+{
+	const FHearingBenchmarkReceptionCounts& Stats = Totals.Reception;
+	std::printf(
+		"%u,%zu,%zu,", Reception.GetQueueCapacity(), Reception.GetConfiguredQueueBytes(), Reception.GetScratchBytes());
+	std::printf("%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%zu,", Stats.QueuePushes,
+		Stats.QueuePushed, Stats.Releases, Stats.Ready, Stats.Stale, Stats.QueueOverflows, Stats.PeakDepth);
+	std::printf("%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",", Stats.Heard,
+		Stats.Masked, Stats.EnvironmentFallback, Stats.InvalidPropagation, Stats.NotArrived, Stats.InvalidSnapshot,
+		Stats.MissingEnvironment);
+	std::printf(
+		"%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",", Stats.HeardComparisons, Stats.HeardDisagreements, Stats.Checksum);
+	const char* const Range =
+		bUseVectorRange ? (FHearing::HasNativeRangeBatch() ? "x64-sse2" : "scalar-batch") : "scalar";
+	std::printf(
+		"%s,%" PRIu64 ",%" PRIu64 "\n", Range, Totals.Queries.RangeBatchCalls, Totals.Queries.NativeRangePositions);
 }
 } // namespace Nexus::Hearing::Tests

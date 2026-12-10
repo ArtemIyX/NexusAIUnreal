@@ -11,7 +11,8 @@ namespace Nexus::Hearing::Tests
 FHearingBenchmarkVariant::FHearingBenchmarkVariant(const std::string_view InLabel)
 	: Label(InLabel)
 	, bIsOptimized(InLabel != Scalar)
-	, bUseCertificate(InLabel == Certified)
+	, bUseCertificate(InLabel != Scalar && InLabel != Cached)
+	, bUseVectorRange(InLabel == Simd)
 {
 }
 
@@ -30,6 +31,7 @@ bool FHearingBenchmarkVariant::Prepare(const FHearingTerrainConfig& Config,
 	{
 		Host.Prepare(FHearingBenchmarkHistory::MaxSounds, FHearingBenchmarkHistory::PairCap);
 		Results.resize(FHearingBenchmarkHistory::PairCap);
+		Reception.Prepare(FHearingBenchmarkHistory::PairCap);
 	}
 	const FClock::time_point Bake = FClock::now();
 	const bool bIsValidTerrain = Terrain.Prepare(Config, Profiles, bIsOptimized);
@@ -62,6 +64,8 @@ void FHearingBenchmarkVariant::Accumulate(
 	Totals.Queries.BucketsChecked += Query.BucketsChecked;
 	Totals.Queries.BucketsCulled += Query.BucketsCulled;
 	Totals.Queries.ExactRangeChecks += Query.ExactRangeChecks;
+	Totals.Queries.RangeBatchCalls += Query.RangeBatchCalls;
+	Totals.Queries.NativeRangePositions += Query.NativeRangePositions;
 	Totals.Queries.OutOfRangePairs += Query.OutOfRangePairs;
 	Totals.Queries.EligiblePairs += Query.EligiblePairs;
 	Totals.Queries.BudgetRejectedPairs += Query.BudgetRejectedPairs;
@@ -77,12 +81,14 @@ void FHearingBenchmarkVariant::Accumulate(
 }
 
 bool FHearingBenchmarkVariant::Sample(
-	const FHearing& Hearing, const std::span<const FHearingOwnedSound> Sounds, const std::size_t Index)
+	const FHearing& Hearing, const std::span<const FHearingOwnedSound> Sounds, const FHearingCount Index)
 {
+	Reception.BeginFrame();
+	const FHearingTimeUs DispatchAvailableUs = FHearingBenchmarkHistory::GetDispatchAvailableUs(Index);
 	FHearingQueryStats Query;
 	FHearingEvaluationStats Counts;
 	const FClock::time_point Start = FClock::now();
-	Outcome = Host.Build({Hearing, Snapshot, Sounds, bIsOptimized, bUseCertificate}, Query);
+	Outcome = Host.Build({Hearing, Snapshot, Sounds, bIsOptimized, bUseCertificate, bUseVectorRange}, Query);
 	Record(EHearingBenchmarkStage::Query, Index, Start);
 	ResultCount = 0;
 	if (Outcome == EHearingFixtureStatus::Ok)
@@ -94,17 +100,26 @@ bool FHearingBenchmarkVariant::Sample(
 			return false;
 		}
 		Record(EHearingBenchmarkStage::Propagation, Index, Evaluation);
+		if (!MeasureReception(Index, DispatchAvailableUs))
+		{
+			return false;
+		}
+		Record(EHearingBenchmarkStage::Total, Index, Start);
+		if (!Reception.VerifySchedule(DispatchAvailableUs, Counts.Produced))
+		{
+			return false;
+		}
+		Reception.Accumulate(Totals.Reception);
 	}
 	else if (Outcome == EHearingFixtureStatus::PairCap)
 	{
 		++Totals.BudgetRejectedFrames;
-		Times[static_cast<std::size_t>(EHearingBenchmarkStage::Propagation)][Index] = Unmeasured;
+		OmitUnrunStages(Index);
 	}
 	else
 	{
 		return false;
 	}
-	Record(EHearingBenchmarkStage::Total, Index, Start);
 	Accumulate(Query, Counts);
 	RecordOutcomes(Sounds.size());
 	return true;
@@ -122,7 +137,7 @@ void FHearingBenchmarkVariant::RecordOutcomes(const std::size_t SoundCount) noex
 	}
 }
 
-bool FHearingBenchmarkVariant::Equals(const FHearingBenchmarkVariant& ScalarVariant) const noexcept
+bool FHearingBenchmarkVariant::CompareVariant(const FHearingBenchmarkVariant& ScalarVariant) const noexcept
 {
 	if (Outcome != ScalarVariant.Outcome || ResultCount != ScalarVariant.ResultCount
 		|| Totals.Queries.EligiblePairs != ScalarVariant.Totals.Queries.EligiblePairs
@@ -133,7 +148,8 @@ bool FHearingBenchmarkVariant::Equals(const FHearingBenchmarkVariant& ScalarVari
 	for (std::size_t Index = 0; Index < ResultCount; ++Index)
 	{
 		FHearingPropagationResult Result = Results[Index];
-		if (Result.TerrainUse == EHearingTerrainUse::CertifiedClear)
+		if (bUseCertificate && !ScalarVariant.bUseCertificate
+			&& Result.TerrainUse == EHearingTerrainUse::CertifiedClear)
 		{
 			Result.TerrainUse = EHearingTerrainUse::HorizonClear;
 		}
@@ -143,7 +159,7 @@ bool FHearingBenchmarkVariant::Equals(const FHearingBenchmarkVariant& ScalarVari
 			return false;
 		}
 	}
-	return true;
+	return CompareReceptionVariant(ScalarVariant);
 }
 
 bool FHearingBenchmarkVariant::IsAboveDiagnosticThreshold(const FHearingPropagationResult& Result) noexcept
@@ -152,10 +168,18 @@ bool FHearingBenchmarkVariant::IsAboveDiagnosticThreshold(const FHearingPropagat
 		&& Result.ReceivedDb > FHearingBenchmarkHistory::DiagnosticReceivedThresholdDb;
 }
 
-void FHearingBenchmarkVariant::CompareResolution(const FHearingBenchmarkVariant& Fine) noexcept
+bool FHearingBenchmarkVariant::CompareResolution(const FHearingBenchmarkVariant& Fine) noexcept
 {
-	for (std::size_t Index = 0; Index < ResultCount && Index < Fine.ResultCount; ++Index)
+	if (Outcome != Fine.Outcome || ResultCount != Fine.ResultCount || !CompareReceptionResolution(Fine))
 	{
+		return false;
+	}
+	for (std::size_t Index = 0; Index < ResultCount; ++Index)
+	{
+		if (Host.GetWork()[Index].Key != Fine.Host.GetWork()[Index].Key)
+		{
+			return false;
+		}
 		const FHearingPropagationResult& Here = Results[Index];
 		const FHearingPropagationResult& Reference = Fine.Results[Index];
 		Totals.ThresholdDisagreements +=
@@ -170,5 +194,6 @@ void FHearingBenchmarkVariant::CompareResolution(const FHearingBenchmarkVariant&
 				(std::max)(Totals.MaxReceivedErrorDb, std::abs(Here.ReceivedDb - Reference.ReceivedDb));
 		}
 	}
+	return true;
 }
 } // namespace Nexus::Hearing::Tests

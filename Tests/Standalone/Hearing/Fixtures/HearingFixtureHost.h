@@ -5,6 +5,7 @@
 #include "HearingQueryRequest.h"
 #include "HearingQueryStats.h"
 #include "HearingWork.h"
+#include "Hearing/Data/Enums/HearingStatus.h"
 #include "Hearing/HearingCategoryRef.h"
 
 #include <span>
@@ -19,6 +20,7 @@ namespace Nexus::Hearing::Tests
 {
 class FHearingTerrainGrid;
 struct FHearingListenerBucket;
+struct FHearingRangeCandidates;
 
 class FHearingFixtureHost
 {
@@ -44,6 +46,14 @@ private:
 		FHearingCount SoundIndex, FHearingQueryStats& Stats) noexcept;
 	void CheckListener(const FHearingQueryRequest& Request, FHearingCount SoundIndex, FHearingCount ListenerIndex,
 		FHearingQueryStats& Stats) noexcept;
+	[[nodiscard]] bool CullBucket(const FHearingQueryRequest& Request, const FHearingListenerBucket& Bucket,
+		FHearingCount SoundIndex, FHearingQueryStats& Stats) const noexcept;
+	void QueryVectorized(
+		const FHearingQueryRequest& Request, FHearingCount SoundIndex, FHearingQueryStats& Stats) noexcept;
+	void FlushCandidates(const FHearingQueryRequest& Request, FHearingCount SoundIndex,
+		FHearingRangeCandidates& Candidates, FHearingQueryStats& Stats) noexcept;
+	void RecordRangeStatus(const FHearingQueryRequest& Request, FHearingCount SoundIndex, FHearingCount ListenerIndex,
+		EHearingStatus Status, FHearingQueryStats& Stats) noexcept;
 
 	FHearingCount SoundCap = 0;
 	FHearingCount PairCap = 0;

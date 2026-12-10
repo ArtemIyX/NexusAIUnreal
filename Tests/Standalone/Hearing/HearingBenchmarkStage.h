@@ -11,6 +11,10 @@ enum class EHearingBenchmarkStage : std::size_t
 	TerrainIndex,
 	Query,
 	Propagation,
+	QueuePush,
+	QueueRelease,
+	SnapshotSelection,
+	Reception,
 	Total,
 	Count,
 };

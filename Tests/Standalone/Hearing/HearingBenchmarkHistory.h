@@ -25,6 +25,7 @@ public:
 
 	explicit FHearingBenchmarkHistory(std::string_view Name);
 	void FillSounds(FHearingCount Frame);
+	[[nodiscard]] static FHearingTimeUs GetDispatchAvailableUs(FHearingCount Frame) noexcept;
 	[[nodiscard]] FHearingTerrainConfig MakeTerrainConfig(double CellSizeM) const noexcept;
 	[[nodiscard]] std::vector<FHearingTerrainProfile> MakeProfiles(const FHearingTerrainConfig& Config) const;
 	[[nodiscard]] std::span<const FHearingListener> GetListeners() const noexcept { return Listeners; }
@@ -36,6 +37,8 @@ private:
 	[[nodiscard]] FHearingTerrainProfile MakeRidgeProfile(double CentreX, double CentreY) const noexcept;
 	[[nodiscard]] double SampleAxis(double RadiusM);
 
+	static constexpr FHearingTimeUs FrameSpacingUs = 10'000;
+	static constexpr FHearingTimeUs DispatchLagUs = 20'000;
 	static constexpr std::uint32_t Seed = 0x31B0A5;
 	std::mt19937 Random{Seed};
 	std::string_view Name;

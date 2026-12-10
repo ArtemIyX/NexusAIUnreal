@@ -35,7 +35,9 @@ target_include_directories(HearingFixtures PUBLIC Fixtures)
 hearing_precise(HearingFixtures)
 
 add_executable(HearingBenchmark
-    HearingBenchmark.cpp HearingBenchmarkHistory.cpp HearingBenchmarkVariant.cpp HearingBenchmarkReport.cpp)
+    HearingBenchmark.cpp HearingBenchmarkClock.cpp HearingBenchmarkHistory.cpp
+    HearingBenchmarkReception.cpp HearingBenchmarkReceptionCounts.cpp HearingBenchmarkReport.cpp
+    HearingBenchmarkVariant.cpp HearingBenchmarkVariantReception.cpp)
 target_link_libraries(HearingBenchmark PRIVATE HearingFixtures)
 hearing_precise(HearingBenchmark)
 

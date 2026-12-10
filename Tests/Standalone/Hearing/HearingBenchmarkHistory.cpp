@@ -53,7 +53,6 @@ void FHearingBenchmarkHistory::FillSounds(const FHearingCount Frame)
 {
 	constexpr FHearingCount BurstPeriod = 8;
 	constexpr FHearingCount UsualSounds = 6;
-	constexpr FHearingTimeUs FrameSpacingUs = 10'000;
 	const FHearingCount Count = Frame % BurstPeriod == 0 ? MaxSounds : UsualSounds;
 	Sounds.clear();
 	for (FHearingCount Index = 0; Index < Count; ++Index)
@@ -64,6 +63,11 @@ void FHearingBenchmarkHistory::FillSounds(const FHearingCount Frame)
 		const double Level = 61.0 + static_cast<double>(Random() % 35U);
 		Sounds.push_back({{Frame, Index}, {Frame * FrameSpacingUs + Index, Category.Id, Position, Level}});
 	}
+}
+
+FHearingTimeUs FHearingBenchmarkHistory::GetDispatchAvailableUs(const FHearingCount Frame) noexcept
+{
+	return Frame * FrameSpacingUs + DispatchLagUs;
 }
 
 FHearingTerrainConfig FHearingBenchmarkHistory::MakeTerrainConfig(const double CellSizeM) const noexcept

@@ -47,7 +47,8 @@ EHearingFixtureStatus FHearingFixtureHost::Build(
 	{
 		return EHearingFixtureStatus::SoundCap;
 	}
-	if (!AreSoundsOrdered(Request.Sounds) || Request.Hearing.GetCoordinateLimitM() == 0.0
+	if ((Request.bUseVectorRange && !Request.bIsOptimized) || !AreSoundsOrdered(Request.Sounds)
+		|| Request.Hearing.GetCoordinateLimitM() == 0.0
 		|| Request.Listeners.GetCoordinateLimitM() > Request.Hearing.GetCoordinateLimitM())
 	{
 		return EHearingFixtureStatus::InvalidInput;
@@ -97,6 +98,11 @@ void FHearingFixtureHost::QuerySound(
 		Stats.InvalidPairs += ListenerCount;
 		return;
 	}
+	if (Request.bUseVectorRange)
+	{
+		QueryVectorized(Request, SoundIndex, Stats);
+		return;
+	}
 	if (Request.bIsOptimized)
 	{
 		for (const FHearingListenerBucket& Bucket : Request.Listeners.GetBuckets())
@@ -120,8 +126,8 @@ double FHearingFixtureHost::MinSquaredDistance(
 	return Dx * Dx + Dy * Dy + Dz * Dz;
 }
 
-void FHearingFixtureHost::QueryBucket(const FHearingQueryRequest& Request, const FHearingListenerBucket& Bucket,
-	const FHearingCount SoundIndex, FHearingQueryStats& Stats) noexcept
+bool FHearingFixtureHost::CullBucket(const FHearingQueryRequest& Request, const FHearingListenerBucket& Bucket,
+	const FHearingCount SoundIndex, FHearingQueryStats& Stats) const noexcept
 {
 	const double Radius = CategoryScratch[SoundIndex].GetMaxRangeM();
 	++Stats.BucketsChecked;
@@ -129,6 +135,16 @@ void FHearingFixtureHost::QueryBucket(const FHearingQueryRequest& Request, const
 	{
 		++Stats.BucketsCulled;
 		Stats.OutOfRangePairs += Bucket.End - Bucket.Begin;
+		return true;
+	}
+	return false;
+}
+
+void FHearingFixtureHost::QueryBucket(const FHearingQueryRequest& Request, const FHearingListenerBucket& Bucket,
+	const FHearingCount SoundIndex, FHearingQueryStats& Stats) noexcept
+{
+	if (CullBucket(Request, Bucket, SoundIndex, Stats))
+	{
 		return;
 	}
 	const std::span<const FHearingListenerBucketMember> Members = Request.Listeners.GetMembers();
@@ -146,6 +162,12 @@ void FHearingFixtureHost::CheckListener(const FHearingQueryRequest& Request, con
 	++Stats.ExactRangeChecks;
 	const EHearingStatus Status =
 		Request.Hearing.CheckRange(CategoryScratch[SoundIndex], Sound.Sound, Listener.Position);
+	RecordRangeStatus(Request, SoundIndex, ListenerIndex, Status, Stats);
+}
+
+void FHearingFixtureHost::RecordRangeStatus(const FHearingQueryRequest& Request, const FHearingCount SoundIndex,
+	const FHearingCount ListenerIndex, const EHearingStatus Status, FHearingQueryStats& Stats) noexcept
+{
 	if (Status == EHearingStatus::OutOfRange)
 	{
 		++Stats.OutOfRangePairs;
@@ -160,7 +182,9 @@ void FHearingFixtureHost::CheckListener(const FHearingQueryRequest& Request, con
 	++Stats.EligiblePairs;
 	if (WorkScratch.size() < PairCap)
 	{
-		WorkScratch.push_back({{Sound.Key, Listener.Key}, SoundIndex, ListenerIndex});
+		const FHearingSoundKey& Sound = Request.Sounds[SoundIndex].Key;
+		const FHearingListenerKey& Listener = Request.Listeners.GetListeners()[ListenerIndex].Key;
+		WorkScratch.push_back({{Sound, Listener}, SoundIndex, ListenerIndex});
 	}
 }
 } // namespace Nexus::Hearing::Tests

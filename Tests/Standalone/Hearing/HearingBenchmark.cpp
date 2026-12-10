@@ -19,9 +19,11 @@ private:
 	static constexpr double FineCellM = 4.0;
 	static constexpr double MiddleCellM = 20.0;
 	static constexpr double CoarseCellM = 100.0;
-	using FVariants = std::array<FHearingBenchmarkVariant, 3>;
+	static constexpr std::size_t CertifiedIndex = 2;
+	using FVariants = std::array<FHearingBenchmarkVariant, 4>;
 	[[nodiscard]] static bool RunCase(std::string_view Scene, double CellSizeM);
 	[[nodiscard]] static bool PrepareVariants(FHearingBenchmarkHistory& History, double CellSizeM, FVariants& Variants);
+	[[nodiscard]] static bool CheckVariants(const FVariants& Variants) noexcept;
 	[[nodiscard]] static bool RunSamples(FHearingBenchmarkHistory& History, const FHearing& Hearing,
 		FVariants& Variants, FHearingBenchmarkVariant* Fine);
 };
@@ -44,6 +46,19 @@ bool FHearingBenchmark::PrepareVariants(FHearingBenchmarkHistory& History, const
 	return true;
 }
 
+bool FHearingBenchmark::CheckVariants(const FVariants& Variants) noexcept
+{
+	for (std::size_t Index = 1; Index < Variants.size(); ++Index)
+	{
+		const std::size_t Baseline = Index <= CertifiedIndex ? 0 : CertifiedIndex;
+		if (!Variants[Index].CompareVariant(Variants[Baseline]))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool FHearingBenchmark::RunSamples(FHearingBenchmarkHistory& History, const FHearing& Hearing, FVariants& Variants,
 	FHearingBenchmarkVariant* const Fine)
 {
@@ -58,7 +73,7 @@ bool FHearingBenchmark::RunSamples(FHearingBenchmarkHistory& History, const FHea
 				return false;
 			}
 		}
-		if (!Variants[1].Equals(Variants[0]) || !Variants[2].Equals(Variants[0]))
+		if (!CheckVariants(Variants))
 		{
 			return false;
 		}
@@ -70,7 +85,10 @@ bool FHearingBenchmark::RunSamples(FHearingBenchmarkHistory& History, const FHea
 		{
 			for (FHearingBenchmarkVariant& Variant : Variants)
 			{
-				Variant.CompareResolution(*Fine);
+				if (!Variant.CompareResolution(*Fine))
+				{
+					return false;
+				}
 			}
 		}
 	}
@@ -85,7 +103,8 @@ bool FHearingBenchmark::RunCase(const std::string_view Scene, const double CellS
 	Config.TerrainPolicy = EHearingTerrainPolicy::FallbackToDistance;
 	FVariants Variants{FHearingBenchmarkVariant(FHearingBenchmarkVariant::Scalar),
 		FHearingBenchmarkVariant(FHearingBenchmarkVariant::Cached),
-		FHearingBenchmarkVariant(FHearingBenchmarkVariant::Certified)};
+		FHearingBenchmarkVariant(FHearingBenchmarkVariant::Certified),
+		FHearingBenchmarkVariant(FHearingBenchmarkVariant::Simd)};
 	if (Hearing.Initialize(Config, FHearingFixtureCategories::Mixed) != EHearingStatus::Ok
 		|| !PrepareVariants(History, CellSizeM, Variants))
 	{
@@ -108,6 +127,11 @@ bool FHearingBenchmark::RunCase(const std::string_view Scene, const double CellS
 	}
 	for (const FHearingBenchmarkVariant& Variant : Variants)
 	{
+		if (!Variant.HasReceptionCoverage())
+		{
+			std::fputs("Hearing benchmark did not exercise heard, masked, and fallback outcomes\n", stderr);
+			return false;
+		}
 		Variant.Report(Scene, CellSizeM);
 	}
 	return true;
@@ -115,6 +139,11 @@ bool FHearingBenchmark::RunCase(const std::string_view Scene, const double CellS
 
 bool FHearingBenchmark::Run()
 {
+	if (!FHearingBenchmarkClock::CheckBoundaries())
+	{
+		std::fputs("Hearing benchmark 60 Hz tick boundary check failed\n", stderr);
+		return false;
+	}
 	constexpr std::array<double, 3> Sizes{FineCellM, MiddleCellM, CoarseCellM};
 	constexpr std::array<std::string_view, 3> Scenes{
 		FHearingBenchmarkHistory::Plains, FHearingBenchmarkHistory::Ridges, FHearingBenchmarkHistory::Crowd};
@@ -123,7 +152,12 @@ bool FHearingBenchmark::Run()
 		"pair_budget_rejected,deferred,dropped,budget_rejected_frames,range_checks,buckets_checked,buckets_culled,"
 		"category_lookups,dispatch_terrain_lookups,certified,blocked,missing,fallback,invalid,produced,range_rejected,"
 		"stored_profiles,terrain_bytes,snapshot_bytes,work_bytes,output_bytes,lookup_checksum,checksum,"
-		"threshold_disagreements_vs_4m,occlusion_disagreements_vs_4m,max_abs_error_db_vs_4m");
+		"threshold_disagreements_vs_4m,occlusion_disagreements_vs_4m,max_abs_error_db_vs_4m,"
+		"pipeline_scope,tick_hz,stage_invocations,queue_cap,configured_queue_payload_bytes,reception_scratch_bytes,"
+		"queue_pushes,queued,queue_release_calls,ready,stale,queue_overflow_groups,peak_queue_depth,heard,masked,"
+		"environment_fallback,invalid_propagation,not_arrived,invalid_snapshot,missing_environment,"
+		"heard_comparisons_vs_4m,heard_disagreements_vs_4m,reception_checksum,"
+		"range_backend,range_batch_calls,native_range_positions");
 	for (const std::string_view Scene : Scenes)
 	{
 		for (const double Size : Sizes)

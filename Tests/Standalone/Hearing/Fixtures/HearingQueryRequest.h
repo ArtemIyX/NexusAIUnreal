@@ -20,5 +20,6 @@ struct FHearingQueryRequest
 	std::span<const FHearingOwnedSound> Sounds;
 	bool bIsOptimized = false;
 	bool bUseCertificate = false;
+	bool bUseVectorRange = false;
 };
 }
