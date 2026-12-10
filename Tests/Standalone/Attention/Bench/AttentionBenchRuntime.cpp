@@ -54,6 +54,12 @@ void FAttentionBenchRunner::MakeInputs(const FAttentionBenchCase& Case, const st
 				// Unknown bearing keeps saturating lanes independent of the habituation workload.
 				Cue.Direction.reset();
 			}
+			if (Case.bIsReplacementPressure)
+			{
+				constexpr double InitialExplanation = 0.9;
+				constexpr double SalienceStep = 0.001;
+				Cue.ExplanationFactor = InitialExplanation + static_cast<double>(Sample) * SalienceStep;
+			}
 		}
 	}
 }
@@ -96,6 +102,8 @@ void FAttentionBenchRunner::ExerciseQueuePushes(const FAttentionBenchCase& Case)
 	{
 		IsolatedReflex.clear();
 		IsolatedCognitive.clear();
+		IsolatedReflexIndex.clear();
+		IsolatedCognitiveIndex.clear();
 		FAttentionLaneStats Reflex;
 		FAttentionLaneStats Cognitive;
 		const FAttentionListenerKey Listener = Snapshots[Agent].Binding.Listener;
@@ -111,13 +119,15 @@ void FAttentionBenchRunner::ExerciseQueuePushes(const FAttentionBenchCase& Case)
 				const FAttentionReflex Record{Listener, Cue.Key, Cue.ArrivalUs,
 					Cue.ArrivalUs + FAttentionFixture::ReflexUs, Score.Band, Score.Quadrant,
 					bIsStartle ? Score.Raw : Score.Effective, bIsStartle};
-				FAttentionDelayQueue::Insert(IsolatedReflex, ReflexCapacity(Case, bIsNear), Record, Reflex);
+				FAttentionDelayQueue::Insert(
+					IsolatedReflex, ReflexCapacity(Case, bIsNear), Record, Reflex, &IsolatedReflexIndex);
 			}
 			if (Score.bHasCognitive)
 			{
 				const FAttentionCognitive Record{Listener, Cue.Key, Cue.ArrivalUs,
 					Cue.ArrivalUs + FAttentionFixture::CognitiveUs, Score.Band, Score.Effective};
-				FAttentionDelayQueue::Insert(IsolatedCognitive, CognitiveCapacity(Case, bIsNear), Record, Cognitive);
+				FAttentionDelayQueue::Insert(
+					IsolatedCognitive, CognitiveCapacity(Case, bIsNear), Record, Cognitive, &IsolatedCognitiveIndex);
 			}
 		}
 		AddDigest(IsolatedReflex.size() + IsolatedCognitive.size() + Reflex.Dropped + Cognitive.Dropped

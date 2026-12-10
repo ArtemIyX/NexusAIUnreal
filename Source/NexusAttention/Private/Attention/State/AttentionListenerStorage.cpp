@@ -18,6 +18,14 @@ FAttentionListenerStorage::FAttentionListenerStorage(
 	Admissions.reserve(Config.InputCapacity);
 	Reflex.reserve(Config.ReflexCapacity);
 	Cognitive.reserve(Config.CognitiveCapacity);
+	if (Config.ReflexCapacity >= FAttentionDelayQueue::MinIndexedCapacity)
+	{
+		ReflexIndex.reserve(Config.ReflexCapacity);
+	}
+	if (Config.CognitiveCapacity >= FAttentionDelayQueue::MinIndexedCapacity)
+	{
+		CognitiveIndex.reserve(Config.CognitiveCapacity);
+	}
 }
 
 bool FAttentionListenerStorage::IsValidConfig(const FAttentionListenerConfig& Candidate) noexcept
@@ -61,6 +69,7 @@ std::size_t FAttentionListenerStorage::GetReservedBytes() const noexcept
 	return sizeof(FAttentionListenerStorage) + Buckets.capacity() * sizeof(FAttentionBucket)
 		 + PendingHabituation.capacity() * sizeof(FAttentionHabituation)
 		 + TouchedBuckets.capacity() * sizeof(std::size_t) + Admissions.capacity() * sizeof(FAttentionAdmission)
-		 + Reflex.capacity() * sizeof(FAttentionReflex) + Cognitive.capacity() * sizeof(FAttentionCognitive);
+		 + Reflex.capacity() * sizeof(FAttentionReflex) + Cognitive.capacity() * sizeof(FAttentionCognitive)
+		 + (ReflexIndex.capacity() + CognitiveIndex.capacity()) * sizeof(std::size_t);
 }
 }

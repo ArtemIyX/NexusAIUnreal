@@ -14,22 +14,29 @@ void FAttentionListenerStorage::Admit(const FAttentionSnapshot& Snapshot, FAtten
 {
 	const FAttentionProfile& Values = Profile->GetProfile();
 	const std::size_t Capacity = Snapshot.Tier == EAttentionTier::Near ? Values.NearInboxSlots : Values.FarInboxSlots;
-	std::sort(Admissions.begin(), Admissions.end(), IsInboxBefore);
-
-	std::size_t Accepted = 0;
-	for (const FAttentionAdmission& Entry : Admissions)
+	std::vector<FAttentionAdmission>::iterator KeptEnd;
 	{
-		if (!Entry.Score.bHasReflex && !Entry.Score.bHasCognitive)
+		const std::vector<FAttentionAdmission>::iterator EligibleEnd =
+			std::partition(Admissions.begin(), Admissions.end(), HasResponse);
+		const std::size_t Eligible = static_cast<std::size_t>(EligibleEnd - Admissions.begin());
+		KeptEnd = EligibleEnd;
+		if (Eligible > Capacity)
 		{
-			continue;
+			KeptEnd = Admissions.begin() + static_cast<std::ptrdiff_t>(Capacity);
+			std::partial_sort(Admissions.begin(), KeptEnd, EligibleEnd, IsInboxBefore);
+			Result.InboxDropped = Eligible - Capacity;
 		}
-		if (Accepted == Capacity)
+		else
 		{
-			++Result.InboxDropped;
-			continue;
+			std::sort(Admissions.begin(), KeptEnd, IsInboxBefore);
 		}
-		++Accepted;
-		QueueAdmission(Entry, Result);
+	}
+
+	ReflexIndex.clear();
+	CognitiveIndex.clear();
+	for (std::vector<FAttentionAdmission>::const_iterator It = Admissions.begin(); It != KeptEnd; ++It)
+	{
+		QueueAdmission(*It, Result);
 	}
 }
 
@@ -43,14 +50,19 @@ void FAttentionListenerStorage::QueueAdmission(const FAttentionAdmission& Entry,
 		const double Rank = bIsStartle ? Score.Raw : Score.Effective;
 		const FAttentionReflex Item{Binding.Listener, Cue.Key, Cue.ArrivalUs, Entry.ReflexReadyUs, Score.Band,
 			Score.Quadrant, Rank, bIsStartle};
-		FAttentionDelayQueue::Insert(Reflex, Config.ReflexCapacity, Item, Result.Reflex);
+		FAttentionDelayQueue::Insert(Reflex, Config.ReflexCapacity, Item, Result.Reflex, &ReflexIndex);
 	}
 	if (Score.bHasCognitive)
 	{
 		const FAttentionCognitive Item{
 			Binding.Listener, Cue.Key, Cue.ArrivalUs, Entry.CognitiveReadyUs, Score.Band, Score.Effective};
-		FAttentionDelayQueue::Insert(Cognitive, Config.CognitiveCapacity, Item, Result.Cognitive);
+		FAttentionDelayQueue::Insert(Cognitive, Config.CognitiveCapacity, Item, Result.Cognitive, &CognitiveIndex);
 	}
+}
+
+bool FAttentionListenerStorage::HasResponse(const FAttentionAdmission& Entry) noexcept
+{
+	return Entry.Score.bHasReflex || Entry.Score.bHasCognitive;
 }
 
 bool FAttentionListenerStorage::IsInboxBefore(

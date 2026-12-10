@@ -9,7 +9,8 @@ struct FAttentionLatency;
 class FAttentionDeadline
 {
 public:
-	[[nodiscard]] static bool TryCalculate(
-		const FAttentionLatency& Limits, double Factor, FAttentionTimeUs ArrivalUs, FAttentionTimeUs& ReadyUs) noexcept;
+	[[nodiscard]] static FAttentionTimeUs CalculateDelay(const FAttentionLatency& Limits, double Factor) noexcept;
+	[[nodiscard]] static bool TryAdd(
+		FAttentionTimeUs DelayUs, FAttentionTimeUs ArrivalUs, FAttentionTimeUs& ReadyUs) noexcept;
 };
 }

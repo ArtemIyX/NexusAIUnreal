@@ -25,7 +25,8 @@ public:
 private:
 	static constexpr FAttentionTimeUs TickUs = 16'667;
 	static constexpr FAttentionTimeUs LateOffsetUs = 5'000;
-	static constexpr std::size_t MaxLaneCapacity = 16;
+	static constexpr std::size_t NearLaneCapacity = 16;
+	static constexpr std::size_t MaxLaneCapacity = 64;
 	static constexpr std::uint64_t DigestPrime = 1099511628211ULL;
 
 	[[nodiscard]] bool Prepare(const FAttentionBenchCase& Case);
@@ -57,6 +58,8 @@ private:
 	std::vector<std::array<FAttentionCognitive, MaxLaneCapacity>> CognitiveOutputs;
 	std::vector<FAttentionReflex> IsolatedReflex;
 	std::vector<FAttentionCognitive> IsolatedCognitive;
+	std::vector<std::size_t> IsolatedReflexIndex;
+	std::vector<std::size_t> IsolatedCognitiveIndex;
 	FAttentionBenchTimings Timings;
 	FAttentionBenchCounters Counters;
 };

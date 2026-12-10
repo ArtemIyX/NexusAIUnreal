@@ -41,6 +41,7 @@ if(BUILD_TESTING)
         attention_precise(${target})
         add_test(NAME ${target} COMMAND ${target})
     endforeach()
+    target_include_directories(AttentionDelayTest PRIVATE "${NEXUS_ATTENTION}/Private/Attention")
 
     find_package(Threads REQUIRED)
     set(NEXUS_HEARING "${NEXUS_ROOT}/Source/NexusHearing")

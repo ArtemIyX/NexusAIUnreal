@@ -2,6 +2,7 @@
 
 #include "AttentionAdmission.h"
 #include "AttentionBucket.h"
+#include "AttentionDelayQueue.h"
 #include "Attention/Data/Structs/AttentionBinding.h"
 #include "Attention/Data/Structs/AttentionCognitive.h"
 #include "Attention/Data/Structs/AttentionListenerConfig.h"
@@ -15,6 +16,7 @@ namespace Nexus::Attention
 class FAttentionPrepared;
 struct FAttentionReleaseRequest;
 struct FAttentionResult;
+struct FAttentionScoringContext;
 struct FAttentionSnapshot;
 struct FAttentionSubmitRequest;
 
@@ -35,14 +37,17 @@ public:
 private:
 	[[nodiscard]] EAttentionStatus ValidateSubmit(const FAttentionSubmitRequest& Request) const noexcept;
 	[[nodiscard]] EAttentionStatus BuildAdmissions(const FAttentionSubmitRequest& Request) noexcept;
+	[[nodiscard]] bool HasDuplicateAdmission() const noexcept;
 	[[nodiscard]] EAttentionStatus ScoreAdmission(
-		const FAttentionSnapshot& Snapshot, FAttentionAdmission& Entry) const noexcept;
-	[[nodiscard]] bool ScheduleAdmission(const FAttentionSnapshot& Snapshot, FAttentionAdmission& Entry) const noexcept;
+		const FAttentionScoringContext& Context, FAttentionAdmission& Entry) const noexcept;
+	[[nodiscard]] bool ScheduleAdmission(
+		const FAttentionScoringContext& Context, FAttentionAdmission& Entry) const noexcept;
 	void ApplyHabituation(const FAttentionTimeUs NowUs) noexcept;
 	void Admit(const FAttentionSnapshot& Snapshot, FAttentionResult& Result) noexcept;
 	void QueueAdmission(const FAttentionAdmission& Entry, FAttentionResult& Result) noexcept;
 	[[nodiscard]] FAttentionHabituation Recover(const FAttentionBucket& Bucket, FAttentionTimeUs NowUs) const noexcept;
 	[[nodiscard]] static bool IsCueBefore(const FAttentionAdmission& Left, const FAttentionAdmission& Right) noexcept;
+	[[nodiscard]] static bool HasResponse(const FAttentionAdmission& Entry) noexcept;
 	[[nodiscard]] static bool IsInboxBefore(const FAttentionAdmission& Left, const FAttentionAdmission& Right) noexcept;
 
 	std::shared_ptr<const FAttentionPrepared> Profile;
@@ -54,6 +59,8 @@ private:
 	std::vector<FAttentionAdmission> Admissions;
 	std::vector<FAttentionReflex> Reflex;
 	std::vector<FAttentionCognitive> Cognitive;
+	FAttentionDelayQueue::FIndex ReflexIndex;
+	FAttentionDelayQueue::FIndex CognitiveIndex;
 	FAttentionTimeUs ClockUs = 0;
 	FAttentionTimeUs LastSubmitUs = 0;
 	bool bHasSubmitted = false;

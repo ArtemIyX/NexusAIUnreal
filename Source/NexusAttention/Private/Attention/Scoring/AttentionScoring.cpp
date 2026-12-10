@@ -2,20 +2,60 @@
 
 #include "AttentionGeometry.h"
 #include "AttentionRules.h"
+#include "AttentionScoringContext.h"
 #include "Attention/Data/Structs/AttentionCue.h"
 #include "Attention/Data/Structs/AttentionProfile.h"
 #include "Attention/Data/Structs/AttentionScore.h"
 #include "Attention/Data/Structs/AttentionScoreRequest.h"
 #include "Attention/Data/Structs/AttentionSnapshot.h"
 
+#include <algorithm>
+
 namespace Nexus::Attention
 {
 FAttentionScore FAttentionScoring::Score(const FAttentionProfile& Profile, const FAttentionCategory& Category,
 	const FAttentionScoreRequest& Request) noexcept
 {
+	const FAttentionScoringContext Context = Prepare(Profile, Request.Snapshot);
+	const FAttentionDirection* const Direction = GetHorizontalCue(Request.Cue);
+	return ScorePrepared(
+		Context, Category, Request, FAttentionGeometry::GetQuadrant(Context.Heading, Direction), Direction);
+}
+
+FAttentionScoringContext FAttentionScoring::Prepare(
+	const FAttentionProfile& Profile, const FAttentionSnapshot& Snapshot) noexcept
+{
+	FAttentionScoringContext Context{Profile, Snapshot};
+	if (Snapshot.Heading && FAttentionGeometry::HasHorizontalDirection(*Snapshot.Heading))
+	{
+		Context.Heading = &*Snapshot.Heading;
+	}
+	if (Snapshot.FocusDirection)
+	{
+		Context.Focus = &*Snapshot.FocusDirection;
+		Context.InsideGain = 1.0 + Profile.FocusInsideBonus * Snapshot.FocusStrength;
+		Context.OutsideGain = (std::max)(0.0,
+			1.0 - Profile.FocusOutsidePenalty * Snapshot.FocusStrength * (1.0 + Snapshot.CognitiveLoad));
+	}
+	Context.OrientThreshold = Profile.RelaxedOrientThreshold
+							+ (Profile.CombatOrientThreshold - Profile.RelaxedOrientThreshold) * Snapshot.Arousal;
+	Context.bIsNear = Snapshot.Tier == EAttentionTier::Near;
+	Context.bCanNotice = Context.bIsNear || Profile.bIsFarCognitiveEnabled;
+	return Context;
+}
+
+const FAttentionDirection* FAttentionScoring::GetHorizontalCue(const FAttentionCue& Cue) noexcept
+{
+	return Cue.Direction && FAttentionGeometry::HasHorizontalDirection(*Cue.Direction) ? &*Cue.Direction : nullptr;
+}
+
+FAttentionScore FAttentionScoring::ScorePrepared(const FAttentionScoringContext& Context,
+	const FAttentionCategory& Category, const FAttentionScoreRequest& Request, const EAttentionQuadrant Quadrant,
+	const FAttentionDirection* const Direction) noexcept
+{
 	FAttentionScore Scores;
 	Scores.Status = EAttentionStatus::Ok;
-	Scores.Quadrant = FAttentionGeometry::GetQuadrant(Request.Snapshot, Request.Cue);
+	Scores.Quadrant = Quadrant;
 	Scores.SnrFactor = EvaluateCurve(Category.Snr, Request.Cue.SnrDb);
 	Scores.ProximityFactor = Request.Cue.Distance ? EvaluateCurve(Category.Proximity, Request.Cue.Distance->MaxMetres)
 												  : Category.Proximity.MissingFactor;
@@ -23,12 +63,15 @@ FAttentionScore FAttentionScoring::Score(const FAttentionProfile& Profile, const
 	Scores.ExplanationFactor = Request.Cue.ExplanationFactor;
 	Scores.Raw = Category.Prior * Category.Onset * Scores.SnrFactor * Scores.ProximityFactor * Scores.NoveltyFactor
 			   * Scores.ExplanationFactor;
-	Scores.FocusGain = FAttentionGeometry::GetFocusGain(Profile, Request.Snapshot, Request.Cue);
+	if (Context.Focus != nullptr && Direction != nullptr)
+	{
+		const bool bIsInside = FAttentionGeometry::Dot(*Context.Focus, *Direction) >= Context.Profile.FocusConeCosine;
+		Scores.FocusGain = bIsInside ? Context.InsideGain : Context.OutsideGain;
+	}
 	Scores.Effective = Scores.Raw * Scores.FocusGain;
-	Scores.Band = ResolveBand(Profile, Category, Request, Scores);
+	Scores.Band = ResolveBand(Context, Category, Request.Cue, Scores);
 	Scores.bHasReflex = Scores.Band == EAttentionBand::Startle || Scores.Band == EAttentionBand::Orient;
-	Scores.bHasCognitive = Scores.Effective > Profile.NoticeThreshold
-						&& (Request.Snapshot.Tier == EAttentionTier::Near || Profile.bIsFarCognitiveEnabled);
+	Scores.bHasCognitive = Scores.Effective > Context.Profile.NoticeThreshold && Context.bCanNotice;
 	return Scores;
 }
 
@@ -55,25 +98,22 @@ double FAttentionScoring::EvaluateCurve(const FAttentionCurve& Curve, const doub
 	return Curve.Points[Curve.Count - 1].Factor;
 }
 
-EAttentionBand FAttentionScoring::ResolveBand(const FAttentionProfile& Profile, const FAttentionCategory& Category,
-	const FAttentionScoreRequest& Request, const FAttentionScore& Scores) noexcept
+EAttentionBand FAttentionScoring::ResolveBand(const FAttentionScoringContext& Context,
+	const FAttentionCategory& Category, const FAttentionCue& Cue, const FAttentionScore& Scores) noexcept
 {
-	const double Orient = Profile.RelaxedOrientThreshold
-						+ (Profile.CombatOrientThreshold - Profile.RelaxedOrientThreshold) * Request.Snapshot.Arousal;
-	if (Request.Snapshot.Tier == EAttentionTier::Near)
+	if (Context.bIsNear)
 	{
-		if (Category.bHasStartle && Scores.Raw > Category.StartleThreshold && Request.Cue.Distance
-			&& Request.Cue.Distance->MaxMetres <= Category.StartleDistanceMetres)
+		if (Category.bHasStartle && Scores.Raw > Category.StartleThreshold && Cue.Distance
+			&& Cue.Distance->MaxMetres <= Category.StartleDistanceMetres)
 		{
 			return EAttentionBand::Startle;
 		}
-		if (Scores.Effective > Orient)
+		if (Scores.Effective > Context.OrientThreshold)
 		{
 			return EAttentionBand::Orient;
 		}
 	}
-	const bool bIsNoticeAllowed = Request.Snapshot.Tier == EAttentionTier::Near || Profile.bIsFarCognitiveEnabled;
-	return bIsNoticeAllowed && Scores.Effective > Profile.NoticeThreshold ? EAttentionBand::Notice
-																		  : EAttentionBand::None;
+	return Context.bCanNotice && Scores.Effective > Context.Profile.NoticeThreshold ? EAttentionBand::Notice
+																					: EAttentionBand::None;
 }
 }

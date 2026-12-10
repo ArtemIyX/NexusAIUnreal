@@ -1,10 +1,12 @@
 #include "AttentionListenerStorage.h"
 
+#include "AttentionDeadline.h"
 #include "AttentionSpan.h"
 #include "../Scoring/AttentionGeometry.h"
 #include "../Scoring/AttentionPrepared.h"
 #include "../Scoring/AttentionRules.h"
 #include "../Scoring/AttentionScoring.h"
+#include "../Scoring/AttentionScoringContext.h"
 #include "Attention/Data/Structs/AttentionCue.h"
 #include "Attention/Data/Structs/AttentionDiagnostic.h"
 #include "Attention/Data/Structs/AttentionResult.h"
@@ -12,6 +14,7 @@
 #include "Attention/Data/Structs/AttentionSubmitRequest.h"
 
 #include <algorithm>
+#include <compare>
 
 namespace Nexus::Attention
 {
@@ -75,23 +78,39 @@ EAttentionStatus FAttentionListenerStorage::ValidateSubmit(const FAttentionSubmi
 
 EAttentionStatus FAttentionListenerStorage::BuildAdmissions(const FAttentionSubmitRequest& Request) noexcept
 {
-	for (const FAttentionCue& Cue : Request.Cues)
 	{
-		FAttentionAdmission Entry;
-		Entry.Cue = &Cue;
-		Admissions.push_back(Entry);
-	}
-	std::sort(Admissions.begin(), Admissions.end(), IsCueBefore);
-	for (std::size_t Index = 1; Index < Admissions.size(); ++Index)
-	{
-		if (Admissions[Index - 1].Cue->Key == Admissions[Index].Cue->Key)
+		for (const FAttentionCue& Cue : Request.Cues)
 		{
-			return EAttentionStatus::DuplicateCue;
+			FAttentionAdmission Entry;
+			Entry.Cue = &Cue;
+			Admissions.push_back(Entry);
+		}
+		for (std::size_t Index = 1; Index < Admissions.size(); ++Index)
+		{
+			const std::strong_ordering Order = Admissions[Index - 1].Cue->Key <=> Admissions[Index].Cue->Key;
+			if (Order == std::strong_ordering::equal)
+			{
+				return EAttentionStatus::DuplicateCue;
+			}
+			if (Order == std::strong_ordering::greater)
+			{
+				std::sort(Admissions.begin(), Admissions.end(), IsCueBefore);
+				if (HasDuplicateAdmission())
+				{
+					return EAttentionStatus::DuplicateCue;
+				}
+				break;
+			}
 		}
 	}
+	FAttentionScoringContext Context = FAttentionScoring::Prepare(Profile->GetProfile(), Request.Snapshot);
+	Context.ReflexDelayUs =
+		FAttentionDeadline::CalculateDelay(Context.Profile.ReflexLatency, Request.Snapshot.ReflexDelayFactor);
+	Context.CognitiveDelayUs =
+		FAttentionDeadline::CalculateDelay(Context.Profile.CognitiveLatency, Request.Snapshot.CognitiveDelayFactor);
 	for (FAttentionAdmission& Entry : Admissions)
 	{
-		const EAttentionStatus Status = ScoreAdmission(Request.Snapshot, Entry);
+		const EAttentionStatus Status = ScoreAdmission(Context, Entry);
 		if (Status != EAttentionStatus::Ok)
 		{
 			return Status;
@@ -101,8 +120,9 @@ EAttentionStatus FAttentionListenerStorage::BuildAdmissions(const FAttentionSubm
 }
 
 EAttentionStatus FAttentionListenerStorage::ScoreAdmission(
-	const FAttentionSnapshot& Snapshot, FAttentionAdmission& Entry) const noexcept
+	const FAttentionScoringContext& Context, FAttentionAdmission& Entry) const noexcept
 {
+	const FAttentionSnapshot& Snapshot = Context.Snapshot;
 	const FAttentionCue& Cue = *Entry.Cue;
 	if (!FAttentionPrepared::IsValidCue(Cue, Snapshot.SampleUs))
 	{
@@ -113,7 +133,8 @@ EAttentionStatus FAttentionListenerStorage::ScoreAdmission(
 	{
 		return EAttentionStatus::UnknownCategory;
 	}
-	const EAttentionQuadrant Quadrant = FAttentionGeometry::GetQuadrant(Snapshot, Cue);
+	const FAttentionDirection* const Direction = FAttentionScoring::GetHorizontalCue(Cue);
+	const EAttentionQuadrant Quadrant = FAttentionGeometry::GetQuadrant(Context.Heading, Direction);
 	FAttentionHabituation Level = 0;
 	if (Quadrant != EAttentionQuadrant::Unknown)
 	{
@@ -122,8 +143,20 @@ EAttentionStatus FAttentionListenerStorage::ScoreAdmission(
 		Entry.Increment = Category->HabituationIncrement;
 		Level = Recover(Buckets[Entry.Bucket], Snapshot.SampleUs);
 	}
-	Entry.Score = FAttentionScoring::Score(Profile->GetProfile(), *Category, {Snapshot, Cue, Level});
-	return ScheduleAdmission(Snapshot, Entry) ? EAttentionStatus::Ok : EAttentionStatus::TimeOverflow;
+	Entry.Score = FAttentionScoring::ScorePrepared(Context, *Category, {Snapshot, Cue, Level}, Quadrant, Direction);
+	return ScheduleAdmission(Context, Entry) ? EAttentionStatus::Ok : EAttentionStatus::TimeOverflow;
+}
+
+bool FAttentionListenerStorage::HasDuplicateAdmission() const noexcept
+{
+	for (std::size_t Index = 1; Index < Admissions.size(); ++Index)
+	{
+		if (Admissions[Index - 1].Cue->Key == Admissions[Index].Cue->Key)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool FAttentionListenerStorage::IsCueBefore(const FAttentionAdmission& Left, const FAttentionAdmission& Right) noexcept

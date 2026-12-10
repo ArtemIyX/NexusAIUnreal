@@ -6,9 +6,11 @@
 #include "Attention/Data/Structs/AttentionReleaseRequest.h"
 #include "Attention/Data/Structs/AttentionResult.h"
 #include "Attention/Data/Structs/AttentionSubmitRequest.h"
+#include "State/AttentionDelayQueue.h"
 
 #include <array>
 #include <limits>
+#include <vector>
 
 namespace Nexus::Attention::Tests
 {
@@ -23,6 +25,7 @@ private:
 	[[nodiscard]] static bool TestStartlePriority();
 	[[nodiscard]] static bool TestStartleInbox();
 	[[nodiscard]] static bool TestLateAndOverflow();
+	[[nodiscard]] static bool TestIndexedLane();
 };
 
 bool FAttentionDelayTest::TestRelease()
@@ -198,9 +201,75 @@ bool FAttentionDelayTest::TestLateAndOverflow()
 		"overflow in one path preserves both queues, state and diagnostics");
 }
 
+bool FAttentionDelayTest::TestIndexedLane()
+{
+	using F = FAttentionFixture;
+	using FQueue = FAttentionDelayQueue;
+	constexpr std::size_t Capacity = FQueue::MinIndexedCapacity;
+	constexpr std::size_t Offers = Capacity * 3U;
+	constexpr std::size_t BatchCount = 3;
+	constexpr std::size_t RankCount = 17;
+	std::vector<FAttentionCognitive> Linear;
+	std::vector<FAttentionCognitive> Indexed;
+	FQueue::FIndex Scratch;
+	Linear.reserve(Capacity);
+	Indexed.reserve(Capacity);
+	Scratch.reserve(Capacity);
+
+	for (std::size_t Batch = 0; Batch < BatchCount; ++Batch)
+	{
+		Scratch.clear();
+		FAttentionLaneStats Expected;
+		FAttentionLaneStats Actual;
+		for (std::size_t Offer = 0; Offer < Offers; ++Offer)
+		{
+			const std::size_t Ordinal = Batch * Offers + Offer;
+			const FAttentionCognitive Item{F::Binding.Listener, F::Cue(Ordinal).Key, Batch, Batch + Offer % BatchCount,
+				EAttentionBand::Notice, static_cast<double>(Offer % RankCount) / RankCount};
+			FQueue::Insert(Linear, Capacity, Item, Expected);
+			FQueue::Insert(Indexed, Capacity, Item, Actual, &Scratch);
+			if (!F::Check(
+					Expected == Actual && Linear == Indexed, "indexed insertion matches linear slot and counters"))
+			{
+				return false;
+			}
+		}
+
+		std::array<FAttentionCognitive, Capacity> LinearOutput{};
+		std::array<FAttentionCognitive, Capacity> IndexedOutput{};
+		const std::size_t Due = FQueue::CountDue(Linear, Batch);
+		FQueue::Release(Linear, std::span<FAttentionCognitive>(LinearOutput), Due);
+		FQueue::Release(Indexed, std::span<FAttentionCognitive>(IndexedOutput), Due);
+		if (!F::Check(Expected.Dropped > 0 && Expected.Replaced > 0 && Due > 0 && Linear == Indexed
+						  && LinearOutput == IndexedOutput,
+				"indexed lane handles pressure and the next batch rebuilds after release"))
+		{
+			return false;
+		}
+	}
+
+	Linear.clear();
+	Indexed.clear();
+	Scratch.clear();
+	FAttentionLaneStats Expected;
+	FAttentionLaneStats Actual;
+	for (std::size_t Slot = 0; Slot < Capacity; ++Slot)
+	{
+		const FAttentionCognitive Item{F::Binding.Listener, F::Cue(0).Key, 0, Slot, EAttentionBand::Notice, 0.0};
+		FQueue::Insert(Linear, Capacity, Item, Expected);
+		FQueue::Insert(Indexed, Capacity, Item, Actual, &Scratch);
+	}
+	const FAttentionCognitive Stronger{F::Binding.Listener, F::Cue(0).Key, 0, Capacity, EAttentionBand::Notice, 1.0};
+	FQueue::Insert(Linear, Capacity, Stronger, Expected);
+	FQueue::Insert(Indexed, Capacity, Stronger, Actual, &Scratch);
+	return F::Check(Expected == Actual && Indexed == Linear && Indexed.front() == Stronger,
+		"equal-priority residents replace the lowest slot first");
+}
+
 bool FAttentionDelayTest::Run()
 {
-	return TestRelease() && TestSaturation() && TestStartlePriority() && TestStartleInbox() && TestLateAndOverflow();
+	return TestRelease() && TestSaturation() && TestStartlePriority() && TestStartleInbox() && TestLateAndOverflow()
+		&& TestIndexedLane();
 }
 }
 

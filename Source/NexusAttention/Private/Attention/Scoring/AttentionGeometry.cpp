@@ -1,11 +1,8 @@
 #include "AttentionGeometry.h"
 
 #include "AttentionRules.h"
-#include "Attention/Data/Structs/AttentionCue.h"
-#include "Attention/Data/Structs/AttentionProfile.h"
-#include "Attention/Data/Structs/AttentionSnapshot.h"
+#include "Attention/Data/Structs/AttentionDirection.h"
 
-#include <algorithm>
 #include <cmath>
 
 namespace Nexus::Attention
@@ -21,38 +18,21 @@ bool FAttentionGeometry::IsUnit(const FAttentionDirection& Direction) noexcept
 }
 
 EAttentionQuadrant FAttentionGeometry::GetQuadrant(
-	const FAttentionSnapshot& Snapshot, const FAttentionCue& Cue) noexcept
+	const FAttentionDirection* const Heading, const FAttentionDirection* const Direction) noexcept
 {
-	if (!Snapshot.Heading || !Cue.Direction || !HasHorizontalDirection(*Snapshot.Heading)
-		|| !HasHorizontalDirection(*Cue.Direction))
+	if (Heading == nullptr || Direction == nullptr)
 	{
 		return EAttentionQuadrant::Unknown;
 	}
 
-	const FAttentionDirection& Heading = *Snapshot.Heading;
-	const FAttentionDirection& Direction = *Cue.Direction;
-	const double Forward = Heading.X * Direction.X + Heading.Y * Direction.Y;
-	const double Right = Heading.Y * Direction.X - Heading.X * Direction.Y;
+	const double Forward = Heading->X * Direction->X + Heading->Y * Direction->Y;
+	const double Right = Heading->Y * Direction->X - Heading->X * Direction->Y;
 	// Forward/rear wins an exact cardinal tie.
 	if (std::abs(Forward) >= std::abs(Right))
 	{
 		return Forward >= 0.0 ? EAttentionQuadrant::Front : EAttentionQuadrant::Rear;
 	}
 	return Right >= 0.0 ? EAttentionQuadrant::Right : EAttentionQuadrant::Left;
-}
-
-double FAttentionGeometry::GetFocusGain(
-	const FAttentionProfile& Profile, const FAttentionSnapshot& Snapshot, const FAttentionCue& Cue) noexcept
-{
-	if (!Snapshot.FocusDirection || !Cue.Direction || !HasHorizontalDirection(*Cue.Direction))
-	{
-		return 1.0;
-	}
-	if (Dot(*Snapshot.FocusDirection, *Cue.Direction) >= Profile.FocusConeCosine)
-	{
-		return 1.0 + Profile.FocusInsideBonus * Snapshot.FocusStrength;
-	}
-	return (std::max)(0.0, 1.0 - Profile.FocusOutsidePenalty * Snapshot.FocusStrength * (1.0 + Snapshot.CognitiveLoad));
 }
 
 bool FAttentionGeometry::HasHorizontalDirection(const FAttentionDirection& Direction) noexcept

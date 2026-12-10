@@ -4,8 +4,10 @@
 #include "Attention/Data/Structs/AttentionReleaseRequest.h"
 #include "Attention/Data/Structs/AttentionReflex.h"
 #include "Attention/Data/Structs/AttentionResult.h"
+#include "Attention/Data/Structs/AttentionScoreRequest.h"
 #include "Attention/Data/Structs/AttentionSubmitRequest.h"
 
+#include <algorithm>
 #include <array>
 
 namespace Nexus::Attention::Tests
@@ -22,6 +24,7 @@ private:
 	[[nodiscard]] static bool TestRebind();
 	[[nodiscard]] static bool TestProfileRevision();
 	[[nodiscard]] static bool TestInboxPermutation();
+	[[nodiscard]] static bool TestDirectionalScoring();
 };
 
 bool FAttentionStateTest::TestSameTick()
@@ -242,24 +245,95 @@ bool FAttentionStateTest::TestInboxPermutation()
 		return false;
 	}
 	const FAttentionSnapshot Snapshot = F::Snapshot(0);
-	const std::array<FAttentionCue, 2> Early{F::Cue(1), F::Cue(2)};
-	const std::array<FAttentionCue, 2> Reverse{Early[1], Early[0]};
-	const FAttentionResult A = Ascending.Submit({Snapshot, Early});
-	const FAttentionResult B = Descending.Submit({Snapshot, Reverse});
+	constexpr std::size_t CandidateCount = 8;
+	std::array<FAttentionCue, CandidateCount> Early{};
+	for (std::size_t Index = 0; Index < Early.size(); ++Index)
+	{
+		Early[Index] = F::Cue(Index + 1U);
+	}
+	Early.front().ExplanationFactor = 0.0;
+	std::array<FAttentionCue, CandidateCount> Reverse = Early;
+	std::reverse(Reverse.begin(), Reverse.end());
+
+	std::array<FAttentionDiagnostic, CandidateCount> AscendingDiagnostic{};
+	std::array<FAttentionDiagnostic, CandidateCount> DescendingDiagnostic{};
+	std::array<FAttentionCue, CandidateCount> Duplicate = Reverse;
+	Duplicate[1] = Duplicate.back();
+	const std::uint64_t Before = Descending.GetStateDigest();
+	if (!F::Check(
+			Descending.Submit({Snapshot, Duplicate, DescendingDiagnostic}).Status == EAttentionStatus::DuplicateCue
+				&& Descending.GetStateDigest() == Before && DescendingDiagnostic == AscendingDiagnostic,
+			"non-adjacent duplicate keys on unordered input preserve diagnostics and state"))
+	{
+		return false;
+	}
+	const FAttentionResult A = Ascending.Submit({Snapshot, Early, AscendingDiagnostic});
+	const FAttentionResult B = Descending.Submit({Snapshot, Reverse, DescendingDiagnostic});
 	std::array<FAttentionReflex, 1> Left{};
 	std::array<FAttentionReflex, 1> Right{};
 	const FAttentionResult LeftRelease = Ascending.Release({F::Binding, F::ReflexUs, true, false, Left});
 	const FAttentionResult RightRelease = Descending.Release({F::Binding, F::ReflexUs, true, false, Right});
-	return F::Check(A.Status == EAttentionStatus::Ok && A == B && A.InboxDropped == 1 && LeftRelease == RightRelease
-						&& LeftRelease.Reflex.Released == 1 && Left == Right && Left.front().Cue.Ordinal == 1
+	return F::Check(A.Status == EAttentionStatus::Ok && A == B && A.InboxDropped == CandidateCount - 2
+						&& AscendingDiagnostic == DescendingDiagnostic && LeftRelease == RightRelease
+						&& LeftRelease.Reflex.Released == 1 && Left == Right && Left.front().Cue.Ordinal == 2
 						&& Ascending.GetStateDigest() == Descending.GetStateDigest(),
-		"inbox ties retain lowest canonical key independently of input traversal");
+		"top-K excludes inactive cues and retains lowest eligible tie independently of traversal");
+}
+
+bool FAttentionStateTest::TestDirectionalScoring()
+{
+	using F = FAttentionFixture;
+	FAttention Attention;
+	FAttentionListener Listener;
+	const std::array<FAttentionCategory, 3> Categories = F::Categories();
+	FAttentionProfile Profile = F::Profile(Categories);
+	Profile.FocusConeCosine = 0.6;
+	if (!F::Check(Attention.Prepare(Profile) == EAttentionStatus::Ok, "prepare directional profile")
+		|| !F::Check(Listener.Prepare(Attention, {F::Binding.Listener}).Status == EAttentionStatus::Ok,
+			"prepare directional listener"))
+	{
+		return false;
+	}
+	FAttentionSnapshot Snapshot = F::Snapshot(0);
+	Snapshot.FocusDirection = FAttentionDirection{0.6, 0.0, 0.8};
+	Snapshot.FocusStrength = 1.0;
+	constexpr double Diagonal = 0.7071067811865475244;
+	const std::array<FAttentionDirection, 7> Directions{
+		{{Diagonal, -Diagonal, 0.0}, F::Right, F::Front, {0.6, 0.0, 0.8}, F::Rear, {0.0, 0.0, 1.0}, F::Left}};
+	std::array<FAttentionCue, Directions.size()> Cues{};
+	for (std::size_t Index = 0; Index < Cues.size(); ++Index)
+	{
+		Cues[Index] = F::Cue(Index);
+		Cues[Index].Direction = Directions[Index];
+	}
+	std::array<FAttentionDiagnostic, Cues.size()> Output{};
+	const FAttentionResult Result = Listener.Submit({Snapshot, Cues, Output});
+	if (!F::Check(Result.Status == EAttentionStatus::Ok, "submit mixed direction batch including a vertical cue"))
+	{
+		return false;
+	}
+	constexpr std::array<EAttentionQuadrant, Directions.size()> Quadrants{EAttentionQuadrant::Front,
+		EAttentionQuadrant::Right, EAttentionQuadrant::Front, EAttentionQuadrant::Front, EAttentionQuadrant::Rear,
+		EAttentionQuadrant::Unknown, EAttentionQuadrant::Left};
+	for (std::size_t Index = 0; Index < Cues.size(); ++Index)
+	{
+		const FAttentionScore Expected = Attention.Evaluate({Snapshot, Cues[Index], 0});
+		if (!F::Check(Output[Index].Score == Expected && Output[Index].Score.Quadrant == Quadrants[Index],
+				"submit matches standalone evaluation and expected quadrant"))
+		{
+			return false;
+		}
+	}
+	return F::Check(Output[0].Score.Quadrant == EAttentionQuadrant::Front
+						&& Output[2].Score.FocusGain == 1.0 + Profile.FocusInsideBonus
+						&& Output[5].Score.Quadrant == EAttentionQuadrant::Unknown,
+		"exact quadrant and cone ties, plus a vertical bearing");
 }
 
 bool FAttentionStateTest::Run()
 {
 	return TestSameTick() && TestRecovery() && TestInvalidRequests() && TestRebind() && TestProfileRevision()
-		&& TestInboxPermutation();
+		&& TestInboxPermutation() && TestDirectionalScoring();
 }
 }
 

@@ -54,6 +54,8 @@ bool FAttentionBenchRunner::Prepare(const FAttentionBenchCase& Case)
 	CognitiveOutputs.resize(Count);
 	IsolatedReflex.reserve(MaxLaneCapacity);
 	IsolatedCognitive.reserve(MaxLaneCapacity);
+	IsolatedReflexIndex.reserve(MaxLaneCapacity);
+	IsolatedCognitiveIndex.reserve(MaxLaneCapacity);
 	for (std::size_t Index = 0; Index < Count; ++Index)
 	{
 		const bool bIsNear = Index < Case.NearCount;
@@ -113,16 +115,14 @@ bool FAttentionBenchRunner::RunSample(const FAttentionBenchCase& Case, const std
 
 std::size_t FAttentionBenchRunner::ReflexCapacity(const FAttentionBenchCase& Case, const bool bIsNear) noexcept
 {
-	constexpr std::size_t SaturatedCapacity = 2;
-	return bIsNear ? (Case.Workload == EAttentionBenchWorkload::Saturation ? SaturatedCapacity : MaxLaneCapacity) : 0U;
+	const std::size_t Capacity = Case.LaneCapacity != 0 ? Case.LaneCapacity : NearLaneCapacity;
+	return bIsNear ? Capacity : 0U;
 }
 
 std::size_t FAttentionBenchRunner::CognitiveCapacity(const FAttentionBenchCase& Case, const bool bIsNear) noexcept
 {
-	constexpr std::size_t SaturatedCapacity = 2;
 	constexpr std::size_t FarCapacity = 4;
-	return Case.Workload == EAttentionBenchWorkload::Saturation ? SaturatedCapacity
-																: (bIsNear ? MaxLaneCapacity : FarCapacity);
+	return Case.LaneCapacity != 0 ? Case.LaneCapacity : (bIsNear ? NearLaneCapacity : FarCapacity);
 }
 
 double FAttentionBenchRunner::ElapsedUs(const FAttentionBenchTimings::FClock::time_point Start) noexcept
