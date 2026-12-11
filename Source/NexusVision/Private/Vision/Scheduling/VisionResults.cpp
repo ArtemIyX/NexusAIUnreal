@@ -149,8 +149,7 @@ void FVisionStorage::ApplyResult(
 		return;
 	}
 	Counters.OldestAppliedResultAgeUs = std::max(Counters.OldestAppliedResultAgeUs, NowUs - Request.SampleUs);
-	Evidence.SampleUs = Request.SampleUs;
-	Evidence.ExpiresUs = ExpiresUs;
+	Evidence.Sample = {Request.To, Request.Sequence, Request.SampleUs, ExpiresUs};
 	Evidence.Transmittance = Outcome == EVisionRayOutcome::Clear ? Result.MediaTransmittance : 0.0;
 	if (Evidence.Transmittance > 0.0)
 	{

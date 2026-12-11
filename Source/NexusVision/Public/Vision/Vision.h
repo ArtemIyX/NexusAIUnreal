@@ -34,6 +34,7 @@ public:
 	// Call until Ok before destroying or replacing either participant with outstanding tickets.
 	[[nodiscard]] NEXUSVISION_API EVisionStatus Shutdown(IVisionRayPort& Port) noexcept;
 
+	// Observation and transition views expire on the next consumed frame, successful prepare, or shutdown.
 	[[nodiscard]] NEXUSVISION_API std::span<const FVisionObservation> GetObservations() const noexcept;
 	[[nodiscard]] NEXUSVISION_API std::span<const FVisionTransition> GetTransitions() const noexcept;
 	[[nodiscard]] NEXUSVISION_API FVisionCounters GetCounters() const noexcept;
