@@ -11,6 +11,7 @@ namespace Nexus::Foliage
 FFoliageSegment FFoliageIntersections::NormalizeEllipsoid(
 	const FFoliageSegment& Local, const FFoliageProfile& Profile) noexcept
 {
+	NEXUS_FOLIAGE_DETAIL(NexusFoliage_NormalizeEllipsoid);
 	const FFoliageVector& R = Profile.RadiiMetres;
 	const FFoliageVector& P = Local.From;
 	const FFoliageVector& D = Local.Delta;
@@ -20,6 +21,7 @@ FFoliageSegment FFoliageIntersections::NormalizeEllipsoid(
 
 bool FFoliageIntersections::ClipUnitSphere(const FFoliageSegment& Unit, FFoliageInterval& Interval) noexcept
 {
+	NEXUS_FOLIAGE_DETAIL(NexusFoliage_SphereInterval);
 	if (Unit.Length == 0.0)
 	{
 		return FFoliageGeometry::Dot(Unit.From, Unit.From) < 1.0;

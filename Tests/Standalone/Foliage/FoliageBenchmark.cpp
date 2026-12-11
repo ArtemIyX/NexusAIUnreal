@@ -231,7 +231,8 @@ private:
 int main(const int Argc, const char* const* const Argv)
 {
 	using namespace Nexus::Foliage::Tests;
-	if (Argc > 2 || !FAttentionAllocationProbe::Calibrate())
+	const bool bIsUniqueReplay = Argc == 3 && std::string_view(Argv[1]) == "--replay-unique";
+	if ((Argc > 2 && !bIsUniqueReplay) || !FAttentionAllocationProbe::Calibrate())
 	{
 		return 1;
 	}
@@ -242,6 +243,14 @@ int main(const int Argc, const char* const* const Argv)
 	// Both runs use distinct observer origins to expose the scheduling change independently of reuse.
 	constexpr FFoliageBenchmarkScenario Unique{"unique_100_near_500_far", 100, 500, 48, 4, false, false, 0, true};
 	constexpr Nexus::Vision::FVisionTimeUs SpreadWindowUs = 200'000;
+	if (bIsUniqueReplay)
+	{
+		std::ofstream Output(Argv[2], std::ios::binary);
+		FFoliageBenchmarkReplay Replay(Output);
+		const bool bIsComplete = Output && FFoliageBenchmark::Run(Unique, &Replay, false);
+		Output.close();
+		return bIsComplete && Output ? 0 : 1;
+	}
 	if (bIsSpreading)
 	{
 		return FFoliageBenchmark::Run(Unique, nullptr, false, SpreadWindowUs) ? 0 : 1;
