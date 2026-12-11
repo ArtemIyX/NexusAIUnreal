@@ -1,6 +1,7 @@
 #include "Grid/FoliageGridBuild.h"
 #include "Cooked/FoliageCookRecords.h"
 #include "Geometry/FoliageGeometry.h"
+#include "Grid/FoliageDirectCells.h"
 #include "Grid/FoliageGridReferences.h"
 #include "Grid/FoliageSnapshotStorage.h"
 #include <algorithm>
@@ -109,7 +110,8 @@ bool FFoliageGridBuild::SetStats(const FFoliageGridConfig& C, FFoliageSnapshotSt
 		|| !Debit(S.TileCellRanges.capacity(), sizeof(FFoliageTileCellRange), Remaining)
 		|| !Debit(S.Media.capacity(), sizeof(FFoliageMedium), Remaining)
 		|| !Debit(S.References.capacity(), sizeof(FFoliageCellReference), Remaining)
-		|| !Debit(S.Cells.capacity(), sizeof(FFoliageCell), Remaining))
+		|| !Debit(S.Cells.capacity(), sizeof(FFoliageCell), Remaining)
+		|| !Debit(S.DirectCells.capacity(), sizeof(std::uint32_t), Remaining))
 	{
 		return false;
 	}
@@ -144,6 +146,11 @@ EFoliageBuildStatus FFoliageGridBuild::Populate(
 	{
 		return Status;
 	}
+	if (!SetStats(C, S))
+	{
+		return EFoliageBuildStatus::Capacity;
+	}
+	FFoliageDirectCells::Build(S, C.MaxSnapshotBytes - S.Stats.ReservedBytes);
 	return SetStats(C, S) ? EFoliageBuildStatus::Ready : EFoliageBuildStatus::Capacity;
 }
 }

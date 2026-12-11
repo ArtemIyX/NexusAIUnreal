@@ -128,6 +128,44 @@ public:
 			&& Adjacent.Status == ETransmittanceStatus::RegionalFallback && Near(Adjacent.OpticalDepth, 0.12);
 	}
 
+	[[nodiscard]] static bool DirectLookupPreservesCellResults()
+	{
+		const FFoliageProfile Profile = FFoliageBushFixture::Profile();
+		const FFoliagePlacement Placement{1, Profile.Key, {-3.0, 1.0, 0.25}};
+		const FFoliageTile Tile{-1, 0, true};
+		const FFoliageSnapshotInput Input{1, std::span(&Profile, 1), std::span(&Placement, 1), std::span(&Tile, 1)};
+		FFoliageGridConfig Grid;
+		Grid.TileSideCells = 4;
+		Grid.bHasFarCellAverages = true;
+		std::shared_ptr<const FFoliageSnapshot> Direct;
+		std::shared_ptr<const FFoliageSnapshot> Sparse;
+		if (FFoliageSnapshot::Build(Input, Grid, Direct) != EFoliageBuildStatus::Ready)
+		{
+			return false;
+		}
+		Grid.MaxSnapshotBytes = Direct->GetStats().ReservedBytes - 1;
+		if (FFoliageSnapshot::Build(Input, Grid, Sparse) != EFoliageBuildStatus::Ready
+			|| Sparse->GetStats().ReservedBytes >= Direct->GetStats().ReservedBytes)
+		{
+			return false;
+		}
+		FTransmittanceQuery Query{1, 1, 0, {-7.0, 1.0, 0.0}, {-1.0, 1.0, 0.0}};
+		for (const ETransmittanceTier Tier : {ETransmittanceTier::Near, ETransmittanceTier::Far})
+		{
+			Query.Tier = Tier;
+			const FTransmittanceResult A = FFoliageGridMarcher::March(*Direct, Query);
+			const FTransmittanceResult B = FFoliageGridMarcher::March(*Sparse, Query);
+			if (A.Status != ETransmittanceStatus::Exact || A.Status != B.Status || A.OpticalDepth != B.OpticalDepth
+				|| A.Transmittance != B.Transmittance || A.Work.Cells != B.Work.Cells
+				|| A.Work.Intersections != B.Work.Intersections)
+			{
+				return false;
+			}
+			std::swap(Query.From, Query.To);
+		}
+		return true;
+	}
+
 private:
 	[[nodiscard]] static bool Near(const double Actual, const double Expected) noexcept
 	{
@@ -233,6 +271,11 @@ int main()
 	if (!FFoliageCoreTest::RepresentedSeam())
 	{
 		std::cerr << "Half-open seam or reversed one-cell budget failed\n";
+		return 1;
+	}
+	if (!FFoliageCoreTest::DirectLookupPreservesCellResults())
+	{
+		std::cerr << "Direct cell lookup or sparse byte-budget fallback failed\n";
 		return 1;
 	}
 	if (!FFoliageCoreTest::FallbackAndBudget())

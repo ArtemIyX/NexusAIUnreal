@@ -1,5 +1,6 @@
 #include "Grid/FoliageGridIndex.h"
 #include "Cooked/FoliageCookRecords.h"
+#include "Grid/FoliageDirectCells.h"
 #include "Grid/FoliageSnapshotStorage.h"
 #include <algorithm>
 #include <cmath>
@@ -66,6 +67,10 @@ const FFoliageCell* FFoliageGridIndex::FindCell(
 	if (Range.Count == 0)
 	{
 		return nullptr;
+	}
+	if (Range.DirectSize.X != 0)
+	{
+		return FFoliageDirectCells::Find(Storage, Range, Coord);
 	}
 	const FFoliageCell* const First = Storage.Cells.data() + Range.First;
 	const FFoliageCell* const End = First + Range.Count;

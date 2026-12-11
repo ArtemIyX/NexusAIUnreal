@@ -27,6 +27,7 @@ public:
 	std::vector<FFoliageCellReference> References{};
 	std::vector<FFoliageCell> Cells{};
 	std::vector<FFoliageTileCellRange> TileCellRanges{};
+	std::vector<std::uint32_t> DirectCells{};
 	FFoliageSnapshotStats Stats{};
 };
 }
