@@ -6,6 +6,10 @@
 #include "Geometry/FoliageInterval.h"
 #include "Geometry/FoliageSegment.h"
 #include "Grid/FoliageCellCoord.h"
+#include "March/FoliageChordCacheEntry.h"
+#include <array>
+#include <cstdint>
+#include <limits>
 
 namespace Nexus::Foliage
 {
@@ -29,5 +33,8 @@ private:
 	const FFoliageSegment& Segment;
 	const FFoliageMarchConfig& Config;
 	FTransmittanceResult& Result;
+	static constexpr std::size_t ChordCacheSize = std::numeric_limits<std::uint64_t>::digits;
+	std::array<FFoliageChordCacheEntry, ChordCacheSize> Chords;
+	std::uint64_t ValidChords = 0;
 };
 }

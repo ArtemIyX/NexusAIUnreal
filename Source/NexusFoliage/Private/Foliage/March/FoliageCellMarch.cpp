@@ -46,7 +46,21 @@ bool FFoliageCellMarch::ApplyAnalytic(const FFoliageCell& Cell, const FFoliageIn
 		const std::size_t Instance = Storage.References[Index].InstanceIndex;
 		const FFoliagePlacement& P = Storage.Scene.Placements[Instance];
 		const FFoliageProfile& Profile = Storage.Scene.Profiles[Storage.ProfileIndices[Instance]];
-		Result.OpticalDepth += FFoliageIntersections::InstanceDepth(P, Profile, Segment, I);
+		const std::size_t Slot = Instance % ChordCacheSize;
+		const std::uint64_t Bit = std::uint64_t{1} << Slot;
+		FFoliageChordCacheEntry& Entry = Chords[Slot];
+		// Avoid clearing the chord payload for queries that touch few placements.
+		if ((ValidChords & Bit) == 0 || Entry.InstanceIndex != Instance)
+		{
+			Entry.Chord = FFoliageIntersections::PrepareChord(P, Profile, Segment);
+			Entry.InstanceIndex = Instance;
+			ValidChords |= Bit;
+		}
+		if (Entry.Chord.bHasHit)
+		{
+			const double Depth = FFoliageIntersections::ChordDepth(Entry.Chord, Profile, I);
+			Result.OpticalDepth += Depth * Segment.Length * P.DensityMultiplier;
+		}
 	}
 	return true;
 }
