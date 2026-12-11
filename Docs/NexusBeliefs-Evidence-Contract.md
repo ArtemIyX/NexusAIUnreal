@@ -17,3 +17,11 @@ Use monotonic simulation time in microseconds and positions in metres. Convert e
 In the delayed-sound fixture, moving a listener after reception leaves the retained wedge fixed at its sample origin. On release the track receives an uncertain direction and range interval with no source identity. In the foliage fixture, an old sighting continues to age while opaque foliage supplies no usable position or exclusion. Confirmed region coverage has its own sample key and independent provider contract.
 
 Portable Beliefs accepts value evidence and bounded physical navigation and coverage queries. Only the host bridge imports producer types. It uses no hidden actor location or identity to repair missing evidence.
+
+## Unreal frame integration
+
+Own one `FNexusBeliefsHost` per authorized audience on the game thread. Bind it to one Attention listener ID, its generation, and the Vision producer epoch. Increase both generation and epoch on rebind. A different listener needs its own host. Provide the sampled listener and the physical propagation endpoint from the successful heard cue to `CaptureHeardSound` before consuming that cue's cognitive release. The bridge converts centimetres to metres, localizes once, and retains only the sanitized wedge and cue route. Do not query actor transforms to reconstruct an old sample.
+
+Feed final Vision observations and completed Attention cognition through `Update` during the perception update phase. Supply the actual Vision producer epoch for a nonempty observation span. The frame inputs remain borrowed for the call. Stable pending data survives the call by value, including matched releases if belief publication fails. Deferred rows remain bounded and expire by sample age. A successful rebind discards pending data and invalidates prior read views and handles. Use a new host instance when a world starts a new simulation clock.
+
+Consumers read the host's const runtime view during the following decision phase. Copy tracks and transitions needed across a successful update or rebind. Keep the upstream producer and its ray port alive until cancellation drains under their existing ownership contract.
