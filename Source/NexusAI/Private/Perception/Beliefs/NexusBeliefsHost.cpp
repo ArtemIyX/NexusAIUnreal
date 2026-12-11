@@ -1,6 +1,7 @@
 #include "Perception/Beliefs/NexusBeliefsHost.h"
 
 #include "BeliefHostStorage.h"
+#include "BeliefHostTrace.h"
 #include "Beliefs/BeliefUpdate.h"
 #include "Perception/Beliefs/BeliefAcousticSample.h"
 #include "Perception/Beliefs/BeliefHostFrame.h"
@@ -62,6 +63,7 @@ bool FNexusBeliefsHost::CancelHearing(const FBeliefAcousticKey& Key) noexcept
 
 EBeliefStatus FNexusBeliefsHost::Update(const FBeliefHostFrame& Frame) noexcept
 {
+	NEXUS_BELIEFS_HOST_SCOPE(NexusBeliefsHost_Update);
 	if (!IsInGameThread())
 	{
 		return EBeliefStatus::InvalidEvidence;
@@ -75,7 +77,8 @@ EBeliefStatus FNexusBeliefsHost::Update(const FBeliefHostFrame& Frame) noexcept
 	{
 		return Staged;
 	}
-	const EBeliefStatus Status = Runtime.Update({Frame.NowUs, Storage->Batch, Frame.Navigation, Frame.Coverage});
+	const EBeliefStatus Status =
+		Runtime.Update({Frame.NowUs, Storage->Batch, Frame.Navigation, Frame.Coverage, Frame.RuntimeTiming});
 	if (Status == EBeliefStatus::Ok)
 	{
 		Storage->Commit(Frame.NowUs);

@@ -1,5 +1,7 @@
 #include "BeliefStorage.h"
 
+#include "BeliefTrace.h"
+
 #include "Beliefs/BeliefNavigation.h"
 #include "Beliefs/BeliefUpdate.h"
 
@@ -12,6 +14,9 @@ namespace Nexus::Beliefs
 {
 EBeliefStatus FBeliefStorage::Update(const FBeliefUpdate& Update) noexcept
 {
+	NEXUS_BELIEFS_SCOPE(NexusBeliefs_Update);
+	std::uint64_t WholeNs = 0;
+	FBeliefTimer Whole(Update.Timing != nullptr ? &WholeNs : nullptr);
 	const FBeliefState& Current = GetActive();
 	if (Current.bHasUpdated && Update.NowUs < Current.NowUs)
 	{
@@ -34,6 +39,8 @@ EBeliefStatus FBeliefStorage::Update(const FBeliefUpdate& Update) noexcept
 		return EBeliefStatus::CapacityExceeded;
 	}
 
+	Candidate.bMeasuresTiming = Update.Timing != nullptr;
+	Candidate.Timing = {};
 	Candidate.NowUs = Update.NowUs;
 	Candidate.bHasUpdated = true;
 	Candidate.Counters.EvidenceRows = Input.size();
@@ -65,6 +72,12 @@ EBeliefStatus FBeliefStorage::Update(const FBeliefUpdate& Update) noexcept
 	PublishModes(Candidate);
 	PublishTracks(Candidate);
 	Active = CandidateIndex;
+	Whole.Stop();
+	if (Update.Timing != nullptr)
+	{
+		Candidate.Timing.UpdateNs = WholeNs;
+		*Update.Timing = Candidate.Timing;
+	}
 	return EBeliefStatus::Ok;
 }
 

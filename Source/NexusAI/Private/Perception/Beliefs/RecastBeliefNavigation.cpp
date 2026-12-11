@@ -1,5 +1,6 @@
 #include "Perception/Beliefs/RecastBeliefNavigation.h"
 
+#include "BeliefHostTrace.h"
 #include "BeliefRecastStorage.h"
 #include "Perception/Beliefs/BeliefRecastRequest.h"
 #include "CoreGlobals.h"
@@ -23,6 +24,7 @@ EBeliefRecastStatus FRecastBeliefNavigation::MeasurePreparation(
 
 EBeliefRecastStatus FRecastBeliefNavigation::Publish(const FBeliefRecastRequest& Request) noexcept
 {
+	NEXUS_BELIEFS_HOST_SCOPE(NexusBeliefsHost_ExtractRecast);
 	if (!IsInGameThread() || Request.World == nullptr || Request.Revision == 0
 		|| (Active && Request.Revision <= Active->Graph->Revision()))
 	{
@@ -54,6 +56,7 @@ EBeliefRecastStatus FRecastBeliefNavigation::Publish(const FBeliefRecastRequest&
 RuntimeSupport::TShared<const Beliefs::IBeliefNavigation> FRecastBeliefNavigation::Acquire(
 	UWorld& World, const std::uint64_t ExpectedRevision) const noexcept
 {
+	NEXUS_BELIEFS_HOST_SCOPE(NexusBeliefsHost_AcquireRecast);
 	if (!IsInGameThread() || !Active || !Active->CanAcquire(World, ExpectedRevision))
 	{
 		return {};

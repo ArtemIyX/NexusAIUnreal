@@ -1,5 +1,7 @@
 #include "BeliefStorage.h"
 
+#include "BeliefTrace.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -8,6 +10,8 @@ namespace Nexus::Beliefs
 {
 void FBeliefStorage::PublishModes(FBeliefState& Candidate) const noexcept
 {
+	NEXUS_BELIEFS_SCOPE(NexusBeliefs_ModeReduction);
+	const FBeliefTimer Modes(Candidate.bMeasuresTiming ? &Candidate.Timing.ModeNs : nullptr);
 	for (FBeliefTrackRecord& Record : Candidate.Slots)
 	{
 		Record.ModeCount = 0;

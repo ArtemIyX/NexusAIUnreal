@@ -7,6 +7,7 @@
 #include "Beliefs/BeliefNavigation.h"
 #include "Beliefs/BeliefReappearance.h"
 #include "Beliefs/BeliefSettings.h"
+#include "Beliefs/BeliefTiming.h"
 #include "Beliefs/BeliefTrack.h"
 #include "Beliefs/BeliefTransition.h"
 #include "Beliefs/BeliefUpdate.h"
@@ -313,14 +314,18 @@ bool FBeliefsCoverageTest::VerifyRollback() noexcept
 	const std::array<FBeliefCoverageSample, 2> Rows{Sample(1, 1), Sample(1, 2)};
 	const FBeliefTrackHandle Handle = Published->Handle;
 	const double Initial = Mass(Runtime.GetModes(Handle), 1);
-	if (Runtime.Update({1, {}, &Navigation, Rows}) != EBeliefStatus::CapacityExceeded
+	constexpr std::uint64_t TimingSentinel = 1;
+	FBeliefTiming Timing;
+	Timing.UpdateNs = TimingSentinel;
+	if (Runtime.Update({1, {}, &Navigation, Rows, &Timing}) != EBeliefStatus::CapacityExceeded
 		|| Runtime.GetTracks().data() != Published || Runtime.GetModes(Handle).data() != Modes
-		|| Runtime.GetCounters().CoverageApplied != 0)
+		|| Runtime.GetCounters().CoverageApplied != 0 || Timing.UpdateNs != TimingSentinel)
 	{
 		return false;
 	}
 	const std::span<const FBeliefCoverageSample> Retry = std::span<const FBeliefCoverageSample>{Rows}.first(1);
-	if (Runtime.Update({1, {}, &Navigation, Retry}) != EBeliefStatus::Ok || Runtime.GetCounters().CoverageApplied != 1)
+	if (Runtime.Update({1, {}, &Navigation, Retry, &Timing}) != EBeliefStatus::Ok
+		|| Runtime.GetCounters().CoverageApplied != 1 || Timing.UpdateNs <= TimingSentinel)
 	{
 		return false;
 	}

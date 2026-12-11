@@ -1,5 +1,7 @@
 #include "BeliefStorage.h"
 
+#include "BeliefTrace.h"
+
 #include "NexusRuntimeSupport/NexusDiagnostics.h"
 
 #include <algorithm>
@@ -10,6 +12,8 @@ namespace Nexus::Beliefs
 {
 EBeliefStatus FBeliefStorage::AddTrack(FBeliefState& Candidate, const FBeliefEvidence& Evidence) const noexcept
 {
+	NEXUS_BELIEFS_SCOPE(NexusBeliefs_CreateTrack);
+	const FBeliefTimer Gaussian(Candidate.bMeasuresTiming ? &Candidate.Timing.GaussianNs : nullptr);
 	const std::size_t Slot = SelectSlot(Candidate);
 	if (Slot == Candidate.Slots.size())
 	{

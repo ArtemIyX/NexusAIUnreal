@@ -1,5 +1,7 @@
 #include "BeliefStorage.h"
 
+#include "BeliefTrace.h"
+
 #include "Beliefs/BeliefNavigation.h"
 
 #include <algorithm>
@@ -24,6 +26,8 @@ bool FBeliefStorage::ValidateParticles(const FBeliefParticleSettings& Limits) no
 
 void FBeliefStorage::BeginParticles(FBeliefState& Candidate, const IBeliefNavigation* const Navigation) const noexcept
 {
+	NEXUS_BELIEFS_SCOPE(NexusBeliefs_ParticlePrediction);
+	const FBeliefTimer Prediction(Candidate.bMeasuresTiming ? &Candidate.Timing.PredictionNs : nullptr);
 	const std::uint64_t Revision = Navigation != nullptr ? Navigation->Revision() : 0;
 	if (Revision != Candidate.NavigationRevision)
 	{
@@ -54,6 +58,7 @@ void FBeliefStorage::BeginParticles(FBeliefState& Candidate, const IBeliefNaviga
 
 void FBeliefStorage::FinishParticles(FBeliefState& Candidate, const IBeliefNavigation* const Navigation) noexcept
 {
+	NEXUS_BELIEFS_SCOPE(NexusBeliefs_ParticleAdmission);
 	if (Navigation != nullptr && Candidate.NavigationRevision != 0 && !Candidate.BlockOwners.empty()
 		&& Candidate.NavigationRevision == Navigation->Revision())
 	{

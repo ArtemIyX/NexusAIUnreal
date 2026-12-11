@@ -7,6 +7,7 @@
 #include "Beliefs/BeliefEvidence.h"
 #include "Beliefs/BeliefMode.h"
 #include "Beliefs/BeliefReappearance.h"
+#include "Beliefs/BeliefTiming.h"
 #include "Beliefs/BeliefTrack.h"
 #include "Beliefs/BeliefTransition.h"
 #include "NexusRuntimeSupport/FallibleBuffer.h"
@@ -32,6 +33,8 @@ struct FBeliefState
 	FBeliefGeneration LastGeneration = 0;
 	FBeliefTimeUs NowUs = 0;
 	bool bHasUpdated = false;
+	bool bMeasuresTiming = false;
+	FBeliefTiming Timing{};
 
 	[[nodiscard]] bool TryPrepare(const FBeliefSettings& Settings) noexcept;
 	[[nodiscard]] bool Stage(const FBeliefState& Active) noexcept;
