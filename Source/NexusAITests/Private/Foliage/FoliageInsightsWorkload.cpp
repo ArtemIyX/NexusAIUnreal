@@ -1,6 +1,8 @@
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Foliage/FoliageSnapshot.h"
 #include "Foliage/GridTransmittancePort.h"
 #include "Vision/Integration/VisionTransmittancePort.h"
@@ -81,12 +83,14 @@ bool FFoliageInsightsWorkload::RunTest(const FString& /*Parameters*/)
 		Targets[I].AngularSize = 2.0;
 		References[I] = {Targets[I].Entity, I};
 	}
+	const bool bHasUniqueOrigins = FParse::Param(FCommandLine::Get(), TEXT("NexusFoliageUniqueOrigins"));
 	std::vector<FVisionObserver> Observers(ObserverCount);
 	for (std::size_t I = 0; I < ObserverCount; ++I)
 	{
 		Observers[I].Entity = {I + 1, 1};
 		Observers[I].Audience = I + 1;
-		Observers[I].Eye.Y = 1.0;
+		constexpr double OriginSpanMetres = 0.75;
+		Observers[I].Eye.Y = 1.0 + (bHasUniqueOrigins ? OriginSpanMetres * static_cast<double>(I) / ObserverCount : 0.0);
 		Observers[I].Tier = I < NearCount ? EVisionTier::Near : EVisionTier::Far;
 		Observers[I].Nearby = References;
 	}
