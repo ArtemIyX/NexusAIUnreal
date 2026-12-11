@@ -28,6 +28,8 @@ public class NexusAITests : ModuleRules
                 "NexusConditionVM"
             }
         );
+        PrivateDependencyModuleNames.Add("NexusAI");
+        PrivateDependencyModuleNames.Add("NexusBeliefs");
         PrivateDependencyModuleNames.Add("NexusReservations");
         PrivateDependencyModuleNames.Add("NexusScheduler");
         PrivateDependencyModuleNames.Add("NexusStimulusBus");

@@ -26,6 +26,10 @@ public class NexusAI : ModuleRules
 			new string[]
 			{
 				"Core",
+				"NexusBeliefs",
+				"NexusVision",
+				"NexusAttention",
+				"NexusRuntimeSupport",
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);
@@ -39,12 +43,13 @@ public class NexusAI : ModuleRules
 				"Slate",
 				"SlateCore",
 				"NexusFoliage",
-				"NexusRuntimeSupport",
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);
 		
 		
+		PrivateDependencyModuleNames.Add("NexusHearing");
+
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]
 			{

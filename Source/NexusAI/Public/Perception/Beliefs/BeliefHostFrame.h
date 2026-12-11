@@ -1,0 +1,25 @@
+#pragma once
+
+#include "Beliefs/BeliefTypes.h"
+
+#include <span>
+
+namespace Nexus::Attention
+{
+struct FAttentionCognitive;
+}
+namespace Nexus::Vision
+{
+struct FVisionObservation;
+}
+
+namespace Nexus::Perception
+{
+struct FBeliefHostFrame
+{
+	Beliefs::FBeliefTimeUs NowUs = 0;
+	std::span<const Vision::FVisionObservation> Observations{};
+	std::span<const Attention::FAttentionCognitive> Released{};
+	std::uint64_t VisionEpoch = 0;
+};
+}
