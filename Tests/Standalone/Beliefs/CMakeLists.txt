@@ -1,0 +1,36 @@
+cmake_minimum_required(VERSION 3.20)
+project(NexusBeliefsStandalone LANGUAGES CXX)
+
+include(CTest)
+include("${CMAKE_CURRENT_LIST_DIR}/../NexusRuntimeCompile.cmake")
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+get_filename_component(NEXUS_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+set(NEXUS_BELIEFS "${NEXUS_ROOT}/Source/NexusBeliefs")
+file(GLOB NEXUS_BELIEFS_SOURCES CONFIGURE_DEPENDS "${NEXUS_BELIEFS}/Private/Beliefs/*.cpp")
+
+function(beliefs_precise target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /fp:strict /W4)
+    else()
+        target_compile_options(${target} PRIVATE -fno-fast-math -ffp-contract=off -Wall -Wextra -Wpedantic)
+    endif()
+endfunction()
+
+add_library(NexusBeliefs STATIC ${NEXUS_BELIEFS_SOURCES})
+target_compile_features(NexusBeliefs PUBLIC cxx_std_20)
+target_include_directories(NexusBeliefs PUBLIC "${NEXUS_BELIEFS}/Public")
+nexus_link_runtime_support(NexusBeliefs PUBLIC)
+nexus_compile_without_exceptions(NexusBeliefs)
+beliefs_precise(NexusBeliefs)
+
+if(BUILD_TESTING)
+    set(ALLOCATION_PROBE "${CMAKE_CURRENT_LIST_DIR}/../Attention/Fixtures")
+    add_executable(BeliefsPoolTest BeliefsPoolTest.cpp "${ALLOCATION_PROBE}/AttentionAllocationProbe.cpp")
+    target_include_directories(BeliefsPoolTest PRIVATE "${ALLOCATION_PROBE}")
+    target_link_libraries(BeliefsPoolTest PRIVATE NexusBeliefs)
+    beliefs_precise(BeliefsPoolTest)
+    add_test(NAME BeliefsPoolTest COMMAND BeliefsPoolTest)
+    add_test(NAME BeliefsTruthIsolation
+        COMMAND "${CMAKE_COMMAND}" "-DNEXUS_ROOT=${NEXUS_ROOT}" -P "${CMAKE_CURRENT_LIST_DIR}/CheckBeliefsIsolation.cmake")
+endif()
