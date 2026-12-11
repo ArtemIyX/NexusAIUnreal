@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Beliefs/BeliefFilterSettings.h"
 #include "Beliefs/BeliefTypes.h"
 
 #include <cstddef>
@@ -15,5 +16,6 @@ struct FBeliefSettings
 	std::size_t MaxPreparedBytes = 1024 * 1024;
 	FBeliefTimeUs MaxLatenessUs = 3'000'000;
 	FBeliefTimeUs FreshVisionUs = 250'000;
+	FBeliefFilterSettings Filter{};
 };
 }

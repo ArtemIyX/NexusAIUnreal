@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BeliefTrackRecord.h"
 #include "Beliefs/BeliefCounters.h"
 #include "Beliefs/BeliefEvidence.h"
 #include "Beliefs/BeliefTrack.h"
@@ -12,7 +13,7 @@ struct FBeliefSettings;
 
 struct FBeliefState
 {
-	RuntimeSupport::FBuffer<FBeliefTrack> Slots;
+	RuntimeSupport::FBuffer<FBeliefTrackRecord> Slots;
 	RuntimeSupport::FBuffer<FBeliefTrack> Published;
 	RuntimeSupport::FBuffer<FBeliefEvidence> Seen;
 	RuntimeSupport::FBuffer<FBeliefTransition> Transitions;

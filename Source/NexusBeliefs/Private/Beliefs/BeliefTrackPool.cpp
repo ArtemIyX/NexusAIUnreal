@@ -21,7 +21,8 @@ EBeliefStatus FBeliefStorage::AddTrack(FBeliefState& Candidate, const FBeliefEvi
 		return EBeliefStatus::GenerationExhausted;
 	}
 
-	FBeliefTrack& Track = Candidate.Slots[Slot];
+	FBeliefTrackRecord& Record = Candidate.Slots[Slot];
+	FBeliefTrack& Track = Record.Filtered;
 	if (Track.Handle.Generation != 0)
 	{
 		Emit(Candidate,
@@ -30,9 +31,13 @@ EBeliefStatus FBeliefStorage::AddTrack(FBeliefState& Candidate, const FBeliefEvi
 	const bool bIsVisible =
 		IsStrongVisual(Evidence.Kind) && Candidate.NowUs - Evidence.SampleUs <= Settings.FreshVisionUs;
 	const EBeliefTrackState State = bIsVisible ? EBeliefTrackState::Visible : EBeliefTrackState::Recent;
+	Record = {};
 	Track = {{static_cast<std::uint32_t>(Slot), ++Candidate.LastGeneration}, State, SeedPosition(Evidence),
-		Evidence.Confidence, Evidence.SampleUs, Evidence.Key, Evidence.AuthorizedIdentity, Evidence.Descriptor};
+		WeightEvidence(Evidence, Candidate.NowUs), Evidence.SampleUs, Evidence.Key, Evidence.AuthorizedIdentity,
+		Evidence.Descriptor, {}, GetProvenance(Evidence.Kind)};
+	Record.FilterUs = Evidence.SampleUs;
 	Emit(Candidate, {Track.Handle, EBeliefTrackState::None, State, EBeliefTransitionReason::Created, Candidate.NowUs});
+	ApplyVisual(Candidate, Record, Evidence);
 	return EBeliefStatus::Ok;
 }
 
@@ -41,7 +46,18 @@ FBeliefPosition FBeliefStorage::SeedPosition(const FBeliefEvidence& Evidence) no
 	const FBeliefPosition* const Position = std::get_if<FBeliefPosition>(&Evidence.Estimate);
 	if (Position != nullptr)
 	{
-		return *Position;
+		FBeliefPosition Result = *Position;
+		constexpr double GlimpseSigmaM = 2.0;
+		constexpr double NoticedSigmaM = 1.0;
+		if (Evidence.Kind == EBeliefEvidenceKind::Glimpse)
+		{
+			Result.SigmaM = (std::max)(Result.SigmaM, GlimpseSigmaM);
+		}
+		if (Evidence.Kind == EBeliefEvidenceKind::Noticed)
+		{
+			Result.SigmaM = (std::max)(Result.SigmaM, NoticedSigmaM);
+		}
+		return Result;
 	}
 	const FBeliefWedge* const Wedge = std::get_if<FBeliefWedge>(&Evidence.Estimate);
 	NEXUS_CHECKF(Wedge != nullptr, "Admitted location must be a point estimate or a wedge");
@@ -59,12 +75,13 @@ bool FBeliefStorage::IsStrongVisual(const EBeliefEvidenceKind Kind) noexcept
 	return Kind == EBeliefEvidenceKind::Identified || Kind == EBeliefEvidenceKind::Recognized;
 }
 
-std::size_t FBeliefStorage::SelectSlot(const FBeliefState& Candidate) noexcept
+std::size_t FBeliefStorage::SelectSlot(const FBeliefState& Candidate) const noexcept
 {
 	std::size_t Selected = Candidate.Slots.size();
 	for (std::size_t Index = 0; Index < Candidate.Slots.size(); ++Index)
 	{
-		const FBeliefTrack& Track = Candidate.Slots[Index];
+		const FBeliefTrackRecord& Record = Candidate.Slots[Index];
+		const FBeliefTrack& Track = Record.Filtered;
 		if (Track.Handle.Generation == 0)
 		{
 			return Index;
@@ -73,9 +90,9 @@ std::size_t FBeliefStorage::SelectSlot(const FBeliefState& Candidate) noexcept
 		{
 			continue;
 		}
-		if (Selected == Candidate.Slots.size() || Track.State > Candidate.Slots[Selected].State
-			|| (Track.State == Candidate.Slots[Selected].State
-				&& Track.Confidence < Candidate.Slots[Selected].Confidence))
+		if (Selected == Candidate.Slots.size() || Track.State > Candidate.Slots[Selected].Filtered.State
+			|| (Track.State == Candidate.Slots[Selected].Filtered.State
+				&& AgeConfidence(Record, Candidate.NowUs) < AgeConfidence(Candidate.Slots[Selected], Candidate.NowUs)))
 		{
 			Selected = Index;
 		}
@@ -83,14 +100,14 @@ std::size_t FBeliefStorage::SelectSlot(const FBeliefState& Candidate) noexcept
 	return Selected;
 }
 
-void FBeliefStorage::PublishTracks(FBeliefState& Candidate) noexcept
+void FBeliefStorage::PublishTracks(FBeliefState& Candidate) const noexcept
 {
 	NEXUS_CHECKF(Candidate.Published.capacity() == Candidate.Slots.size(), "Track slots exceed publication capacity");
-	for (const FBeliefTrack& Track : Candidate.Slots)
+	for (const FBeliefTrackRecord& Record : Candidate.Slots)
 	{
-		if (Track.Handle.Generation != 0)
+		if (Record.Filtered.Handle.Generation != 0)
 		{
-			Candidate.Published.push_back(Track);
+			Candidate.Published.push_back(Predict(Record, Candidate.NowUs));
 		}
 	}
 	Candidate.Counters.TrackHighWater = (std::max)(Candidate.Counters.TrackHighWater, Candidate.Published.size());

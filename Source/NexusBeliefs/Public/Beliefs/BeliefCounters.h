@@ -14,5 +14,8 @@ struct FBeliefCounters
 	std::size_t TransitionDrops = 0;
 	std::size_t TrackHighWater = 0;
 	std::size_t DedupHighWater = 0;
+	std::size_t AssociationCandidates = 0;
+	std::size_t AssociatedRows = 0;
+	std::size_t AmbiguousRows = 0;
 };
 }

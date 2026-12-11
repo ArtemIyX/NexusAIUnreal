@@ -17,6 +17,10 @@ bool FBeliefState::Stage(const FBeliefState& Active) noexcept
 	{
 		return false;
 	}
+	for (FBeliefTrackRecord& Record : Slots)
+	{
+		Record.bHasFreshRecognition = false;
+	}
 	Published.clear();
 	Transitions.clear();
 	Counters = {};
