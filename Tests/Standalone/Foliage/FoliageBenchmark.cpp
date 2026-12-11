@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <fstream>
 #include <numeric>
 
 namespace Nexus::Foliage::Tests
@@ -20,12 +21,12 @@ using Nexus::Attention::Tests::FAttentionAllocationProbe;
 class FFoliageBenchmark
 {
 public:
-	[[nodiscard]] static bool Run(const FFoliageBenchmarkScenario& Scenario)
+	[[nodiscard]] static bool Run(const FFoliageBenchmarkScenario& Scenario, FFoliageBenchmarkReplay* Replay)
 	{
 		Vision::Tests::FVisionFixture Fixture(Scenario.Near + Scenario.Far, TargetCount);
 		Configure(Fixture, Scenario);
 		FFoliageBenchmarkSolid Solid(Fixture.Port);
-		FFoliageBenchmarkMedia Media;
+		FFoliageBenchmarkMedia Media(Replay);
 		FVisionTransmittancePort Port;
 		std::shared_ptr<const FFoliageSnapshot> Snapshot;
 		FGridTransmittanceConfig Provider;
@@ -66,6 +67,10 @@ public:
 			{
 				Drain(Fixture.Vision, Port);
 				return false;
+			}
+			if (Replay != nullptr)
+			{
+				Replay->WriteVision(Fixture.Vision, Status);
 			}
 			const FVisionCounters Work = Fixture.Vision.GetCounters();
 			Stale += Work.StaleResults;
@@ -206,24 +211,40 @@ private:
 };
 }
 
-int main()
+int main(const int Argc, const char* const* const Argv)
 {
 	using namespace Nexus::Foliage::Tests;
-	if (!FAttentionAllocationProbe::Calibrate())
+	if (Argc > 2 || !FAttentionAllocationProbe::Calibrate())
 	{
 		return 1;
 	}
+	std::ofstream ReplayFile;
+	if (Argc == 2)
+	{
+		ReplayFile.open(Argv[1], std::ios::binary);
+		if (!ReplayFile)
+		{
+			return 1;
+		}
+	}
+	FFoliageBenchmarkReplay Replay(ReplayFile);
 	constexpr FFoliageBenchmarkScenario Scenarios[]{{"empty"}, {"sparse", 16, 16, 8}, {"dense", 16, 16, 120},
 		{"tile_seams", 16, 16, 48, 2}, {"streamed_fallback", 16, 16, 48, 2, true},
 		{"saturated", 32, 32, 80, 2, false, true}, {"mixed_100_near_500_far", 100, 500, 48, 4},
-		{"delayed_100_near_500_far", 100, 500, 48, 4, false, false, 5}};
+		{"delayed_100_near_500_far", 100, 500, 48, 4, false, false, 5}, {"near_only", 100, 0, 48, 4},
+		{"far_only", 0, 500, 48, 4}};
 	for (const FFoliageBenchmarkScenario& S : Scenarios)
 	{
-		if (!FFoliageBenchmark::Run(S))
+		if (!FFoliageBenchmark::Run(S, Argc == 2 ? &Replay : nullptr))
 		{
 			std::fprintf(stderr, "Benchmark failed: %s\n", S.Name);
 			return 1;
 		}
+	}
+	if (Argc == 2)
+	{
+		ReplayFile.close();
+		return ReplayFile ? 0 : 1;
 	}
 	return 0;
 }
