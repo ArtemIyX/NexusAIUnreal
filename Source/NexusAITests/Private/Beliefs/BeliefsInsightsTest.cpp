@@ -17,6 +17,10 @@
 #include "Perception/Beliefs/RecastBeliefNavigation.h"
 #include "Vision/Data/Structs/VisionObservation.h"
 
+#if NEXUSBELIEFS_INSIGHTS
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -144,6 +148,9 @@ bool FBeliefLiveBenchmark::Run(FAutomationTestBase& Test)
 	const std::size_t AllocationsBefore = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
 	for (std::size_t Frame = 0; Frame < Frames; ++Frame)
 	{
+#if NEXUSBELIEFS_INSIGHTS
+		TRACE_CPUPROFILER_EVENT_SCOPE(NexusBeliefsWorkload_Frame);
+#endif
 		const FClock::time_point Start = FClock::now();
 		const RuntimeSupport::TShared<const IBeliefNavigation> Nav = Adapter.Acquire(*Fixture.Get(), 1);
 		Acquisition[Frame] = Elapsed(Start);

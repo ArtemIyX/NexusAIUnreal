@@ -1,5 +1,7 @@
 #include "BeliefStorage.h"
 
+#include "BeliefTrace.h"
+
 #include <algorithm>
 
 namespace Nexus::Beliefs
@@ -47,6 +49,7 @@ void FBeliefStorage::ApplyVisual(
 
 void FBeliefStorage::AdvanceLifecycle(FBeliefState& Candidate) const noexcept
 {
+	NEXUS_BELIEFS_SCOPE(NexusBeliefs_AdvanceLifecycle);
 	for (FBeliefTrackRecord& Record : Candidate.Slots)
 	{
 		if (Record.Filtered.Handle.Generation != 0)
@@ -104,6 +107,7 @@ void FBeliefStorage::SetState(FBeliefState& Candidate, FBeliefTrackRecord& Recor
 
 void FBeliefStorage::MergeRecognized(FBeliefState& Candidate) const noexcept
 {
+	NEXUS_BELIEFS_SCOPE(NexusBeliefs_MergeRecognized);
 	for (FBeliefTrackRecord& Record : Candidate.Slots)
 	{
 		if (Record.bHasFreshRecognition)

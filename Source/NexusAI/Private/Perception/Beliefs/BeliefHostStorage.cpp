@@ -1,5 +1,7 @@
 #include "BeliefHostStorage.h"
 
+#include "BeliefHostTrace.h"
+
 #include "Attention/Data/Structs/AttentionCognitive.h"
 #include "Beliefs/Beliefs.h"
 #include "Perception/Beliefs/BeliefHostFrame.h"
@@ -67,6 +69,7 @@ bool FBeliefHostStorage::TryPrepare(const FBeliefHostSettings& Config, const std
 
 EBeliefStatus FBeliefHostStorage::Stage(const FBeliefHostFrame& Frame) noexcept
 {
+	NEXUS_BELIEFS_HOST_SCOPE(NexusBeliefsHost_Stage);
 	if (Frame.NowUs < LastAttemptUs)
 	{
 		return EBeliefStatus::ClockRewind;
@@ -106,6 +109,7 @@ EBeliefStatus FBeliefHostStorage::Stage(const FBeliefHostFrame& Frame) noexcept
 
 void FBeliefHostStorage::Commit(const FBeliefTimeUs NowUs) noexcept
 {
+	NEXUS_BELIEFS_HOST_SCOPE(NexusBeliefsHost_Commit);
 	std::size_t Remaining = Batch.size();
 	for (FBeliefPendingHearing& Pending : HearingCues)
 	{

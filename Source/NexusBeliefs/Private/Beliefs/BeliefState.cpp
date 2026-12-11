@@ -1,5 +1,7 @@
 #include "BeliefState.h"
 
+#include "BeliefTrace.h"
+
 #include "Beliefs/BeliefSettings.h"
 
 namespace Nexus::Beliefs
@@ -24,6 +26,7 @@ bool FBeliefState::TryPrepare(const FBeliefSettings& Settings) noexcept
 
 bool FBeliefState::Stage(const FBeliefState& Active) noexcept
 {
+	NEXUS_BELIEFS_SCOPE(NexusBeliefs_StageCandidate);
 	if (Active.Slots.size() > Slots.capacity() || Active.Seen.size() > Seen.capacity() || !Slots.TryCopy(Active.Slots)
 		|| !Seen.TryCopy(Active.Seen) || Active.Particles.size() > Particles.capacity()
 		|| Active.BlockOwners.size() > BlockOwners.capacity() || Active.SeenCoverage.size() > SeenCoverage.capacity()

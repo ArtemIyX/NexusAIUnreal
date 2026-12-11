@@ -83,6 +83,7 @@ EBeliefStatus FBeliefStorage::Update(const FBeliefUpdate& Update) noexcept
 
 EBeliefStatus FBeliefStorage::StageEvidence(const FBeliefUpdate& Update) noexcept
 {
+	NEXUS_BELIEFS_SCOPE(NexusBeliefs_StageEvidence);
 	if (Update.Evidence.size() > Input.capacity())
 	{
 		return EBeliefStatus::CapacityExceeded;
@@ -185,6 +186,7 @@ bool FBeliefStorage::IsSameSample(const FBeliefEvidence& A, const FBeliefEvidenc
 
 void FBeliefStorage::PruneSeen(FBeliefState& Candidate) const noexcept
 {
+	NEXUS_BELIEFS_SCOPE(NexusBeliefs_PruneEvidenceHistory);
 	std::size_t Retained = 0;
 	for (const FBeliefEvidence& Row : Candidate.Seen)
 	{
@@ -198,6 +200,7 @@ void FBeliefStorage::PruneSeen(FBeliefState& Candidate) const noexcept
 
 EBeliefStatus FBeliefStorage::Admit(FBeliefState& Candidate, const FBeliefEvidence& Evidence) noexcept
 {
+	NEXUS_BELIEFS_SCOPE(NexusBeliefs_AdmitEvidence);
 	if (Candidate.NowUs - Evidence.SampleUs > Settings.MaxLatenessUs
 		|| (bHasSampleFloor && Evidence.SampleUs <= SampleFloorUs))
 	{
