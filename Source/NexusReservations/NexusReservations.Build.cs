@@ -7,6 +7,7 @@ public class NexusReservations : ModuleRules
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         CppStandard = CppStandardVersion.Cpp20;
         PrivateDependencyModuleNames.Add("Core");
+        PrivateDependencyModuleNames.Add("NexusRuntimeSupport");
 
         // Use -NoUBTMakefiles when changing profiling settings.
         bool Insights = Target.Configuration != UnrealTargetConfiguration.Shipping

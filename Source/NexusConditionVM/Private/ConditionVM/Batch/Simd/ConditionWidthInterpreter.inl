@@ -22,7 +22,7 @@ public:
 		{
 			if (Instruction.Opcode == EConditionOpcode::Return)
 			{
-				assert(Depth == 1);
+				NEXUS_CHECKF(Depth == 1, "Condition return requires one stack value");
 				std::memcpy(OutWords.data(), &Stack[0], sizeof(Stack[0]));
 				return true;
 			}
@@ -158,14 +158,14 @@ private:
 
 	NEXUSCONDITIONVM_WIDTH_TARGET void Push(const FVector Value) noexcept
 	{
-		assert(Depth < FConditionAbi::MaxStackSlots);
+		NEXUS_CHECKF(Depth < FConditionAbi::MaxStackSlots, "Condition stack overflow");
 		Stack[Depth] = Value;
 		++Depth;
 	}
 
 	[[nodiscard]] NEXUSCONDITIONVM_WIDTH_TARGET FVector Pop() noexcept
 	{
-		assert(Depth != 0);
+		NEXUS_CHECKF(Depth != 0, "Condition stack underflow");
 		--Depth;
 		return Stack[Depth];
 	}

@@ -5,14 +5,14 @@
 #include "ReservationStorage.h"
 
 #include <algorithm>
-#include <cassert>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 
 namespace Nexus::Reservations
 {
 void FReservationExpiryWheel::Advance(FReservationStorage& Storage, const FReservationTick Tick) noexcept
 {
 	NEXUSRESERVATIONS_SCOPE(NexusReservations_Expire);
-	assert(Tick >= Storage.CurrentTick);
+	NEXUS_CHECKF(Tick >= Storage.CurrentTick, "Reservation expiry tick moved backwards");
 	if (Storage.StableSlotCount == 0)
 	{
 		return;
@@ -70,8 +70,9 @@ void FReservationExpiryWheel::Unlink(FReservationStorage& Storage, const FReserv
 void FReservationExpiryWheel::Link(FReservationStorage& Storage, const FReservationResourceIndex Resource,
 	const FReservationSlotIndex StableSlot, const FReservationSlot& State) noexcept
 {
-	assert(State.State == EReservationSlotState::Occupied && State.ExpiryTick != 0);
-	assert(Storage.ExpiryEntries[StableSlot].Deadline == 0);
+	NEXUS_CHECKF(State.State == EReservationSlotState::Occupied && State.ExpiryTick != 0,
+		"Expiry scheduling requires an occupied timed slot");
+	NEXUS_CHECKF(Storage.ExpiryEntries[StableSlot].Deadline == 0, "Reservation slot already has a scheduled deadline");
 	FReservationSlotIndex& Head = Storage.ExpiryHeads[GetBucket(Storage, State.ExpiryTick)];
 	Storage.ExpiryEntries[StableSlot] = {
 		FReservationLimits::InvalidSlotIndex, Head, Resource, State.Generation, State.ExpiryTick};

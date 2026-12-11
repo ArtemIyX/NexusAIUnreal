@@ -9,6 +9,7 @@ public class NexusConditionVM : ModuleRules
         CppStandard = CppStandardVersion.Cpp20;
         FPSemantics = FPSemanticsMode.Precise;
         PrivateDependencyModuleNames.Add("Core");
+        PrivateDependencyModuleNames.Add("NexusRuntimeSupport");
         PublicDependencyModuleNames.Add("NexusBlackboard");
 
         // Use -NoUBTMakefiles when changing profiling or batch backend settings.

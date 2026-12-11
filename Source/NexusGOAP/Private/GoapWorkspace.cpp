@@ -6,7 +6,7 @@
 
 #include <algorithm>
 #include <bit>
-#include <cassert>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 
 namespace Nexus::GOAP
 {
@@ -54,7 +54,7 @@ void FGoapWorkspace::Reset(
 std::size_t FGoapWorkspace::FindHashedSlot(const FGoapFactMask State, const std::size_t Depth) const noexcept
 {
 	NEXUSGOAP_CPU_DETAIL_SCOPE(NexusGOAP_FindHashedSlot);
-	assert(!Visited.empty());
+	NEXUS_CHECKF(!Visited.empty(), "GOAP visited table requires prepared storage");
 	// SplitMix64's finalizer distributes both sparse and high-bit fact masks.
 	constexpr FGoapFactMask DepthMultiplier = 0x9e3779b97f4a7c15ULL;
 	constexpr FGoapFactMask MixFirst = 0xbf58476d1ce4e5b9ULL;
@@ -82,7 +82,7 @@ std::size_t FGoapWorkspace::FindHashedSlot(const FGoapFactMask State, const std:
 void FGoapWorkspace::Admit(const FNode& Node, const std::size_t Slot) noexcept
 {
 	NEXUSGOAP_CPU_DETAIL_SCOPE(NexusGOAP_Admit);
-	assert(NodeCount < Nodes.size());
+	NEXUS_CHECKF(NodeCount < Nodes.size(), "GOAP node storage is full");
 	const FIndex NodeIndex = static_cast<FIndex>(NodeCount++);
 	FNode& Record = Nodes[NodeIndex];
 	Record = Node;
@@ -104,7 +104,7 @@ bool FGoapWorkspace::ComesBefore(const std::size_t Left, const std::size_t Right
 void FGoapWorkspace::PushOpen(const std::size_t NodeIndex) noexcept
 {
 	NEXUSGOAP_CPU_DETAIL_SCOPE(NexusGOAP_PushHeap);
-	assert(OpenCount < Open.size());
+	NEXUS_CHECKF(OpenCount < Open.size(), "GOAP open list is full");
 	std::size_t Child = OpenCount++;
 	while (Child > 0)
 	{
@@ -122,7 +122,7 @@ void FGoapWorkspace::PushOpen(const std::size_t NodeIndex) noexcept
 std::size_t FGoapWorkspace::PopHeap() noexcept
 {
 	NEXUSGOAP_CPU_DETAIL_SCOPE(NexusGOAP_PopHeap);
-	assert(OpenCount > 0);
+	NEXUS_CHECKF(OpenCount > 0, "GOAP open list is empty");
 	const std::size_t NodeIndex = Open.front();
 	--OpenCount;
 	if (OpenCount > 0)
