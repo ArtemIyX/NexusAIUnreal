@@ -1,5 +1,7 @@
 #include "Geometry/FoliageIntersections.h"
 #include "Foliage/Data/Structs/FoliageMedium.h"
+#include "Geometry/FoliageChordDirection.h"
+#include "Geometry/FoliageFusedMath.h"
 #include "Geometry/FoliageGeometry.h"
 #include "Geometry/FoliageRayChord.h"
 #include "Profiling/FoliageInsights.h"
@@ -8,86 +10,73 @@
 
 namespace Nexus::Foliage
 {
-FFoliageSegment FFoliageIntersections::NormalizeEllipsoid(
-	const FFoliageSegment& Local, const FFoliageProfile& Profile) noexcept
+FFoliageChordDirection FFoliageIntersections::PrepareDirection(
+	const FFoliagePlacement& Placement, const FFoliageProfile& Profile, const FFoliageVector& Delta) noexcept
 {
 	NEXUS_FOLIAGE_DETAIL(NexusFoliage_NormalizeEllipsoid);
+	const FFoliageRotation& Rotation = Placement.Rotation;
+	const FFoliageVector& Scale = Placement.Scale;
+	const bool bIsIdentity = Rotation.X.X == 1.0 && Rotation.X.Y == 0.0 && Rotation.X.Z == 0.0
+		&& Rotation.Y.X == 0.0 && Rotation.Y.Y == 1.0 && Rotation.Y.Z == 0.0
+		&& Rotation.Z.X == 0.0 && Rotation.Z.Y == 0.0 && Rotation.Z.Z == 1.0
+		&& Scale.X == 1.0 && Scale.Y == 1.0 && Scale.Z == 1.0;
+	const FFoliageVector Local = FFoliageGeometry::ToLocal(Placement, Delta);
 	const FFoliageVector& R = Profile.RadiiMetres;
-	const FFoliageVector& P = Local.From;
-	const FFoliageVector& D = Local.Delta;
-	const FFoliageVector Delta{D.X / R.X, D.Y / R.Y, D.Z / R.Z};
-	return {{P.X / R.X, P.Y / R.Y, P.Z / R.Z}, Delta, FFoliageGeometry::Length(Delta)};
+	const FFoliageVector Scaled{Local.X / R.X, Local.Y / R.Y, Local.Z / R.Z};
+	const double Length = FFoliageGeometry::Length(Scaled);
+	if (Length == 0.0)
+	{
+		return {{}, Length, Local.Z};
+	}
+	return {{Scaled.X / Length, Scaled.Y / Length, Scaled.Z / Length}, Length, Local.Z,
+		bIsIdentity, FFoliageFusedMath::HasNativeFma()};
 }
 
-bool FFoliageIntersections::ClipUnitSphere(const FFoliageSegment& Unit, FFoliageInterval& Interval) noexcept
+bool FFoliageIntersections::ClipUnitSphere(
+	const FFoliageVector& From, const FFoliageChordDirection& Direction, FFoliageInterval& Interval) noexcept
 {
 	NEXUS_FOLIAGE_DETAIL(NexusFoliage_SphereInterval);
-	if (Unit.Length == 0.0)
+	if (Direction.Length == 0.0)
 	{
-		return FFoliageGeometry::Dot(Unit.From, Unit.From) < 1.0;
+		return FFoliageGeometry::Dot(From, From) < 1.0;
 	}
-	const FFoliageVector D{Unit.Delta.X / Unit.Length, Unit.Delta.Y / Unit.Length, Unit.Delta.Z / Unit.Length};
-	const double Projection = -FFoliageGeometry::Dot(Unit.From, D);
-	const FFoliageVector Nearest{
-		std::fma(Projection, D.X, Unit.From.X), std::fma(Projection, D.Y, Unit.From.Y),
-		std::fma(Projection, D.Z, Unit.From.Z)};
+	const FFoliageVector& D = Direction.Unit;
+	const double Projection = -FFoliageGeometry::Dot(From, D);
+	const FFoliageVector Nearest = FFoliageFusedMath::Project(From, D, Projection, Direction.bHasNativeFma);
 	const double RadiusSquared = 1.0 - FFoliageGeometry::Dot(Nearest, Nearest);
 	if (!(RadiusSquared > 0.0))
 	{
 		return false;
 	}
-	const double HalfChord = std::sqrt(RadiusSquared);
-	Interval.First = std::max(Interval.First, (Projection - HalfChord) / Unit.Length);
-	Interval.Last = std::min(Interval.Last, (Projection + HalfChord) / Unit.Length);
+	const double HalfChord = FFoliageFusedMath::SqrtPositive(RadiusSquared);
+	Interval.First = std::max(Interval.First, (Projection - HalfChord) / Direction.Length);
+	Interval.Last = std::min(Interval.Last, (Projection + HalfChord) / Direction.Length);
 	return Interval.First < Interval.Last;
 }
 
-double FFoliageIntersections::GetLowFraction(const FFoliageRayChord& Chord, const FFoliageInterval& Interval) noexcept
-{
-	if (Chord.HeightDirection == 0)
-	{
-		return Chord.bIsBelowSplit ? Interval.Last - Interval.First : 0.0;
-	}
-	const double Split = std::clamp(Chord.Split, Interval.First, Interval.Last);
-	return Chord.HeightDirection > 0 ? Split - Interval.First : Interval.Last - Split;
-}
-
-FFoliageRayChord FFoliageIntersections::PrepareChord(
-	const FFoliagePlacement& Placement, const FFoliageProfile& Profile, const FFoliageSegment& Segment) noexcept
+FFoliageRayChord FFoliageIntersections::PrepareChord(const FFoliagePlacement& Placement,
+	const FFoliageProfile& Profile, const FFoliageVector& From, const FFoliageChordDirection& Direction) noexcept
 {
 	NEXUS_FOLIAGE_DETAIL(NexusFoliage_EllipsoidSolve);
-	const FFoliageSegment Local{
-		FFoliageGeometry::ToLocal(Placement, FFoliageGeometry::Subtract(Segment.From, Placement.CentreMetres)),
-		FFoliageGeometry::ToLocal(Placement, Segment.Delta)};
+	const FFoliageVector Offset = FFoliageGeometry::Subtract(From, Placement.CentreMetres);
+	const FFoliageVector Local = Direction.bIsIdentity ? Offset : FFoliageGeometry::ToLocal(Placement, Offset);
+	const FFoliageVector& R = Profile.RadiiMetres;
+	const FFoliageVector Unit{Local.X / R.X, Local.Y / R.Y, Local.Z / R.Z};
 	FFoliageInterval Interval;
 	FFoliageRayChord Chord{};
-	Chord.bHasHit = ClipUnitSphere(NormalizeEllipsoid(Local, Profile), Interval);
+	Chord.bHasHit = ClipUnitSphere(Unit, Direction, Interval);
 	Chord.First = Interval.First;
 	Chord.Last = Interval.Last;
 	if (Chord.bHasHit)
 	{
-		Chord.HeightDirection = (Local.Delta.Z > 0.0) - (Local.Delta.Z < 0.0);
-		Chord.bIsBelowSplit = Local.From.Z < Profile.SplitHeightMetres;
+		Chord.HeightDirection = (Direction.LocalZ > 0.0) - (Direction.LocalZ < 0.0);
+		Chord.bIsBelowSplit = Local.Z < Profile.SplitHeightMetres;
 		if (Chord.HeightDirection != 0)
 		{
-			Chord.Split = (Profile.SplitHeightMetres - Local.From.Z) / Local.Delta.Z;
+			Chord.Split = (Profile.SplitHeightMetres - Local.Z) / Direction.LocalZ;
 		}
 	}
 	return Chord;
-}
-
-double FFoliageIntersections::ChordDepth(
-	const FFoliageRayChord& Chord, const FFoliageProfile& Profile, const FFoliageInterval& Interval) noexcept
-{
-	const FFoliageInterval Clipped{
-		std::max(Interval.First, Chord.First), std::min(Interval.Last, Chord.Last)};
-	if (!(Clipped.First < Clipped.Last))
-	{
-		return 0.0;
-	}
-	const double Low = GetLowFraction(Chord, Clipped);
-	const double High = (Clipped.Last - Clipped.First) - Low;
-	return Low * Profile.SigmaLow + High * Profile.SigmaHigh;
 }
 
 bool FFoliageIntersections::ClipSlab(FFoliageInterval& I, const double P, const double D,

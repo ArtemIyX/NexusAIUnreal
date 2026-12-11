@@ -5,6 +5,7 @@
 #include "Foliage/Data/Structs/FoliageSnapshotStats.h"
 #include "Grid/FoliageCell.h"
 #include "Grid/FoliageCellReference.h"
+#include "Grid/FoliagePreparedInstance.h"
 #include "Grid/FoliageTileCellRange.h"
 
 namespace Nexus::Foliage
@@ -22,7 +23,7 @@ public:
 	double FogFalloff = 0.0;
 	FFoliageCookedData Scene{};
 	std::vector<FFoliageMedium> Media{};
-	std::vector<std::size_t> ProfileIndices{};
+	std::vector<FFoliagePreparedInstance> PreparedInstances{};
 	std::vector<FFoliageCellReference> References{};
 	std::vector<FFoliageCell> Cells{};
 	std::vector<FFoliageTileCellRange> TileCellRanges{};

@@ -4,6 +4,7 @@
 #include "Grid/FoliageGridIndex.h"
 #include "Grid/FoliageSnapshotStorage.h"
 #include <algorithm>
+#include <cstring>
 #include <limits>
 
 namespace Nexus::Foliage
@@ -12,7 +13,7 @@ bool FFoliageGridReferences::GetRange(
 	const FFoliageSnapshotStorage& S, const std::size_t Index, FFoliageCellRange& Range) noexcept
 {
 	const FFoliagePlacement& Placement = S.Scene.Placements[Index];
-	const FFoliageVector Extent = FFoliageGeometry::Extent(Placement, S.Scene.Profiles[S.ProfileIndices[Index]]);
+	const FFoliageVector Extent = FFoliageGeometry::Extent(Placement, S.Scene.Profiles[S.PreparedInstances[Index].ProfileIndex]);
 	const FFoliageVector& Centre = Placement.CentreMetres;
 	const FFoliageVector First = FFoliageGeometry::Subtract(Centre, Extent);
 	const FFoliageVector Last{Centre.X + Extent.X, Centre.Y + Extent.Y, Centre.Z + Extent.Z};
@@ -37,6 +38,24 @@ bool FFoliageGridReferences::CountRange(const FFoliageCellRange& Range, std::siz
 	return true;
 }
 
+std::size_t FFoliageGridReferences::GetDirectionGroup(
+	const FFoliageSnapshotStorage& S, const std::size_t Index, const std::size_t ProfileIndex) noexcept
+{
+	if (Index == 0 || S.PreparedInstances[Index - 1].ProfileIndex != ProfileIndex)
+	{
+		return Index;
+	}
+	const FFoliagePlacement& Previous = S.Scene.Placements[Index - 1];
+	const FFoliagePlacement& Current = S.Scene.Placements[Index];
+	// The chord direction depends on profile radii and the placement frame, independent of translation.
+	if (std::memcmp(&Previous.Scale, &Current.Scale, sizeof(Current.Scale)) != 0
+		|| std::memcmp(&Previous.Rotation, &Current.Rotation, sizeof(Current.Rotation)) != 0)
+	{
+		return Index;
+	}
+	return S.PreparedInstances[Index - 1].DirectionGroup;
+}
+
 EFoliageBuildStatus FFoliageGridReferences::Preflight(FFoliageSnapshotStorage& S, std::size_t& Remaining) noexcept
 {
 	for (std::size_t Index = 0; Index < S.Scene.Placements.size(); ++Index)
@@ -45,7 +64,8 @@ EFoliageBuildStatus FFoliageGridReferences::Preflight(FFoliageSnapshotStorage& S
 		Key.Key = S.Scene.Placements[Index].ProfileKey;
 		const std::vector<FFoliageProfile>::const_iterator Profile = std::lower_bound(
 			S.Scene.Profiles.cbegin(), S.Scene.Profiles.cend(), Key, FFoliageCookRecords::ProfileLess);
-		S.ProfileIndices[Index] = static_cast<std::size_t>(Profile - S.Scene.Profiles.cbegin());
+		const std::size_t ProfileIndex = static_cast<std::size_t>(Profile - S.Scene.Profiles.cbegin());
+		S.PreparedInstances[Index] = {ProfileIndex, GetDirectionGroup(S, Index, ProfileIndex)};
 
 		FFoliageCellRange Range;
 		if (!GetRange(S, Index, Range))
@@ -157,7 +177,7 @@ double FFoliageGridReferences::SampleInstance(
 	constexpr double Weight = 0.125;
 	double Sigma = 0.0;
 	const FFoliagePlacement& Placement = S.Scene.Placements[Index];
-	const FFoliageProfile& Profile = S.Scene.Profiles[S.ProfileIndices[Index]];
+	const FFoliageProfile& Profile = S.Scene.Profiles[S.PreparedInstances[Index].ProfileIndex];
 	for (const double X : Offsets)
 	{
 		for (const double Y : Offsets)

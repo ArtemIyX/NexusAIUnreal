@@ -9,5 +9,8 @@ struct FFoliageChordCacheEntry
 {
 	std::size_t InstanceIndex;
 	FFoliageRayChord Chord;
+	double SigmaLow;
+	double SigmaHigh;
+	double DensityMultiplier;
 };
 }

@@ -18,8 +18,14 @@ public:
 	[[nodiscard]] static bool IsDensity(double Value) noexcept;
 	[[nodiscard]] static bool IsProfile(const FFoliageProfile& Value) noexcept;
 	[[nodiscard]] static bool IsPlacement(const FFoliagePlacement& Value) noexcept;
-	[[nodiscard]] static FFoliageVector Subtract(const FFoliageVector& A, const FFoliageVector& B) noexcept;
-	[[nodiscard]] static double Dot(const FFoliageVector& A, const FFoliageVector& B) noexcept;
+	[[nodiscard]] static FFoliageVector Subtract(const FFoliageVector& A, const FFoliageVector& B) noexcept
+	{
+		return {A.X - B.X, A.Y - B.Y, A.Z - B.Z};
+	}
+	[[nodiscard]] static double Dot(const FFoliageVector& A, const FFoliageVector& B) noexcept
+	{
+		return A.X * B.X + A.Y * B.Y + A.Z * B.Z;
+	}
 	[[nodiscard]] static double Length(const FFoliageVector& Value) noexcept;
 	[[nodiscard]] static FFoliageVector Extent(
 		const FFoliagePlacement& Placement, const FFoliageProfile& Profile) noexcept;

@@ -58,16 +58,6 @@ bool FFoliageGeometry::IsPlacement(const FFoliagePlacement& Value) noexcept
 		&& IsDensity(Value.DensityMultiplier);
 }
 
-FFoliageVector FFoliageGeometry::Subtract(const FFoliageVector& A, const FFoliageVector& B) noexcept
-{
-	return {A.X - B.X, A.Y - B.Y, A.Z - B.Z};
-}
-
-double FFoliageGeometry::Dot(const FFoliageVector& A, const FFoliageVector& B) noexcept
-{
-	return A.X * B.X + A.Y * B.Y + A.Z * B.Z;
-}
-
 double FFoliageGeometry::Length(const FFoliageVector& Value) noexcept
 {
 	return std::hypot(Value.X, Value.Y, Value.Z);

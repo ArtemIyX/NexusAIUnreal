@@ -4,6 +4,7 @@
 #include "Grid/FoliageSnapshotStorage.h"
 #include "March/FoliageDda.h"
 #include "Profiling/FoliageInsights.h"
+#include <algorithm>
 
 namespace Nexus::Foliage
 {
@@ -32,6 +33,41 @@ bool FFoliageCellMarch::ApplyRegional(
 	return true;
 }
 
+void FFoliageCellMarch::FillChord(FFoliageChordCacheEntry& Entry, const std::size_t Instance) noexcept
+{
+	const FFoliagePlacement& Placement = Storage.Scene.Placements[Instance];
+	const FFoliagePreparedInstance& Prepared = Storage.PreparedInstances[Instance];
+	const FFoliageProfile& Profile = Storage.Scene.Profiles[Prepared.ProfileIndex];
+	if (DirectionGroup != Prepared.DirectionGroup)
+	{
+		Direction = FFoliageIntersections::PrepareDirection(Placement, Profile, Segment.Delta);
+		DirectionGroup = Prepared.DirectionGroup;
+	}
+	Entry = {Instance, FFoliageIntersections::PrepareChord(Placement, Profile, Segment.From, Direction),
+		Profile.SigmaLow, Profile.SigmaHigh, Placement.DensityMultiplier};
+}
+
+double FFoliageCellMarch::IntegrateChord(
+	const FFoliageChordCacheEntry& Entry, const FFoliageInterval& Interval) const noexcept
+{
+	const FFoliageRayChord& Chord = Entry.Chord;
+	const double First = std::max(Interval.First, Chord.First);
+	const double Last = std::min(Interval.Last, Chord.Last);
+	if (!(First < Last))
+	{
+		return 0.0;
+	}
+	const double Length = Last - First;
+	double Low = Chord.bIsBelowSplit ? Length : 0.0;
+	if (Chord.HeightDirection != 0)
+	{
+		const double Split = std::clamp(Chord.Split, First, Last);
+		Low = Chord.HeightDirection > 0 ? Split - First : Last - Split;
+	}
+	const double High = Length - Low;
+	return (Low * Entry.SigmaLow + High * Entry.SigmaHigh) * Segment.Length * Entry.DensityMultiplier;
+}
+
 bool FFoliageCellMarch::ApplyAnalytic(const FFoliageCell& Cell, const FFoliageInterval I) noexcept
 {
 	NEXUS_FOLIAGE_DETAIL(NexusFoliage_EllipsoidIntersections);
@@ -44,22 +80,18 @@ bool FFoliageCellMarch::ApplyAnalytic(const FFoliageCell& Cell, const FFoliageIn
 	for (std::size_t Index = Cell.First; Index < Cell.First + Cell.Count; ++Index)
 	{
 		const std::size_t Instance = Storage.References[Index].InstanceIndex;
-		const FFoliagePlacement& P = Storage.Scene.Placements[Instance];
-		const FFoliageProfile& Profile = Storage.Scene.Profiles[Storage.ProfileIndices[Instance]];
 		const std::size_t Slot = Instance % ChordCacheSize;
 		const std::uint64_t Bit = std::uint64_t{1} << Slot;
 		FFoliageChordCacheEntry& Entry = Chords[Slot];
 		// Avoid clearing the chord payload for queries that touch few placements.
 		if ((ValidChords & Bit) == 0 || Entry.InstanceIndex != Instance)
 		{
-			Entry.Chord = FFoliageIntersections::PrepareChord(P, Profile, Segment);
-			Entry.InstanceIndex = Instance;
+			FillChord(Entry, Instance);
 			ValidChords |= Bit;
 		}
 		if (Entry.Chord.bHasHit)
 		{
-			const double Depth = FFoliageIntersections::ChordDepth(Entry.Chord, Profile, I);
-			Result.OpticalDepth += Depth * Segment.Length * P.DensityMultiplier;
+			Result.OpticalDepth += IntegrateChord(Entry, I);
 		}
 	}
 	return true;
