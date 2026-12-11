@@ -4,6 +4,7 @@
 #include "Profiling/FoliageInsights.h"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <limits>
 
@@ -168,15 +169,69 @@ void FGridTransmittanceState::Execute(const std::size_t Slot, const std::span<co
 {
 	NEXUS_FOLIAGE_SCOPE(NexusFoliage_GridTraversal);
 	FFoliageWork Remaining = Config.BatchBudget;
-	std::size_t Index = Slot * Config.MaxQueriesPerBatch;
-	for (const FTransmittanceQuery& Query : Queries)
+	const std::size_t Offset = Slot * Config.MaxQueriesPerBatch;
+	if (Config.bHasBatchReuse)
 	{
+		ReuseIndices.fill(Queries.size());
+	}
+	for (std::size_t Index = 0; Index < Queries.size(); ++Index)
+	{
+		const FTransmittanceQuery& Query = Queries[Index];
 		FFoliageMarchConfig ConfigForQuery = Config.March;
 		ConfigForQuery.Budget = ClampBudget(Config.March.Budget, Remaining);
-		const FTransmittanceResult Result = FFoliageGridMarcher::March(*Batches[Slot].Snapshot, Query, ConfigForQuery);
-		Results[Index++] = Result;
+		FTransmittanceResult& Result = Results[Offset + Index];
+		if (!Config.bHasBatchReuse)
+		{
+			Result = FFoliageGridMarcher::March(*Batches[Slot].Snapshot, Query, ConfigForQuery);
+		}
+		else
+		{
+			std::size_t& Prior = ReuseIndices[GetReuseSlot(Query)];
+			if (Prior < Index && MatchesQuery(Query, Queries[Prior])
+				&& FitsBudget(Results[Offset + Prior].Work, ConfigForQuery.Budget))
+			{
+				Result = Results[Offset + Prior];
+				Result.Sequence = Query.Sequence;
+				SaturatingAdd(Stats.ReusedQueries, 1);
+			}
+			else
+			{
+				Result = FFoliageGridMarcher::March(*Batches[Slot].Snapshot, Query, ConfigForQuery);
+				if (Result.Status == ETransmittanceStatus::Exact || Result.Status == ETransmittanceStatus::RegionalFallback)
+				{
+					Prior = Index;
+				}
+			}
+		}
 		ConsumeBudget(Remaining, Result.Work);
 		Record(Result);
 	}
+}
+
+std::size_t FGridTransmittanceState::GetReuseSlot(const FTransmittanceQuery& Q) noexcept
+{
+	const std::uint64_t Bits = std::bit_cast<std::uint64_t>(Q.From.X) ^ std::rotl(std::bit_cast<std::uint64_t>(Q.From.Y), 11)
+		^ std::rotl(std::bit_cast<std::uint64_t>(Q.From.Z), 23) ^ std::rotl(std::bit_cast<std::uint64_t>(Q.To.X), 31)
+		^ std::rotl(std::bit_cast<std::uint64_t>(Q.To.Y), 41) ^ std::rotl(std::bit_cast<std::uint64_t>(Q.To.Z), 53)
+		^ (static_cast<std::uint64_t>(Q.Tier) << 2) ^ static_cast<std::uint64_t>(Q.Purpose);
+	constexpr std::uint64_t Multiplier = 0x9E3779B97F4A7C15ULL;
+	return static_cast<std::size_t>(((Bits ^ (Bits >> 32)) * Multiplier) >> (64 - std::countr_zero(ReuseSlots)));
+}
+
+bool FGridTransmittanceState::MatchesQuery(const FTransmittanceQuery& A, const FTransmittanceQuery& B) noexcept
+{
+	return A.Revision == B.Revision && A.SampleUs == B.SampleUs && A.Tier == B.Tier && A.Purpose == B.Purpose
+		&& std::bit_cast<std::uint64_t>(A.From.X) == std::bit_cast<std::uint64_t>(B.From.X)
+		&& std::bit_cast<std::uint64_t>(A.From.Y) == std::bit_cast<std::uint64_t>(B.From.Y)
+		&& std::bit_cast<std::uint64_t>(A.From.Z) == std::bit_cast<std::uint64_t>(B.From.Z)
+		&& std::bit_cast<std::uint64_t>(A.To.X) == std::bit_cast<std::uint64_t>(B.To.X)
+		&& std::bit_cast<std::uint64_t>(A.To.Y) == std::bit_cast<std::uint64_t>(B.To.Y)
+		&& std::bit_cast<std::uint64_t>(A.To.Z) == std::bit_cast<std::uint64_t>(B.To.Z);
+}
+
+bool FGridTransmittanceState::FitsBudget(const FFoliageWork& Work, const FFoliageWork& Budget) noexcept
+{
+	return Work.Cells <= Budget.Cells && Work.Intersections <= Budget.Intersections
+		&& Work.FieldSamples <= Budget.FieldSamples;
 }
 }

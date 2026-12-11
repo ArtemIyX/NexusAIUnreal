@@ -9,6 +9,35 @@ namespace Nexus::Foliage::Tests
 class FFoliageProviderTest
 {
 public:
+	[[nodiscard]] static bool ReusePreservesBudget()
+	{
+		const FFoliageTile Tile{0, 0, false, 0.5};
+		std::shared_ptr<const FFoliageSnapshot> Snapshot;
+		FGridTransmittanceConfig Config;
+		Config.MaxOutstandingBatches = 1;
+		Config.MaxQueriesPerBatch = 3;
+		Config.BatchBudget.Cells = 2;
+		FGridTransmittancePort Grid;
+		if (FFoliageSnapshot::Build({1, {}, {}, std::span(&Tile, 1)}, {}, Snapshot) != EFoliageBuildStatus::Ready
+			|| Grid.Prepare(Config) != EFoliageBuildStatus::Ready || Grid.Publish(Snapshot) != EFoliageBuildStatus::Ready)
+		{
+			return false;
+		}
+		const FTransmittanceQuery Queries[] = {{1, 1, 0, {0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}},
+			{2, 1, 0, {0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}}, {3, 1, 0, {0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}}};
+		FTransmittanceResult Results[3];
+		if (Grid.Submit(1, Queries) != ETransmittanceSubmitStatus::Accepted
+			|| Grid.Poll(1, Results).Count != std::size(Results))
+		{
+			return false;
+		}
+		return Results[0].Status == ETransmittanceStatus::RegionalFallback
+			&& Results[1].Status == Results[0].Status && Results[1].Sequence == 2
+			&& Results[1].OpticalDepth == Results[0].OpticalDepth && Results[1].Work.Cells == 1
+			&& Results[2].Sequence == 3 && Results[2].Status == ETransmittanceStatus::Capacity
+			&& Grid.GetStats().ReusedQueries == 1 && Grid.GetStats().Work.Cells == 2;
+	}
+
 	[[nodiscard]] static bool Run()
 	{
 		using Nexus::Attention::Tests::FAttentionAllocationProbe;
@@ -74,7 +103,8 @@ private:
 
 int main()
 {
-	if (!Nexus::Foliage::Tests::FFoliageProviderTest::Run())
+	if (!Nexus::Foliage::Tests::FFoliageProviderTest::Run()
+		|| !Nexus::Foliage::Tests::FFoliageProviderTest::ReusePreservesBudget())
 	{
 		std::cerr << "Port ownership, bounded poll, work cap or allocation validation failed\n";
 		return 1;

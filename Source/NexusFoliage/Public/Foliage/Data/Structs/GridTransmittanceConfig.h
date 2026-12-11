@@ -14,5 +14,6 @@ struct FGridTransmittanceConfig
 	std::size_t MaxRetainedSnapshotBytes = 64 * 1024 * 1024;
 	FFoliageMarchConfig March{};
 	FFoliageWork BatchBudget{65536, 131072, 16384};
+	bool bHasBatchReuse = true;
 };
 }

@@ -15,5 +15,6 @@ struct FFoliageBenchmarkScenario
 	bool bIsStreaming = false;
 	bool bIsSaturated = false;
 	std::size_t DelayPolls = 0;
+	bool bHasUniqueOrigins = false;
 };
 }
