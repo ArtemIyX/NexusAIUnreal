@@ -31,22 +31,27 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFoliageInsightsWorkload, "NexusAI.Foliage.Insi
 
 bool FFoliageInsightsWorkload::RunTest(const FString& /*Parameters*/)
 {
-	constexpr std::size_t NearCount = 100;
-	constexpr std::size_t FarCount = 500;
-	constexpr std::size_t ObserverCount = NearCount + FarCount;
+	const bool bIsDense = FParse::Param(FCommandLine::Get(), TEXT("NexusFoliageDense"));
+	const bool bHasUniqueOrigins = FParse::Param(FCommandLine::Get(), TEXT("NexusFoliageUniqueOrigins"));
+	const std::size_t NearCount = bIsDense ? 16 : 100;
+	const std::size_t FarCount = bIsDense ? 16 : 500;
+	const std::size_t ObserverCount = NearCount + FarCount;
 	constexpr std::size_t TargetCount = 20;
 	constexpr std::size_t Frames = 180;
 	constexpr FVisionTimeUs TickUs = 16'667;
 	const FFoliageProfile Density{1, 101, 1, {1.0, 0.75, 1.0}, 0.4, 1.7, 0.0};
-	std::array<FFoliagePlacement, 24> Placements{};
+	std::array<FFoliagePlacement, 120> PlacementStorage{};
+	const std::span<FFoliagePlacement> Placements = std::span(PlacementStorage).first(bIsDense ? 120 : 24);
 	for (std::size_t I = 0; I < Placements.size(); ++I)
 	{
-		Placements[I] = {I + 1, Density.Key, {2.0 + static_cast<double>(I), 1.0, 0.25}};
+		const double X = 2.0 + static_cast<double>(bIsDense ? I % 27 : I);
+		const double Y = bIsDense ? 0.5 + static_cast<double>((I / 3) % 8) * 0.25 : 1.0;
+		Placements[I] = {I + 1, Density.Key, {X, Y, 0.25}};
 	}
 	std::array<FFoliageTile, 6> Tiles{};
 	for (std::size_t I = 0; I < Tiles.size(); ++I)
 	{
-		Tiles[I] = {static_cast<std::int32_t>(I), 0, I % 2 == 0, 0.1};
+		Tiles[I] = {static_cast<std::int32_t>(I), 0, bIsDense || I % 2 == 0, 0.1};
 	}
 	FFoliageGridConfig Grid;
 	Grid.TileSideCells = 4;
@@ -83,14 +88,14 @@ bool FFoliageInsightsWorkload::RunTest(const FString& /*Parameters*/)
 		Targets[I].AngularSize = 2.0;
 		References[I] = {Targets[I].Entity, I};
 	}
-	const bool bHasUniqueOrigins = FParse::Param(FCommandLine::Get(), TEXT("NexusFoliageUniqueOrigins"));
 	std::vector<FVisionObserver> Observers(ObserverCount);
 	for (std::size_t I = 0; I < ObserverCount; ++I)
 	{
 		Observers[I].Entity = {I + 1, 1};
 		Observers[I].Audience = I + 1;
 		constexpr double OriginSpanMetres = 0.75;
-		Observers[I].Eye.Y = 1.0 + (bHasUniqueOrigins ? OriginSpanMetres * static_cast<double>(I) / ObserverCount : 0.0);
+		Observers[I].Eye.Y =
+			1.0 + (bHasUniqueOrigins ? OriginSpanMetres * static_cast<double>(I) / ObserverCount : 0.0);
 		Observers[I].Tier = I < NearCount ? EVisionTier::Near : EVisionTier::Far;
 		Observers[I].Nearby = References;
 	}
@@ -138,9 +143,9 @@ bool FFoliageInsightsWorkload::RunTest(const FString& /*Parameters*/)
 		static_cast<unsigned long long>(Work.Work.Cells), static_cast<unsigned long long>(Work.Work.Intersections),
 		static_cast<unsigned long long>(Work.Fallback), Failed, Stale, Work.PeakRetainedRevisions);
 	return TestTrue(TEXT("Respect ray cap, exercise streamed and analytic media, and drain"),
-		bIsValid && bIsClosed && Scheduled > 0 && Failed == 0 && Work.Work.Intersections > 0 && Work.Fallback > 0
-			&& Port.GetStats().Outstanding == 0 && Work.Outstanding == 0 && ActiveRevision == Replacement->GetRevision()
-			&& Work.PeakRetainedRevisions == 2);
+		bIsValid && bIsClosed && Scheduled > 0 && Failed == 0 && Work.Work.Intersections > 0
+			&& (bIsDense || Work.Fallback > 0) && Port.GetStats().Outstanding == 0 && Work.Outstanding == 0
+			&& ActiveRevision == Replacement->GetRevision() && Work.PeakRetainedRevisions == 2);
 }
 }
 #endif
