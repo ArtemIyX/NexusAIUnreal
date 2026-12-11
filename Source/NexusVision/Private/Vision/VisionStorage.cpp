@@ -74,7 +74,7 @@ bool FVisionStorage::IsValidProfile(const FVisionProfile& Settings) noexcept
 			return false;
 		}
 	}
-	return true;
+	return Settings.MaxInitialRefreshDelayUs <= FVisionMath::MaxSimulationUs;
 }
 
 bool FVisionStorage::ResizeStorage()

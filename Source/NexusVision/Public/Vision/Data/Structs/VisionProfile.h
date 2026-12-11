@@ -33,5 +33,7 @@ struct FVisionProfile
 	FVisionTimeUs BatchTimeoutUs = 750'000;
 	FVisionCollisionMask OcclusionMask = 1;
 	double EndpointToleranceMetres = 0.001;
+	// Optional delay for newly admitted ordinary pairs, bounded by their refresh interval.
+	FVisionTimeUs MaxInitialRefreshDelayUs = 0;
 };
 }
