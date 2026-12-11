@@ -9,12 +9,16 @@
 
 namespace Nexus::Attention
 {
-FAttentionPrepared::FAttentionPrepared(const FAttentionProfile& InProfile)
-	: Categories(InProfile.Categories.begin(), InProfile.Categories.end())
-	, Profile(InProfile)
+bool FAttentionPrepared::Prepare(const FAttentionProfile& InProfile) noexcept
 {
+	if (!Categories.TryAssign(InProfile.Categories.begin(), InProfile.Categories.end()))
+	{
+		return false;
+	}
 	std::sort(Categories.begin(), Categories.end(), IsCategoryBefore);
+	Profile = InProfile;
 	Profile.Categories = Categories;
+	return true;
 }
 
 const FAttentionProfile& FAttentionPrepared::GetProfile() const noexcept
@@ -25,7 +29,7 @@ const FAttentionProfile& FAttentionPrepared::GetProfile() const noexcept
 const FAttentionCategory* FAttentionPrepared::FindCategory(const FAttentionCategoryId Id) const noexcept
 {
 	NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_LookupCategory);
-	const std::vector<FAttentionCategory>::const_iterator Found =
+	const RuntimeSupport::FBuffer<FAttentionCategory>::const_iterator Found =
 		std::lower_bound(Categories.begin(), Categories.end(), Id, IsCategoryBeforeId);
 	return Found != Categories.end() && Found->Id == Id ? &*Found : nullptr;
 }

@@ -56,7 +56,7 @@ EStimulusStatus FStimulusBusState::ValidateLanes() const noexcept
 	bool bHasPressure = false;
 	for (FStimulusLaneId Lane = 0; Lane < Config.WriterLanes; ++Lane)
 	{
-#ifndef NDEBUG
+#if NEXUS_CHECKS_ENABLED
 		Lanes[Lane].AssertIdle();
 #endif
 		const EStimulusStatus Status = Lanes[Lane].GetFailure();

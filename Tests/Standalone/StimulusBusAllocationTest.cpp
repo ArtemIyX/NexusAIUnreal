@@ -8,6 +8,8 @@
 #include "StimulusBus/StimulusBus.h"
 #include "StimulusBus/Consumer/StimulusConsumer.h"
 #include "StimulusBus/Consumer/StimulusLease.h"
+#include "NexusRuntimeSupport/AllocationFailureScope.h"
+#include "NexusRuntimeSupport/FallibleAllocation.h"
 
 #include <array>
 #include <cstdio>
@@ -37,6 +39,8 @@ private:
 
 	[[nodiscard]] bool Exercise(FStimulusFrameId Frame);
 	[[nodiscard]] static bool Calibrate();
+	[[nodiscard]] static bool CheckBusRecovery();
+	[[nodiscard]] static bool CheckBurstRecovery();
 
 	FStimulusBus Bus;
 	FStimulusBurstCoalescer Burst;
@@ -116,15 +120,91 @@ bool FStimulusBusAllocationTest::Exercise(const FStimulusFrameId Frame)
 		&& Lease.GetPayload().size() == 1 && Lease.GetAmbient().size() == 1;
 }
 
+bool FStimulusBusAllocationTest::CheckBusRecovery()
+{
+	constexpr FStimulusFrameId PublishedFrame = 10;
+	constexpr std::array<FStimulusCategory, 1> Replacement{{{2, EStimulusKind::Sound}}};
+	const FStimulusBusConfig Config;
+
+	FStimulusBus Bus;
+	if (Bus.Initialize(Config, Categories) != EStatus::Ok
+		|| Bus.BeginFrame(PublishedFrame, PublishedFrame) != EStatus::Ok || Bus.DiscardFrame() != EStatus::Ok)
+	{
+		return false;
+	}
+	FStimulusBus Probe;
+	const std::size_t Before = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
+	if (Probe.Initialize(Config, Replacement) != EStatus::Ok)
+	{
+		return false;
+	}
+	const std::size_t Required = RuntimeSupport::FFallibleAllocation::AllocationAttempts() - Before;
+	for (std::size_t FailureIndex = 0; FailureIndex < Required; ++FailureIndex)
+	{
+		{
+			const RuntimeSupport::FAllocationFailureScope Failure(FailureIndex);
+			if (Bus.Initialize(Config, Replacement) != EStatus::AllocationFailure)
+			{
+				return false;
+			}
+		}
+		if (Bus.BeginFrame(PublishedFrame, PublishedFrame) != EStatus::InvalidInput)
+		{
+			return false;
+		}
+	}
+	return Required > 0 && Bus.Initialize(Config, Replacement) == EStatus::Ok
+		&& Bus.BeginFrame(PublishedFrame, PublishedFrame) == EStatus::Ok;
+}
+
+bool FStimulusBusAllocationTest::CheckBurstRecovery()
+{
+	constexpr std::array<FStimulusBurstCategory, 1> Replacement{{{2, 1}}};
+	const FStimulusBurstConfig Config;
+
+	FStimulusBurstCoalescer Burst;
+	if (Burst.Initialize(Config, BurstCategories) != EStatus::Ok)
+	{
+		return false;
+	}
+	FStimulusBurstCoalescer Probe;
+	const std::size_t Before = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
+	if (Probe.Initialize(Config, Replacement) != EStatus::Ok)
+	{
+		return false;
+	}
+	const std::size_t Required = RuntimeSupport::FFallibleAllocation::AllocationAttempts() - Before;
+	FStimulusInput Input;
+	Input.Key = {0, {1, 1}, Replacement.front().Id, 0, 1};
+	for (std::size_t FailureIndex = 0; FailureIndex < Required; ++FailureIndex)
+	{
+		{
+			const RuntimeSupport::FAllocationFailureScope Failure(FailureIndex);
+			if (Burst.Initialize(Config, Replacement) != EStatus::AllocationFailure)
+			{
+				return false;
+			}
+		}
+		if (Burst.TrySubmit(Input) != EStatus::UnknownCategory)
+		{
+			return false;
+		}
+	}
+	return Required > 0 && Burst.Initialize(Config, Replacement) == EStatus::Ok
+		&& Burst.TrySubmit(Input) == EStatus::Ok;
+}
+
 bool FStimulusBusAllocationTest::Run()
 {
 	FStimulusBusAllocationTest Test;
-	if (!Calibrate() || Test.Bus.Initialize(FStimulusBusConfig{}, Categories) != EStatus::Ok
+	if (!Calibrate() || !CheckBusRecovery() || !CheckBurstRecovery()
+		|| Test.Bus.Initialize(FStimulusBusConfig{}, Categories) != EStatus::Ok
 		|| Test.Burst.Initialize(FStimulusBurstConfig{}, BurstCategories) != EStatus::Ok)
 	{
 		return false;
 	}
 	const std::size_t AfterInitialize = AllocationCount;
+	const std::size_t FallibleAfterInitialize = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
 	for (FStimulusFrameId Frame = 0; Frame < Iterations; ++Frame)
 	{
 		if (!Test.Exercise(Frame))
@@ -132,7 +212,8 @@ bool FStimulusBusAllocationTest::Run()
 			return false;
 		}
 	}
-	return AllocationCount == AfterInitialize;
+	return AllocationCount == AfterInitialize
+		&& RuntimeSupport::FFallibleAllocation::AllocationAttempts() == FallibleAfterInitialize;
 }
 } // namespace Nexus::StimulusBus::Tests
 

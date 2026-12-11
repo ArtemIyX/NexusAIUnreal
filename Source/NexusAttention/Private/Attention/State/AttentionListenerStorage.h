@@ -8,8 +8,8 @@
 #include "Attention/Data/Structs/AttentionListenerConfig.h"
 #include "Attention/Data/Structs/AttentionReflex.h"
 
-#include <memory>
-#include <vector>
+#include "NexusRuntimeSupport/FallibleOwner.h"
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 namespace Nexus::Attention
 {
@@ -24,8 +24,10 @@ struct FAttentionSubmitRequest;
 class FAttentionListenerStorage
 {
 public:
-	FAttentionListenerStorage(
-		const std::shared_ptr<const FAttentionPrepared>& InProfile, const FAttentionListenerConfig& InConfig);
+	FAttentionListenerStorage(const RuntimeSupport::TShared<const FAttentionPrepared>& InProfile,
+		const FAttentionListenerConfig& InConfig) noexcept;
+
+	[[nodiscard]] bool Prepare() noexcept;
 
 	[[nodiscard]] EAttentionStatus ValidateRebind(const FAttentionBinding& Next) const noexcept;
 	void ResetFrom(const FAttentionListenerStorage& Previous, FAttentionResult& Stats) noexcept;
@@ -55,15 +57,15 @@ private:
 	[[nodiscard]] static bool HasResponse(const FAttentionAdmission& Entry) noexcept;
 	[[nodiscard]] static bool IsInboxBefore(const FAttentionAdmission& Left, const FAttentionAdmission& Right) noexcept;
 
-	std::shared_ptr<const FAttentionPrepared> Profile;
+	RuntimeSupport::TShared<const FAttentionPrepared> Profile;
 	FAttentionListenerConfig Config;
 	FAttentionBinding Binding;
-	std::vector<FAttentionBucket> Buckets;
-	std::vector<FAttentionHabituation> PendingHabituation;
-	std::vector<std::size_t> TouchedBuckets;
-	std::vector<FAttentionAdmission> Admissions;
-	std::vector<FAttentionReflex> Reflex;
-	std::vector<FAttentionCognitive> Cognitive;
+	RuntimeSupport::FBuffer<FAttentionBucket> Buckets;
+	RuntimeSupport::FBuffer<FAttentionHabituation> PendingHabituation;
+	RuntimeSupport::FBuffer<std::size_t> TouchedBuckets;
+	RuntimeSupport::FBuffer<FAttentionAdmission> Admissions;
+	RuntimeSupport::FBuffer<FAttentionReflex> Reflex;
+	RuntimeSupport::FBuffer<FAttentionCognitive> Cognitive;
 	FAttentionDelayQueue::FIndex ReflexIndex;
 	FAttentionDelayQueue::FIndex CognitiveIndex;
 	FAttentionTimeUs ClockUs = 0;

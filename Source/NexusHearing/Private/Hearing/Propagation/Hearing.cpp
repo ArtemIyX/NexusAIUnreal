@@ -5,10 +5,9 @@
 #include "Hearing/Data/Structs/HearingPair.h"
 #include "Hearing/Data/Structs/HearingPropagationResult.h"
 #include "Hearing/HearingCategoryRef.h"
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 
 #include <limits>
-#include <new>
-#include <stdexcept>
 #include <utility>
 
 namespace Nexus::Hearing
@@ -24,25 +23,20 @@ EHearingStatus FHearing::Initialize(
 	{
 		return EHearingStatus::InvalidConfig;
 	}
-	try
-	{
-		std::unique_ptr<FHearingPrepared> Candidate = std::make_unique<FHearingPrepared>();
-		if (!Candidate->Prepare(Config, Categories))
-		{
-			return EHearingStatus::InvalidConfig;
-		}
-		Prepared = std::move(Candidate);
-		++Generation;
-		return EHearingStatus::Ok;
-	}
-	catch (const std::bad_alloc&)
+	RuntimeSupport::TUnique<FHearingPrepared> Candidate = RuntimeSupport::TryMakeUnique<FHearingPrepared>();
+	if (!Candidate)
 	{
 		return EHearingStatus::AllocationFailure;
 	}
-	catch (const std::length_error&)
+	const EHearingStatus Status = Candidate->Prepare(Config, Categories);
+	if (Status != EHearingStatus::Ok)
 	{
-		return EHearingStatus::InvalidConfig;
+		return Status;
 	}
+	Prepared = std::move(Candidate);
+	++Generation;
+	NEXUS_CHECKF(Generation != 0, "A prepared hearing state must have a valid generation");
+	return EHearingStatus::Ok;
 }
 
 double FHearing::GetCoordinateLimitM() const noexcept

@@ -4,7 +4,7 @@
 #include "Attention/Data/AttentionTypes.h"
 #include "Attention/Data/Enums/AttentionStatus.h"
 
-#include <memory>
+#include "NexusRuntimeSupport/FallibleOwner.h"
 
 namespace Nexus::Attention
 {
@@ -32,6 +32,6 @@ public:
 private:
 	friend class FAttentionListener;
 
-	std::shared_ptr<const FAttentionPrepared> Prepared;
+	RuntimeSupport::TShared<const FAttentionPrepared> Prepared;
 };
 }

@@ -3,31 +3,35 @@
 #include "StimulusBus/Data/Structs/StimulusBusConfig.h"
 #include "StimulusBus/Consumer/StimulusLease.h"
 
-#include <cassert>
-
 namespace Nexus::StimulusBus
 {
 FStimulusRing::~FStimulusRing()
 {
-	assert(!bHasLease);
+	NEXUS_CHECKF(!bHasLease, "A stimulus ring cannot be destroyed with a live lease");
 }
 
-EStimulusStatus FStimulusRing::Prepare(const FStimulusBusConfig& Config, const FCursor InitialCursor)
+EStimulusStatus FStimulusRing::Prepare(const FStimulusBusConfig& Config, const FCursor InitialCursor) noexcept
 {
 	if (!WriteCursor.is_lock_free() || !ReadCursor.is_lock_free())
 	{
 		return EStimulusStatus::UnsupportedPlatform;
 	}
 
+	RuntimeSupport::FBuffer<FStimulusBatch> Candidate;
+	if (!Candidate.TryResize(Config.RingSlots))
+	{
+		return EStimulusStatus::AllocationFailure;
+	}
+	for (FStimulusBatch& Slot : Candidate)
+	{
+		if (!Slot.TryReserve(Config))
+		{
+			return EStimulusStatus::AllocationFailure;
+		}
+	}
+	Slots.swap(Candidate);
 	Capacity = Config.RingSlots;
 	SlotMask = Capacity - 1;
-	Slots = std::make_unique<FStimulusBatch[]>(Config.RingSlots);
-	for (FStimulusCount Index = 0; Index < Config.RingSlots; ++Index)
-	{
-		Slots[Index].Events.reserve(Config.OutputEvents);
-		Slots[Index].Bytes.reserve(Config.OutputBytes);
-		Slots[Index].Ambient.reserve(Config.AmbientOperations);
-	}
 	WriteCursor.store(InitialCursor, std::memory_order_relaxed);
 	ReadCursor.store(InitialCursor, std::memory_order_relaxed);
 	return EStimulusStatus::Ok;
@@ -43,7 +47,7 @@ EStimulusStatus FStimulusRing::TryPublish(FStimulusBatch& Batch) noexcept
 	const FCursor Write = WriteCursor.load(std::memory_order_relaxed);
 	// A slot may be touched again only after the consumer's release of its reads.
 	const FCursor Read = ReadCursor.load(std::memory_order_acquire);
-	assert(Write - Read <= Capacity);
+	NEXUS_CHECKF(Write - Read <= Capacity, "Stimulus ring cursors exceed the prepared capacity");
 	if (Write - Read == Capacity)
 	{
 		return EStimulusStatus::RingFull;
@@ -77,7 +81,7 @@ EStimulusStatus FStimulusRing::TryAcquireNext(FStimulusLease& Lease) noexcept
 	Lease.Batch = &Slots[static_cast<std::size_t>(Read & SlotMask)];
 	Lease.Cursor = Read;
 	bHasLease = true;
-#ifndef NDEBUG
+#if NEXUS_CHECKS_ENABLED
 	LeaseThread = std::this_thread::get_id();
 #endif
 	return EStimulusStatus::Ok;
@@ -85,9 +89,11 @@ EStimulusStatus FStimulusRing::TryAcquireNext(FStimulusLease& Lease) noexcept
 
 void FStimulusRing::Release(const FCursor Cursor) noexcept
 {
-	assert(bHasLease);
-	assert(ReadCursor.load(std::memory_order_relaxed) == Cursor);
-	assert(LeaseThread == std::this_thread::get_id());
+	NEXUS_CHECKF(bHasLease, "Releasing a stimulus slot requires a live lease");
+	NEXUS_CHECKF(ReadCursor.load(std::memory_order_relaxed) == Cursor, "A stimulus lease must match the read cursor");
+#if NEXUS_CHECKS_ENABLED
+	NEXUS_CHECKF(LeaseThread == std::this_thread::get_id(), "A stimulus lease must be released by its consumer");
+#endif
 	bHasLease = false;
 	ReadCursor.store(Cursor + 1, std::memory_order_release);
 }

@@ -4,7 +4,7 @@
 #include "Attention/Data/Structs/AttentionProfile.h"
 
 #include <cstddef>
-#include <vector>
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 namespace Nexus::Attention
 {
@@ -14,7 +14,8 @@ struct FAttentionSnapshot;
 class FAttentionPrepared
 {
 public:
-	explicit FAttentionPrepared(const FAttentionProfile& InProfile);
+	FAttentionPrepared() noexcept = default;
+	[[nodiscard]] bool Prepare(const FAttentionProfile& InProfile) noexcept;
 
 	FAttentionPrepared(const FAttentionPrepared&) = delete;
 	FAttentionPrepared& operator=(const FAttentionPrepared&) = delete;
@@ -35,7 +36,7 @@ private:
 		const FAttentionCategory& Left, const FAttentionCategory& Right) noexcept;
 	[[nodiscard]] static bool IsCategoryBeforeId(const FAttentionCategory& Left, FAttentionCategoryId Id) noexcept;
 
-	std::vector<FAttentionCategory> Categories;
+	RuntimeSupport::FBuffer<FAttentionCategory> Categories;
 	FAttentionProfile Profile;
 };
 }

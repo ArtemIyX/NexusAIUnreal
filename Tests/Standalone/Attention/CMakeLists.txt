@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(NexusAttention LANGUAGES CXX)
 
 include(CTest)
+include("${CMAKE_CURRENT_LIST_DIR}/../NexusRuntimeCompile.cmake")
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 get_filename_component(NEXUS_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
@@ -19,7 +20,9 @@ endfunction()
 add_library(NexusAttention STATIC ${NEXUS_ATTENTION_SOURCES})
 target_compile_features(NexusAttention PUBLIC cxx_std_20)
 target_include_directories(NexusAttention PUBLIC "${NEXUS_ATTENTION}/Public")
+nexus_link_runtime_support(NexusAttention PUBLIC)
 attention_precise(NexusAttention)
+nexus_compile_without_exceptions(NexusAttention)
 
 if(BUILD_TESTING)
     add_library(AttentionFixtures STATIC Fixtures/AttentionFixture.cpp)
@@ -51,7 +54,9 @@ if(BUILD_TESTING)
     add_library(AttentionFixtureHearing STATIC ${NEXUS_HEARING_SOURCES})
     target_compile_features(AttentionFixtureHearing PUBLIC cxx_std_20)
     target_include_directories(AttentionFixtureHearing PUBLIC "${NEXUS_HEARING}/Public")
+    nexus_link_runtime_support(AttentionFixtureHearing PUBLIC)
     attention_precise(AttentionFixtureHearing)
+    nexus_compile_without_exceptions(AttentionFixtureHearing)
     add_executable(AttentionHearingIntegrationTest
         AttentionHearingIntegrationTest.cpp
         Fixtures/AttentionHearingAdapter.cpp

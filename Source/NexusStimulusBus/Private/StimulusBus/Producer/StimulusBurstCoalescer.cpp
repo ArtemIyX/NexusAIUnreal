@@ -2,8 +2,6 @@
 
 #include "StimulusBus/Producer/StimulusBurstState.h"
 
-#include <new>
-#include <stdexcept>
 #include <utility>
 
 namespace Nexus::StimulusBus
@@ -23,24 +21,17 @@ EStimulusStatus FStimulusBurstCoalescer::Initialize(
 	{
 		return EStimulusStatus::InvalidConfig;
 	}
-	try
-	{
-		std::unique_ptr<FStimulusBurstState> Candidate = std::make_unique<FStimulusBurstState>();
-		const EStimulusStatus Status = Candidate->Prepare(Config, Categories);
-		if (Status == EStimulusStatus::Ok)
-		{
-			State = std::move(Candidate);
-		}
-		return Status;
-	}
-	catch (const std::bad_alloc&)
+	RuntimeSupport::TUnique<FStimulusBurstState> Candidate = RuntimeSupport::TryMakeUnique<FStimulusBurstState>();
+	if (!Candidate)
 	{
 		return EStimulusStatus::AllocationFailure;
 	}
-	catch (const std::length_error&)
+	const EStimulusStatus Status = Candidate->Prepare(Config, Categories);
+	if (Status == EStimulusStatus::Ok)
 	{
-		return EStimulusStatus::InvalidConfig;
+		State = std::move(Candidate);
 	}
+	return Status;
 }
 
 EStimulusStatus FStimulusBurstCoalescer::TrySubmit(const FStimulusInput& Input) noexcept

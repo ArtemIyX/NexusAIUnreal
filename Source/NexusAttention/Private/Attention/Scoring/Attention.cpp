@@ -7,7 +7,6 @@
 #include "Attention/Data/Structs/AttentionScoreRequest.h"
 #include "Attention/Data/Structs/AttentionSnapshot.h"
 
-#include <new>
 #include <utility>
 
 namespace Nexus::Attention
@@ -21,24 +20,21 @@ EAttentionStatus FAttention::Prepare(const FAttentionProfile& Profile) noexcept
 	{
 		return EAttentionStatus::InvalidProfile;
 	}
-	try
-	{
-		std::shared_ptr<const FAttentionPrepared> Candidate = std::make_shared<const FAttentionPrepared>(Profile);
-		const std::span<const FAttentionCategory> Categories = Candidate->GetProfile().Categories;
-		for (std::size_t Index = 1; Index < Categories.size(); ++Index)
-		{
-			if (Categories[Index - 1].Id == Categories[Index].Id)
-			{
-				return EAttentionStatus::InvalidProfile;
-			}
-		}
-		Prepared = std::move(Candidate);
-		return EAttentionStatus::Ok;
-	}
-	catch (const std::bad_alloc&)
+	RuntimeSupport::TShared<FAttentionPrepared> Candidate = RuntimeSupport::TryMakeShared<FAttentionPrepared>();
+	if (!Candidate || !Candidate->Prepare(Profile))
 	{
 		return EAttentionStatus::AllocationFailure;
 	}
+	const std::span<const FAttentionCategory> Categories = Candidate->GetProfile().Categories;
+	for (std::size_t Index = 1; Index < Categories.size(); ++Index)
+	{
+		if (Categories[Index - 1].Id == Categories[Index].Id)
+		{
+			return EAttentionStatus::InvalidProfile;
+		}
+	}
+	Prepared = std::move(Candidate);
+	return EAttentionStatus::Ok;
 }
 
 FAttentionRevision FAttention::GetRevision() const noexcept

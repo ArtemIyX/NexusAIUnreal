@@ -4,7 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <memory>
+#include "NexusRuntimeSupport/FallibleOwner.h"
 
 namespace Nexus::Attention
 {
@@ -40,6 +40,6 @@ public:
 	[[nodiscard]] std::uint64_t GetStateDigest() const noexcept;
 
 private:
-	std::unique_ptr<FAttentionListenerStorage> Storage;
+	RuntimeSupport::TUnique<FAttentionListenerStorage> Storage;
 };
 }

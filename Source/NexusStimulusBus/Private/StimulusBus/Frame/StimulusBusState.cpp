@@ -52,12 +52,12 @@ bool FStimulusBusState::IsConfigValid(
 }
 
 EStimulusStatus FStimulusBusState::Prepare(
-	const FStimulusBusConfig& InConfig, const std::span<const FStimulusCategory> InCategories)
+	const FStimulusBusConfig& InConfig, const std::span<const FStimulusCategory> InCategories) noexcept
 {
 	Config = InConfig;
-	if (!InCategories.empty())
+	if (!Categories.TryAssign(InCategories.begin(), InCategories.end()))
 	{
-		Categories.assign(InCategories.begin(), InCategories.end());
+		return EStimulusStatus::AllocationFailure;
 	}
 	std::sort(Categories.begin(), Categories.end(), FStimulusValidation::IsCategoryBefore);
 	for (std::size_t Index = 1; Index < Categories.size(); ++Index)
@@ -68,17 +68,22 @@ EStimulusStatus FStimulusBusState::Prepare(
 		}
 	}
 
-	Lanes = std::make_unique<FStimulusLane[]>(Config.WriterLanes);
-	for (FStimulusLaneId Lane = 0; Lane < Config.WriterLanes; ++Lane)
+	if (!Lanes.TryResize(Config.WriterLanes))
 	{
-		Lanes[Lane].Prepare(Config.EventsPerLane, Config.BytesPerLane);
+		return EStimulusStatus::AllocationFailure;
 	}
-	Candidates.reserve(Config.CandidateEvents);
-	RankedCandidates.reserve(Config.CandidateEvents);
-	Retained.resize(Config.CandidateEvents);
-	Sealed.Events.reserve(Config.OutputEvents);
-	Sealed.Bytes.reserve(Config.OutputBytes);
-	Sealed.Ambient.reserve(Config.AmbientOperations);
+	for (FStimulusLane& Lane : Lanes)
+	{
+		if (!Lane.Prepare(Config.EventsPerLane, Config.BytesPerLane))
+		{
+			return EStimulusStatus::AllocationFailure;
+		}
+	}
+	if (!Candidates.TryReserve(Config.CandidateEvents) || !RankedCandidates.TryReserve(Config.CandidateEvents)
+		|| !Retained.TryResize(Config.CandidateEvents) || !Sealed.TryReserve(Config))
+	{
+		return EStimulusStatus::AllocationFailure;
+	}
 	return Ring.Prepare(Config);
 }
 
@@ -114,7 +119,7 @@ EStimulusStatus FStimulusBusState::DiscardFrame() noexcept
 	{
 		return EStimulusStatus::WrongState;
 	}
-#ifndef NDEBUG
+#if NEXUS_CHECKS_ENABLED
 	for (FStimulusLaneId Lane = 0; Lane < Config.WriterLanes; ++Lane)
 	{
 		Lanes[Lane].AssertIdle();
@@ -139,7 +144,7 @@ void FStimulusBusState::FinishFrame() noexcept
 
 const FStimulusCategory* FStimulusBusState::FindCategory(const FStimulusCategoryId Id) const noexcept
 {
-	const std::vector<FStimulusCategory>::const_iterator Found =
+	const RuntimeSupport::FBuffer<FStimulusCategory>::const_iterator Found =
 		std::lower_bound(Categories.begin(), Categories.end(), Id, FStimulusValidation::IsCategoryBeforeId);
 	return Found != Categories.end() && Found->Id == Id ? &*Found : nullptr;
 }
@@ -158,11 +163,11 @@ EStimulusStatus FStimulusBusState::Emit(
 	}
 
 	FStimulusLane& Writer = Lanes[Lane];
-#ifndef NDEBUG
+#if NEXUS_CHECKS_ENABLED
 	Writer.TakeWriter();
 #endif
 	const EStimulusStatus Status = EmitToLane(Writer, Input, Payload);
-#ifndef NDEBUG
+#if NEXUS_CHECKS_ENABLED
 	Writer.EndWriter();
 #endif
 	return Status;

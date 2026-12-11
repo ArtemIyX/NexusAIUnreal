@@ -8,7 +8,7 @@ public class NexusHearing : ModuleRules
         bUseUnity = false;
         CppStandard = CppStandardVersion.Cpp20;
         FPSemantics = FPSemanticsMode.Precise;
-        bEnableExceptions = true;
+        PublicDependencyModuleNames.Add("NexusRuntimeSupport");
         PrivateDependencyModuleNames.Add("Core");
 
         if (Target.LinkType == TargetLinkType.Modular)

@@ -8,11 +8,10 @@
 #include "StimulusBus/Transport/StimulusRing.h"
 #include "StimulusBus/Data/Structs/StimulusBusConfig.h"
 #include "StimulusBus/Data/Structs/StimulusCategory.h"
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 #include <atomic>
-#include <memory>
 #include <span>
-#include <vector>
 
 namespace Nexus::StimulusBus
 {
@@ -24,7 +23,7 @@ public:
 	[[nodiscard]] static bool IsConfigValid(
 		const FStimulusBusConfig& Config, std::span<const FStimulusCategory> Categories) noexcept;
 	[[nodiscard]] EStimulusStatus Prepare(
-		const FStimulusBusConfig& InConfig, std::span<const FStimulusCategory> InCategories);
+		const FStimulusBusConfig& InConfig, std::span<const FStimulusCategory> InCategories) noexcept;
 	[[nodiscard]] EStimulusStatus BeginFrame(FStimulusFrameId Id, FStimulusTime PublicationTimeUs) noexcept;
 	[[nodiscard]] EStimulusStatus Emit(
 		FStimulusLaneId Lane, const FStimulusInput& Input, std::span<const std::byte> Payload) noexcept;
@@ -62,11 +61,11 @@ private:
 	void FinishFrame() noexcept;
 
 	FStimulusBusConfig Config;
-	std::unique_ptr<FStimulusLane[]> Lanes;
-	std::vector<FStimulusCategory> Categories;
-	std::vector<FStimulusCandidate> Candidates;
-	std::vector<FStimulusRankedCandidate> RankedCandidates;
-	std::vector<std::uint8_t> Retained;
+	RuntimeSupport::FBuffer<FStimulusLane> Lanes;
+	RuntimeSupport::FBuffer<FStimulusCategory> Categories;
+	RuntimeSupport::FBuffer<FStimulusCandidate> Candidates;
+	RuntimeSupport::FBuffer<FStimulusRankedCandidate> RankedCandidates;
+	RuntimeSupport::FBuffer<std::uint8_t> Retained;
 	FStimulusBatch Sealed;
 	FStimulusRing Ring;
 	EStimulusFrameState Mode = EStimulusFrameState::Idle;

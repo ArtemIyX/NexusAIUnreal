@@ -4,12 +4,15 @@ project(NexusStimulusBusStandalone LANGUAGES CXX)
 include(CTest)
 find_package(Threads REQUIRED)
 set(CMAKE_CXX_EXTENSIONS OFF)
+include("${CMAKE_CURRENT_LIST_DIR}/../NexusRuntimeCompile.cmake")
 
 get_filename_component(NEXUS_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 set(NEXUS_MODULE "${NEXUS_ROOT}/Source/NexusStimulusBus")
 file(GLOB_RECURSE NEXUS_SOURCES CONFIGURE_DEPENDS "${NEXUS_MODULE}/Private/StimulusBus/*.cpp")
 
 add_library(NexusStimulusBus STATIC ${NEXUS_SOURCES})
+nexus_compile_without_exceptions(NexusStimulusBus)
+nexus_link_runtime_support(NexusStimulusBus PUBLIC)
 target_compile_features(NexusStimulusBus PUBLIC cxx_std_20)
 target_include_directories(NexusStimulusBus
     PUBLIC "${NEXUS_MODULE}/Public"

@@ -3,9 +3,9 @@
 #include "StimulusBus/Data/Enums/EStimulusStatus.h"
 #include "StimulusBus/Data/StimulusIds.h"
 #include "StimulusBus/StimulusBusApi.h"
+#include "NexusRuntimeSupport/FallibleOwner.h"
 
 #include <cstddef>
-#include <memory>
 #include <span>
 
 namespace Nexus::StimulusBus
@@ -61,6 +61,6 @@ private:
 
 	[[nodiscard]] EStimulusStatus TryAcquireNext(FStimulusLease& OutLease) noexcept;
 
-	std::unique_ptr<FStimulusBusState> State;
+	RuntimeSupport::TUnique<FStimulusBusState> State;
 };
 }

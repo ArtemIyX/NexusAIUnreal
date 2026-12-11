@@ -8,7 +8,7 @@ public class NexusStimulusBus : ModuleRules
         bUseUnity = false;
         CppStandard = CppStandardVersion.Cpp20;
         FPSemantics = FPSemanticsMode.Precise;
-        bEnableExceptions = true;
+        PublicDependencyModuleNames.Add("NexusRuntimeSupport");
         PrivateDependencyModuleNames.Add("Core");
 
         // Use -NoUBTMakefiles when changing this setting.

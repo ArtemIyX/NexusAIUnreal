@@ -40,7 +40,7 @@ void FStimulusBusState::PrepareRanking() noexcept
 bool FStimulusBusState::TrySelectRankedPrefix(const std::size_t Count) noexcept
 {
 	NEXUSSTIMULUSBUS_CPU_SCOPE(NexusStimulusBus_TopK);
-	const std::vector<FStimulusRankedCandidate>::iterator End =
+	const RuntimeSupport::FBuffer<FStimulusRankedCandidate>::iterator End =
 		RankedCandidates.begin() + static_cast<std::ptrdiff_t>(Count);
 	{
 		NEXUSSTIMULUSBUS_CPU_SCOPE(NexusStimulusBus_RankPartition);
@@ -49,7 +49,8 @@ bool FStimulusBusState::TrySelectRankedPrefix(const std::size_t Count) noexcept
 
 	// Every prefix of the top K fits if their total fits, regardless of rank order.
 	FStimulusCount RemainingBytes = Config.OutputBytes;
-	for (std::vector<FStimulusRankedCandidate>::const_iterator It = RankedCandidates.begin(); It != End; ++It)
+	for (RuntimeSupport::FBuffer<FStimulusRankedCandidate>::const_iterator It = RankedCandidates.begin(); It != End;
+		++It)
 	{
 		if (It->PayloadLength > RemainingBytes)
 		{
@@ -57,7 +58,8 @@ bool FStimulusBusState::TrySelectRankedPrefix(const std::size_t Count) noexcept
 		}
 		RemainingBytes -= It->PayloadLength;
 	}
-	for (std::vector<FStimulusRankedCandidate>::const_iterator It = RankedCandidates.begin(); It != End; ++It)
+	for (RuntimeSupport::FBuffer<FStimulusRankedCandidate>::const_iterator It = RankedCandidates.begin(); It != End;
+		++It)
 	{
 		Retained[It->ChronologicalIndex] = 1;
 	}
@@ -68,7 +70,7 @@ bool FStimulusBusState::TrySelectRankedPrefix(const std::size_t Count) noexcept
 void FStimulusBusState::SortRankedCandidates(const std::size_t PrefixCount) noexcept
 {
 	NEXUSSTIMULUSBUS_CPU_SCOPE(NexusStimulusBus_RankSort);
-	const std::vector<FStimulusRankedCandidate>::iterator Split =
+	const RuntimeSupport::FBuffer<FStimulusRankedCandidate>::iterator Split =
 		RankedCandidates.begin() + static_cast<std::ptrdiff_t>(PrefixCount);
 	// An existing partition puts every member of the first range ahead of the second.
 	std::sort(RankedCandidates.begin(), Split, HasHigherRank);

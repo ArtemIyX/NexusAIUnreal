@@ -13,6 +13,8 @@
 
 #include <array>
 #include <memory>
+#include "NexusRuntimeSupport/FallibleBuffer.h"
+
 #include <vector>
 
 namespace Nexus::Attention::Tests
@@ -56,10 +58,10 @@ private:
 	std::vector<FAttentionResult> Released;
 	std::vector<std::array<FAttentionReflex, MaxLaneCapacity>> ReflexOutputs;
 	std::vector<std::array<FAttentionCognitive, MaxLaneCapacity>> CognitiveOutputs;
-	std::vector<FAttentionReflex> IsolatedReflex;
-	std::vector<FAttentionCognitive> IsolatedCognitive;
-	std::vector<std::size_t> IsolatedReflexIndex;
-	std::vector<std::size_t> IsolatedCognitiveIndex;
+	RuntimeSupport::FBuffer<FAttentionReflex> IsolatedReflex;
+	RuntimeSupport::FBuffer<FAttentionCognitive> IsolatedCognitive;
+	RuntimeSupport::FBuffer<std::size_t> IsolatedReflexIndex;
+	RuntimeSupport::FBuffer<std::size_t> IsolatedCognitiveIndex;
 	FAttentionBenchTimings Timings;
 	FAttentionBenchCounters Counters;
 };
