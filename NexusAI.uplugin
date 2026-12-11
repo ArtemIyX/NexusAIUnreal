@@ -15,6 +15,11 @@
 	"Installed": false,
 	"Modules": [
 		{
+			"Name": "NexusRuntimeSupport",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "NexusAI",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
