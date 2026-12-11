@@ -98,6 +98,11 @@
 			"Name": "NexusVision",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NexusBeliefs",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	]
 }
