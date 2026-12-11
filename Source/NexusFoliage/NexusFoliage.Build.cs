@@ -15,6 +15,9 @@ public class NexusFoliage : ModuleRules
         bool EnableInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
             && System.Environment.GetEnvironmentVariable("NEXUSFOLIAGE_INSIGHTS") == "1";
         PrivateDefinitions.Add("NEXUSFOLIAGE_INSIGHTS=" + (EnableInsights ? "1" : "0"));
+        bool EnableDetailedInsights = EnableInsights
+            && System.Environment.GetEnvironmentVariable("NEXUSFOLIAGE_DETAILED_INSIGHTS") == "1";
+        PrivateDefinitions.Add("NEXUSFOLIAGE_DETAILED_INSIGHTS=" + (EnableDetailedInsights ? "1" : "0"));
 
         if (Target.LinkType == TargetLinkType.Modular)
         {
