@@ -102,7 +102,7 @@ bool FFoliageCellMarch::Integrate(
 	const FFoliageCell* Cell;
 	{
 		NEXUS_FOLIAGE_DETAIL(NexusFoliage_CellLookup);
-		Cell = FFoliageGridIndex::FindCell(Storage, Coord);
+		Cell = FFoliageGridIndex::FindCell(Storage, *Tile, Coord);
 	}
 	if (Cell == nullptr)
 	{

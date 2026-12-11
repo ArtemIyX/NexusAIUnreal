@@ -68,9 +68,10 @@ void FFoliageGridReferences::AddColumn(FFoliageSnapshotStorage& S, const FFoliag
 	{
 		return;
 	}
+	const std::uint32_t TileIndex = static_cast<std::uint32_t>(Tile - S.Scene.Tiles.data());
 	for (std::int32_t Z = Range.First.Z; Z <= Range.Last.Z; ++Z)
 	{
-		S.References.push_back({{Column.X, Column.Y, Z}, Index});
+		S.References.push_back({{Column.X, Column.Y, Z}, TileIndex, Index});
 	}
 }
 
@@ -128,6 +129,12 @@ void FFoliageGridReferences::AddCells(FFoliageSnapshotStorage& S)
 		{
 			Cell.AverageSigma = ComputeAverage(S, Cell);
 		}
+		FFoliageTileCellRange& TileRange = S.TileCellRanges[S.References[First].TileIndex];
+		if (TileRange.Count == 0)
+		{
+			TileRange.First = S.Cells.size();
+		}
+		++TileRange.Count;
 		S.Cells.push_back(Cell);
 		First = End;
 	}

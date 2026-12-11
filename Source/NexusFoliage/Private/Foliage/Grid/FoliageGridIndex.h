@@ -22,7 +22,7 @@ public:
 	[[nodiscard]] static const FFoliageTile* FindTileAt(
 		const FFoliageSnapshotStorage& Storage, std::int32_t X, std::int32_t Y) noexcept;
 	[[nodiscard]] static const FFoliageCell* FindCell(
-		const FFoliageSnapshotStorage& Storage, const FFoliageCellCoord& Coord) noexcept;
+		const FFoliageSnapshotStorage& Storage, const FFoliageTile& Tile, const FFoliageCellCoord& Coord) noexcept;
 	[[nodiscard]] static bool ReferenceLess(const FFoliageCellReference& A, const FFoliageCellReference& B) noexcept;
 	[[nodiscard]] static bool CoordLess(const FFoliageCellCoord& A, const FFoliageCellCoord& B) noexcept;
 
