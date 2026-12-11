@@ -32,6 +32,9 @@ FFoliageChordDirection FFoliageIntersections::PrepareDirection(
 		bIsIdentity, FFoliageFusedMath::HasNativeFma()};
 }
 
+#if defined(_MSC_VER)
+__forceinline
+#endif
 bool FFoliageIntersections::ClipUnitSphere(
 	const FFoliageVector& From, const FFoliageChordDirection& Direction, FFoliageInterval& Interval) noexcept
 {

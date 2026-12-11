@@ -33,6 +33,9 @@ bool FFoliageCellMarch::ApplyRegional(
 	return true;
 }
 
+#if defined(_MSC_VER)
+__forceinline
+#endif
 void FFoliageCellMarch::FillChord(FFoliageChordCacheEntry& Entry, const std::size_t Instance) noexcept
 {
 	const FFoliagePlacement& Placement = Storage.Scene.Placements[Instance];
@@ -47,6 +50,9 @@ void FFoliageCellMarch::FillChord(FFoliageChordCacheEntry& Entry, const std::siz
 		Profile.SigmaLow, Profile.SigmaHigh, Placement.DensityMultiplier};
 }
 
+#if defined(_MSC_VER)
+__forceinline
+#endif
 double FFoliageCellMarch::IntegrateChord(
 	const FFoliageChordCacheEntry& Entry, const FFoliageInterval& Interval) const noexcept
 {
