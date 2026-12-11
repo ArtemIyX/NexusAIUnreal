@@ -1,7 +1,9 @@
 #include "Utility/Prepared/UtilityPreparedProfile.h"
 
-#include "../UtilityRequestValidator.h"
+#include "../Data/Structs/UtilityPreparationCounts.h"
 #include "../Data/Structs/UtilityPreparedData.h"
+#include "../UtilityRequestValidator.h"
+#include "UtilityPreparedCurves.h"
 #include "UtilityPreparedOrder.h"
 #include "Utility/Data/Structs/UtilityCandidate.h"
 #include "Utility/Data/Structs/UtilityConsideration.h"
@@ -9,7 +11,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <map>
 #include <numeric>
 #include <utility>
 
@@ -20,32 +21,32 @@ FUtilityPreparedProfile::~FUtilityPreparedProfile() = default;
 FUtilityPreparedProfile::FUtilityPreparedProfile(FUtilityPreparedProfile&& Other) noexcept = default;
 FUtilityPreparedProfile& FUtilityPreparedProfile::operator=(FUtilityPreparedProfile&& Other) noexcept = default;
 
-std::optional<FUtilityValidationFailure> FUtilityPreparedProfile::Prepare(const FUtilityRequest& Configuration)
+std::optional<FUtilityValidationFailure> FUtilityPreparedProfile::Prepare(const FUtilityRequest& Configuration) noexcept
 {
 	const FUtilityRequest StaticConfiguration{.Buckets = Configuration.Buckets, .Candidates = Configuration.Candidates};
-	if (const std::optional<FUtilityValidationFailure> Failure =
-			FUtilityRequestValidator::Validate(StaticConfiguration))
+	FUtilityPreparationCounts Counts;
+	if (const std::optional<FUtilityValidationFailure> Failure = Counts.Measure(StaticConfiguration))
+	{
+		return Failure;
+	}
+	if (const std::optional<FUtilityValidationFailure> Failure = FUtilityRequestValidator::Validate(StaticConfiguration))
 	{
 		return Failure;
 	}
 
-	std::unique_ptr<FUtilityPreparedData> Prepared = std::make_unique<FUtilityPreparedData>();
-	Prepared->Buckets.reserve(Configuration.Buckets.size());
-	Prepared->Candidates.reserve(Configuration.Candidates.size());
+	RuntimeSupport::TUnique<FUtilityPreparedData> Prepared = RuntimeSupport::TryMakeUnique<FUtilityPreparedData>();
+	RuntimeSupport::FBuffer<FUtilityPreparedCurveReference> Curves;
+	if (!Prepared || !Prepared->Buckets.TryReserve(Configuration.Buckets.size())
+		|| !Prepared->Candidates.TryReserve(Configuration.Candidates.size())
+		|| !Prepared->Considerations.TryReserve(Counts.Values)
+		|| !Prepared->BucketOrder.TryResize(Configuration.Candidates.size()) || !Curves.TryReserve(Counts.Curves))
+	{
+		return FUtilityValidationFailure{EUtilityValidationReason::PreparedAllocationFailure};
+	}
 	for (const FUtilityBucket& Bucket : Configuration.Buckets)
 	{
 		Prepared->Buckets.push_back({Bucket});
 	}
-
-	FUtilityIndex ValueCount = 0;
-	for (const FUtilityCandidate& Candidate : Configuration.Candidates)
-	{
-		ValueCount += Candidate.Considerations.size();
-	}
-	Prepared->Considerations.reserve(ValueCount);
-
-	using FCurveSizes = std::map<FUtilityIndex, FUtilityIndex>;
-	std::map<const FUtilityValue*, FCurveSizes> CurveOffsets;
 	for (const FUtilityCandidate& Candidate : Configuration.Candidates)
 	{
 		const FUtilityIndex Count = Candidate.Considerations.size();
@@ -56,22 +57,10 @@ std::optional<FUtilityValidationFailure> FUtilityPreparedProfile::Prepare(const 
 
 		for (const FUtilityConsideration& Consideration : Candidate.Considerations)
 		{
-			FUtilityIndex SampleOffset = 0;
 			const std::span<const FUtilityValue> Samples = Consideration.CurveSamples;
 			if (!Samples.empty())
 			{
-				FCurveSizes& Sizes = CurveOffsets[Samples.data()];
-				const FCurveSizes::const_iterator Existing = Sizes.find(Samples.size());
-				if (Existing != Sizes.end())
-				{
-					SampleOffset = Existing->second;
-				}
-				else
-				{
-					SampleOffset = Prepared->CurveSamples.size();
-					Prepared->CurveSamples.insert(Prepared->CurveSamples.end(), Samples.begin(), Samples.end());
-					Sizes.emplace(Samples.size(), SampleOffset);
-				}
+				Curves.push_back({Samples, Prepared->Considerations.size()});
 			}
 
 			const FUtilityScore Min = Consideration.Min;
@@ -80,13 +69,19 @@ std::optional<FUtilityValidationFailure> FUtilityPreparedProfile::Prepare(const 
 			// A rounded reciprocal can move an otherwise equal score below its activation threshold.
 			const bool bUsesExactReciprocal = std::frexp(Width, &Exponent) == 0.5;
 			const FUtilityScore Factor = bUsesExactReciprocal ? 1.0 / Width : Width;
-			Prepared->Considerations.push_back({Min, Factor, SampleOffset, Samples.size(), bUsesExactReciprocal});
+			Prepared->Considerations.push_back({Min, Factor, 0, Samples.size(), bUsesExactReciprocal});
 		}
 	}
 
-	Prepared->BucketOrder.resize(Prepared->Candidates.size());
-	std::iota(Prepared->BucketOrder.begin(), Prepared->BucketOrder.end(), FUtilityIndex{0});
-	std::sort(Prepared->BucketOrder.begin(), Prepared->BucketOrder.end(), FUtilityPreparedOrder(*Prepared));
+	if (!FUtilityPreparedCurves::TryCopy(Curves, *Prepared))
+	{
+		return FUtilityValidationFailure{EUtilityValidationReason::PreparedAllocationFailure};
+	}
+	if (!Prepared->BucketOrder.empty())
+	{
+		std::iota(Prepared->BucketOrder.begin(), Prepared->BucketOrder.end(), FUtilityIndex{0});
+		std::sort(Prepared->BucketOrder.begin(), Prepared->BucketOrder.end(), FUtilityPreparedOrder(*Prepared));
+	}
 
 	FUtilityIndex First = 0;
 	for (FUtilityPreparedBucket& Bucket : Prepared->Buckets)

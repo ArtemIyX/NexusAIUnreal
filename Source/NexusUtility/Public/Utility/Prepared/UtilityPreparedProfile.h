@@ -3,7 +3,7 @@
 #include "Utility/Data/Structs/UtilityPreparedInput.h"
 #include "Utility/Data/Structs/UtilityResult.h"
 
-#include <memory>
+#include "NexusRuntimeSupport/FallibleOwner.h"
 
 namespace Nexus::Utility
 {
@@ -22,8 +22,9 @@ public:
 	FUtilityPreparedProfile& operator=(FUtilityPreparedProfile&& Other) noexcept;
 
 	// Copies the static configuration and curves. Live values, eligibility, cooldowns and timing are supplied at evaluation.
-	// On failure the previous profile remains usable. Prepare and evaluate must be synchronized by the caller.
-	[[nodiscard]] std::optional<FUtilityValidationFailure> Prepare(const FUtilityRequest& Configuration);
+	// FUtilityPreparationLimits bounds work and candidate storage before allocation.
+	// Validation and allocation failures preserve the previous profile. The caller serializes preparation and evaluation.
+	[[nodiscard]] std::optional<FUtilityValidationFailure> Prepare(const FUtilityRequest& Configuration) noexcept;
 
 	// Normalize by multiplication only when the reciprocal scaling preserves the reference division.
 	[[nodiscard]] FUtilityResult Evaluate(const FUtilityPreparedInput& Input) const;
@@ -44,6 +45,6 @@ private:
 	void EvaluateDue(std::span<const FUtilityScheduledInput> Inputs, std::span<std::optional<FUtilityResult>> Results,
 		std::span<const FUtilityIndex> Due) const;
 
-	std::unique_ptr<FUtilityPreparedData> Data;
+	RuntimeSupport::TUnique<FUtilityPreparedData> Data;
 };
 }

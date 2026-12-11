@@ -19,5 +19,10 @@ enum class EUtilityValidationReason
 	PreparedProfileMissing,
 	PreparedCandidateCount,
 	PreparedValueCount,
+	PreparedBucketLimit,
+	PreparedCandidateLimit,
+	PreparedCurveSampleLimit,
+	PreparedByteLimit,
+	PreparedAllocationFailure,
 };
 }
