@@ -2,21 +2,22 @@
 
 #include "StimulusBus/Validation/StimulusValidation.h"
 
-#include <cassert>
-
 namespace Nexus::StimulusBus
 {
-void FStimulusLane::Prepare(const FStimulusCount InEventLimit, const FStimulusCount InByteLimit)
+bool FStimulusLane::Prepare(const FStimulusCount InEventLimit, const FStimulusCount InByteLimit) noexcept
 {
-	Rows.reserve(InEventLimit);
-	Bytes.reserve(InByteLimit);
+	if (!Rows.TryReserve(InEventLimit) || !Bytes.TryReserve(InByteLimit))
+	{
+		return false;
+	}
 	EventLimit = InEventLimit;
 	ByteLimit = InByteLimit;
+	return true;
 }
 
 void FStimulusLane::Reset() noexcept
 {
-#ifndef NDEBUG
+#if NEXUS_CHECKS_ENABLED
 	AssertIdle();
 #endif
 	Rows.clear();
@@ -62,11 +63,11 @@ std::span<const std::byte> FStimulusLane::GetPayload(const FStimulusEvent& Event
 	return std::span<const std::byte>(Bytes).subspan(Event.PayloadOffset, Event.PayloadLength);
 }
 
-#ifndef NDEBUG
+#if NEXUS_CHECKS_ENABLED
 void FStimulusLane::TakeWriter() noexcept
 {
 	const bool bIsBusy = WriterActive.test_and_set(std::memory_order_relaxed);
-	assert(!bIsBusy);
+	NEXUS_CHECKF(!bIsBusy, "A stimulus lane already has an active writer");
 }
 
 void FStimulusLane::EndWriter() noexcept
@@ -76,7 +77,7 @@ void FStimulusLane::EndWriter() noexcept
 
 void FStimulusLane::AssertIdle() const noexcept
 {
-	assert(!WriterActive.test(std::memory_order_relaxed));
+	NEXUS_CHECKF(!WriterActive.test(std::memory_order_relaxed), "A stimulus lane must be idle");
 }
 #endif
 }

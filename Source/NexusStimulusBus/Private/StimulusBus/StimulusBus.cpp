@@ -3,8 +3,6 @@
 #include "StimulusBus/Frame/StimulusBusState.h"
 #include "StimulusBus/Consumer/StimulusConsumer.h"
 
-#include <new>
-#include <stdexcept>
 #include <type_traits>
 #include <utility>
 
@@ -27,24 +25,17 @@ EStimulusStatus FStimulusBus::Initialize(
 	{
 		return EStimulusStatus::InvalidConfig;
 	}
-	try
-	{
-		std::unique_ptr<FStimulusBusState> Candidate = std::make_unique<FStimulusBusState>();
-		const EStimulusStatus Status = Candidate->Prepare(Config, Categories);
-		if (Status == EStimulusStatus::Ok)
-		{
-			State = std::move(Candidate);
-		}
-		return Status;
-	}
-	catch (const std::bad_alloc&)
+	RuntimeSupport::TUnique<FStimulusBusState> Candidate = RuntimeSupport::TryMakeUnique<FStimulusBusState>();
+	if (!Candidate)
 	{
 		return EStimulusStatus::AllocationFailure;
 	}
-	catch (const std::length_error&)
+	const EStimulusStatus Status = Candidate->Prepare(Config, Categories);
+	if (Status == EStimulusStatus::Ok)
 	{
-		return EStimulusStatus::InvalidConfig;
+		State = std::move(Candidate);
 	}
+	return Status;
 }
 
 EStimulusStatus FStimulusBus::BeginFrame(const FStimulusFrameId Id, const FStimulusTime PublicationTimeUs) noexcept

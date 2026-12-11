@@ -21,10 +21,10 @@ void FAttentionListenerStorage::Admit(const FAttentionSnapshot& Snapshot, FAtten
 		AdmitTiny(Capacity, Result);
 		return;
 	}
-	std::vector<FAttentionAdmission>::iterator KeptEnd;
+	RuntimeSupport::FBuffer<FAttentionAdmission>::iterator KeptEnd;
 	{
 		NEXUSATTENTION_CPU_SCOPE(NexusAttention_RankInbox);
-		std::vector<FAttentionAdmission>::iterator EligibleEnd;
+		RuntimeSupport::FBuffer<FAttentionAdmission>::iterator EligibleEnd;
 		{
 			NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_CompactEligible);
 			EligibleEnd = std::partition(Admissions.begin(), Admissions.end(), HasResponse);
@@ -45,7 +45,7 @@ void FAttentionListenerStorage::Admit(const FAttentionSnapshot& Snapshot, FAtten
 	}
 
 	NEXUSATTENTION_CPU_SCOPE(NexusAttention_AdmitAndPush);
-	for (std::vector<FAttentionAdmission>::const_iterator It = Admissions.begin(); It != KeptEnd; ++It)
+	for (RuntimeSupport::FBuffer<FAttentionAdmission>::const_iterator It = Admissions.begin(); It != KeptEnd; ++It)
 	{
 		QueueAdmission(*It, Result);
 	}

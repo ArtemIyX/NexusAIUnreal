@@ -5,7 +5,6 @@
 #include "Attention/Attention.h"
 #include "Attention/Data/Structs/AttentionResult.h"
 
-#include <new>
 #include <utility>
 
 namespace Nexus::Attention
@@ -34,22 +33,19 @@ FAttentionResult FAttentionListener::Prepare(
 			return {Status};
 		}
 	}
-	try
-	{
-		std::unique_ptr<FAttentionListenerStorage> Candidate =
-			std::make_unique<FAttentionListenerStorage>(Attention.Prepared, Config);
-		FAttentionResult Result{EAttentionStatus::Ok};
-		if (Storage)
-		{
-			Candidate->ResetFrom(*Storage, Result);
-		}
-		Storage = std::move(Candidate);
-		return Result;
-	}
-	catch (const std::bad_alloc&)
+	RuntimeSupport::TUnique<FAttentionListenerStorage> Candidate =
+		RuntimeSupport::TryMakeUnique<FAttentionListenerStorage>(Attention.Prepared, Config);
+	if (!Candidate || !Candidate->Prepare())
 	{
 		return {EAttentionStatus::AllocationFailure};
 	}
+	FAttentionResult Result{EAttentionStatus::Ok};
+	if (Storage)
+	{
+		Candidate->ResetFrom(*Storage, Result);
+	}
+	Storage = std::move(Candidate);
+	return Result;
 }
 
 FAttentionResult FAttentionListener::Submit(const FAttentionSubmitRequest& Request) noexcept

@@ -1,9 +1,9 @@
 #include "StimulusBus/Producer/StimulusBurstState.h"
 
 #include "StimulusBus/Validation/StimulusValidation.h"
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 
 #include <algorithm>
-#include <cassert>
 #include <limits>
 
 namespace Nexus::StimulusBus
@@ -25,12 +25,12 @@ bool FStimulusBurstState::IsConfigValid(
 }
 
 EStimulusStatus FStimulusBurstState::Prepare(
-	const FStimulusBurstConfig& InConfig, const std::span<const FStimulusBurstCategory> InCategories)
+	const FStimulusBurstConfig& InConfig, const std::span<const FStimulusBurstCategory> InCategories) noexcept
 {
 	Config = InConfig;
-	if (!InCategories.empty())
+	if (!Categories.TryAssign(InCategories.begin(), InCategories.end()))
 	{
-		Categories.assign(InCategories.begin(), InCategories.end());
+		return EStimulusStatus::AllocationFailure;
 	}
 	std::sort(Categories.begin(), Categories.end(), IsCategoryBefore);
 	for (std::size_t Index = 1; Index < Categories.size(); ++Index)
@@ -40,8 +40,10 @@ EStimulusStatus FStimulusBurstState::Prepare(
 			return EStimulusStatus::InvalidConfig;
 		}
 	}
-	Groups.reserve(Config.ActiveGroups);
-	Pending.reserve(Config.PendingOutputs);
+	if (!Groups.TryReserve(Config.ActiveGroups) || !Pending.TryReserve(Config.PendingOutputs))
+	{
+		return EStimulusStatus::AllocationFailure;
+	}
 	return EStimulusStatus::Ok;
 }
 
@@ -64,7 +66,7 @@ bool FStimulusBurstState::IsCategoryValid(const FStimulusBurstCategory& Category
 
 const FStimulusBurstCategory* FStimulusBurstState::FindCategory(const FStimulusCategoryId Category) const noexcept
 {
-	const std::vector<FStimulusBurstCategory>::const_iterator Found =
+	const RuntimeSupport::FBuffer<FStimulusBurstCategory>::const_iterator Found =
 		std::lower_bound(Categories.begin(), Categories.end(), Category, IsCategoryBeforeId);
 	return Found != Categories.end() && Found->Id == Category ? &*Found : nullptr;
 }
@@ -131,7 +133,7 @@ EStimulusStatus FStimulusBurstState::Submit(const FStimulusInput& Input) noexcep
 	if (bHasLiveGroup && !bIsSplit)
 	{
 		const std::size_t Index = FindGroup(Input.Key);
-		assert(Index < Groups.size());
+		NEXUS_CHECKF(Index < Groups.size(), "A live stimulus group must remain after expiration");
 		Merge(Groups[Index], Input);
 	}
 	else

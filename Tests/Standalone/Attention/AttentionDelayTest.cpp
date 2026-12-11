@@ -8,6 +8,7 @@
 #include "Attention/Data/Structs/AttentionSubmitRequest.h"
 #include "State/AttentionDelayQueue.h"
 
+#include <algorithm>
 #include <array>
 #include <limits>
 #include <vector>
@@ -213,12 +214,13 @@ bool FAttentionDelayTest::TestIndexedLane()
 	constexpr std::size_t Offers = Capacity * 3U;
 	constexpr std::size_t BatchCount = 3;
 	constexpr std::size_t RankCount = 17;
-	std::vector<FAttentionCognitive> Linear;
-	std::vector<FAttentionCognitive> Indexed;
+	RuntimeSupport::FBuffer<FAttentionCognitive> Linear;
+	RuntimeSupport::FBuffer<FAttentionCognitive> Indexed;
 	FQueue::FIndex Scratch;
-	Linear.reserve(Capacity);
-	Indexed.reserve(Capacity);
-	Scratch.reserve(Capacity);
+	if (!Linear.TryReserve(Capacity) || !Indexed.TryReserve(Capacity) || !Scratch.TryReserve(Capacity))
+	{
+		return false;
+	}
 
 	for (std::size_t Batch = 0; Batch < BatchCount; ++Batch)
 	{
@@ -231,8 +233,8 @@ bool FAttentionDelayTest::TestIndexedLane()
 				EAttentionBand::Notice, static_cast<double>(Offer % RankCount) / RankCount};
 			FQueue::Insert(Linear, Capacity, Item, Expected);
 			FQueue::Insert(Indexed, Capacity, Item, Actual, &Scratch);
-			if (!F::Check(
-					Expected == Actual && Linear == Indexed, "indexed insertion matches linear slot and counters"))
+			if (!F::Check(Expected == Actual && std::ranges::equal(Linear, Indexed),
+					"indexed insertion matches linear slot and counters"))
 			{
 				return false;
 			}
@@ -242,14 +244,14 @@ bool FAttentionDelayTest::TestIndexedLane()
 		std::array<FAttentionCognitive, Capacity> IndexedOutput{};
 		const std::size_t Due = FQueue::CountDue(Linear, Batch);
 		FQueue::Release(Linear, std::span<FAttentionCognitive>(LinearOutput), Due);
-		const FQueue::FIndex Held = Scratch;
+		const std::vector<std::size_t> Held(Scratch.begin(), Scratch.end());
 		FQueue::Release(Indexed, std::span<FAttentionCognitive>(IndexedOutput), 0, &Scratch);
-		if (!F::Check(Scratch == Held, "a zero-count release preserves a live index"))
+		if (!F::Check(std::ranges::equal(Scratch, Held), "a zero-count release preserves a live index"))
 		{
 			return false;
 		}
 		FQueue::Release(Indexed, std::span<FAttentionCognitive>(IndexedOutput), Due, &Scratch);
-		if (!F::Check(Expected.Dropped > 0 && Expected.Replaced > 0 && Due > 0 && Linear == Indexed
+		if (!F::Check(Expected.Dropped > 0 && Expected.Replaced > 0 && Due > 0 && std::ranges::equal(Linear, Indexed)
 						  && LinearOutput == IndexedOutput && Scratch.empty(),
 				"indexed lane handles pressure and the next batch rebuilds after release"))
 		{
@@ -264,12 +266,13 @@ bool FAttentionDelayTest::TestIndexedTieSlots(const std::size_t Capacity)
 {
 	using F = FAttentionFixture;
 	using FQueue = FAttentionDelayQueue;
-	std::vector<FAttentionCognitive> Linear;
-	std::vector<FAttentionCognitive> Indexed;
+	RuntimeSupport::FBuffer<FAttentionCognitive> Linear;
+	RuntimeSupport::FBuffer<FAttentionCognitive> Indexed;
 	FQueue::FIndex Scratch;
-	Linear.reserve(Capacity);
-	Indexed.reserve(Capacity);
-	Scratch.reserve(Capacity);
+	if (!Linear.TryReserve(Capacity) || !Indexed.TryReserve(Capacity) || !Scratch.TryReserve(Capacity))
+	{
+		return false;
+	}
 	FAttentionLaneStats Expected;
 	FAttentionLaneStats Actual;
 	for (std::size_t Slot = 0; Slot < Capacity; ++Slot)
@@ -284,7 +287,7 @@ bool FAttentionDelayTest::TestIndexedTieSlots(const std::size_t Capacity)
 			F::Binding.Listener, F::Cue(0).Key, 0, Capacity + Slot, EAttentionBand::Notice, 1.0};
 		FQueue::Insert(Linear, Capacity, Stronger, Expected);
 		FQueue::Insert(Indexed, Capacity, Stronger, Actual, &Scratch);
-		if (!F::Check(Expected == Actual && Indexed == Linear && Indexed[Slot] == Stronger,
+		if (!F::Check(Expected == Actual && std::ranges::equal(Indexed, Linear) && Indexed[Slot] == Stronger,
 				"successive replacements of tied residents use ascending physical slots"))
 		{
 			return false;
@@ -300,7 +303,8 @@ bool FAttentionDelayTest::TestIndexedTieSlots(const std::size_t Capacity)
 	FQueue::Release(Linear, std::span<FAttentionCognitive>(LinearOutput), Due);
 	FQueue::Release(Indexed, std::span<FAttentionCognitive>(IndexedOutput), Due);
 	return F::Check(Expected == Actual && Actual.Replaced == Capacity && Actual.Dropped == 1
-						&& Due == Capacity / 2U + 1U && Linear == Indexed && LinearOutput == IndexedOutput,
+						&& Due == Capacity / 2U + 1U && std::ranges::equal(Linear, Indexed)
+						&& LinearOutput == IndexedOutput,
 		"equal offer drops and due release matches linear after repeated sifts");
 }
 

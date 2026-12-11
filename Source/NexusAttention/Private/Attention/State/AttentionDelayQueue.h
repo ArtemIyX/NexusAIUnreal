@@ -8,19 +8,19 @@
 #include <cstddef>
 #include <numeric>
 #include <span>
-#include <vector>
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 namespace Nexus::Attention
 {
 class FAttentionDelayQueue
 {
 public:
-	using FIndex = std::vector<std::size_t>;
+	using FIndex = RuntimeSupport::FBuffer<std::size_t>;
 	// The 2- and 16-entry lanes use the scan. Replacement-heavy 64-entry lanes benefit from indexing.
 	static constexpr std::size_t MinIndexedCapacity = 64;
 
 	template <typename FEntry>
-	static void Insert(std::vector<FEntry>& Queue, const std::size_t Capacity, const FEntry& Entry,
+	static void Insert(RuntimeSupport::FBuffer<FEntry>& Queue, const std::size_t Capacity, const FEntry& Entry,
 		FAttentionLaneStats& Stats, FIndex* const Index = nullptr) noexcept
 	{
 		if (Queue.size() < Capacity)
@@ -34,7 +34,7 @@ public:
 			InsertIndexed(Queue, Entry, Stats, *Index);
 			return;
 		}
-		typename std::vector<FEntry>::iterator Weakest;
+		typename RuntimeSupport::FBuffer<FEntry>::iterator Weakest;
 		bool bShouldReplace;
 		{
 			NEXUSATTENTION_DETAIL_SCOPE(NexusAttentionDetail_QueueCheckLinear);
@@ -52,7 +52,8 @@ public:
 	}
 
 	template <typename FEntry>
-	[[nodiscard]] static std::size_t CountDue(const std::vector<FEntry>& Queue, const FAttentionTimeUs NowUs) noexcept
+	[[nodiscard]] static std::size_t CountDue(
+		const RuntimeSupport::FBuffer<FEntry>& Queue, const FAttentionTimeUs NowUs) noexcept
 	{
 		std::size_t Count = 0;
 		for (const FEntry& Entry : Queue)
@@ -66,7 +67,7 @@ public:
 	}
 
 	template <typename FEntry>
-	static void Release(std::vector<FEntry>& Queue, const std::span<FEntry> Output, const std::size_t Count,
+	static void Release(RuntimeSupport::FBuffer<FEntry>& Queue, const std::span<FEntry> Output, const std::size_t Count,
 		FIndex* const Index = nullptr) noexcept
 	{
 		if (Count == 0)
@@ -87,7 +88,7 @@ private:
 	template <typename FEntry> class FIndexOrder
 	{
 	public:
-		explicit FIndexOrder(const std::vector<FEntry>& InQueue) noexcept
+		explicit FIndexOrder(const RuntimeSupport::FBuffer<FEntry>& InQueue) noexcept
 			: Queue(InQueue)
 		{
 		}
@@ -103,12 +104,12 @@ private:
 		}
 
 	private:
-		const std::vector<FEntry>& Queue;
+		const RuntimeSupport::FBuffer<FEntry>& Queue;
 	};
 
 	template <typename FEntry>
 	static void InsertIndexed(
-		std::vector<FEntry>& Queue, const FEntry& Entry, FAttentionLaneStats& Stats, FIndex& Index) noexcept
+		RuntimeSupport::FBuffer<FEntry>& Queue, const FEntry& Entry, FAttentionLaneStats& Stats, FIndex& Index) noexcept
 	{
 		const FIndexOrder<FEntry> Order(Queue);
 		if (Index.empty())
