@@ -22,6 +22,7 @@ set(FOLIAGE_SOURCES
     Cooked/FoliageCook.cpp
     Cooked/FoliageCookCodec.cpp
     Cooked/FoliageCookRecords.cpp
+    Geometry/FoliageFusedMath.cpp
     Geometry/FoliageGeometry.cpp
     Geometry/FoliageIntersections.cpp
     Grid/FoliageGridBuild.cpp

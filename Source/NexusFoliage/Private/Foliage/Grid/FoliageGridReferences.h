@@ -18,6 +18,8 @@ private:
 	[[nodiscard]] static bool GetRange(const FFoliageSnapshotStorage& Storage, std::size_t Index,
 		FFoliageCellRange& Range) noexcept;
 	[[nodiscard]] static bool CountRange(const FFoliageCellRange& Range, std::size_t& Remaining) noexcept;
+	[[nodiscard]] static std::size_t GetDirectionGroup(
+		const FFoliageSnapshotStorage& Storage, std::size_t Index, std::size_t ProfileIndex) noexcept;
 	[[nodiscard]] static EFoliageBuildStatus Preflight(FFoliageSnapshotStorage& Storage, std::size_t& Remaining) noexcept;
 	static void AddRange(FFoliageSnapshotStorage& Storage, const FFoliageCellRange& Range, std::size_t Index);
 	static void AddColumn(FFoliageSnapshotStorage& Storage, const FFoliageCellRange& Range,

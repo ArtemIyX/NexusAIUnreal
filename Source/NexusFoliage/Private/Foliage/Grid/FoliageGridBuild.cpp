@@ -55,7 +55,7 @@ bool FFoliageGridBuild::HasBaselineBytes(const FFoliageSnapshotInput& I, const F
 	std::size_t Remaining = C.MaxSnapshotBytes;
 	return Debit(1, sizeof(FFoliageSnapshotStorage) + sizeof(FFoliageSnapshot), Remaining)
 		&& Debit(I.Profiles.size(), sizeof(FFoliageProfile), Remaining)
-		&& Debit(I.Placements.size(), sizeof(FFoliagePlacement) + sizeof(std::size_t), Remaining)
+		&& Debit(I.Placements.size(), sizeof(FFoliagePlacement) + sizeof(FFoliagePreparedInstance), Remaining)
 		&& Debit(I.Tiles.size(), sizeof(FFoliageTile) + sizeof(FFoliageTileCellRange), Remaining)
 		&& Debit(I.Environment.SmokeAndGas.size(), sizeof(FFoliageMedium), Remaining);
 }
@@ -77,7 +77,7 @@ void FFoliageGridBuild::CopyInput(
 	S.Scene.Tiles.assign(I.Tiles.begin(), I.Tiles.end());
 	S.TileCellRanges.resize(I.Tiles.size());
 	S.Media.assign(I.Environment.SmokeAndGas.begin(), I.Environment.SmokeAndGas.end());
-	S.ProfileIndices.resize(S.Scene.Placements.size());
+	S.PreparedInstances.resize(S.Scene.Placements.size());
 	FFoliageCookRecords::Sort(S.Scene);
 	std::sort(S.Media.begin(), S.Media.end(), MediumLess);
 }
@@ -104,7 +104,7 @@ bool FFoliageGridBuild::SetStats(const FFoliageGridConfig& C, FFoliageSnapshotSt
 	if (!Debit(1, sizeof(FFoliageSnapshotStorage) + sizeof(FFoliageSnapshot), Remaining)
 		|| !Debit(S.Scene.Profiles.capacity(), sizeof(FFoliageProfile), Remaining)
 		|| !Debit(S.Scene.Placements.capacity(), sizeof(FFoliagePlacement), Remaining)
-		|| !Debit(S.ProfileIndices.capacity(), sizeof(std::size_t), Remaining)
+		|| !Debit(S.PreparedInstances.capacity(), sizeof(FFoliagePreparedInstance), Remaining)
 		|| !Debit(S.Scene.Tiles.capacity(), sizeof(FFoliageTile), Remaining)
 		|| !Debit(S.TileCellRanges.capacity(), sizeof(FFoliageTileCellRange), Remaining)
 		|| !Debit(S.Media.capacity(), sizeof(FFoliageMedium), Remaining)
