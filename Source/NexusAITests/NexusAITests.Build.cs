@@ -30,6 +30,7 @@ public class NexusAITests : ModuleRules
         );
         PrivateDependencyModuleNames.Add("NexusAI");
         PrivateDependencyModuleNames.Add("NexusBeliefs");
+        PrivateDependencyModuleNames.Add("NavigationSystem");
         PrivateDependencyModuleNames.Add("NexusReservations");
         PrivateDependencyModuleNames.Add("NexusScheduler");
         PrivateDependencyModuleNames.Add("NexusStimulusBus");

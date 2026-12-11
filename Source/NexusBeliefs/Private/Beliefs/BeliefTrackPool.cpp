@@ -31,6 +31,7 @@ EBeliefStatus FBeliefStorage::AddTrack(FBeliefState& Candidate, const FBeliefEvi
 	const bool bIsVisible =
 		IsStrongVisual(Evidence.Kind) && Candidate.NowUs - Evidence.SampleUs <= Settings.FreshVisionUs;
 	const EBeliefTrackState State = bIsVisible ? EBeliefTrackState::Visible : EBeliefTrackState::Recent;
+	ReleaseParticles(Candidate, Record);
 	Record = {};
 	Track = {{static_cast<std::uint32_t>(Slot), ++Candidate.LastGeneration}, State, SeedPosition(Evidence),
 		WeightEvidence(Evidence, Candidate.NowUs), Evidence.SampleUs, Evidence.Key, Evidence.AuthorizedIdentity,

@@ -33,6 +33,7 @@ EBeliefStatus FBeliefStorage::Update(const FBeliefUpdate& Update) noexcept
 	Candidate.Counters.EvidenceRows = Input.size();
 	PruneSeen(Candidate);
 	AdvanceLifecycle(Candidate);
+	BeginParticles(Candidate, Update.Navigation);
 	for (const FBeliefEvidence& Evidence : Input)
 	{
 		const EBeliefStatus Status = Admit(Candidate, Evidence);
@@ -43,6 +44,7 @@ EBeliefStatus FBeliefStorage::Update(const FBeliefUpdate& Update) noexcept
 	}
 	MergeRecognized(Candidate);
 	AdvanceLifecycle(Candidate);
+	FinishParticles(Candidate, Update.Navigation);
 	PublishTracks(Candidate);
 	Active = CandidateIndex;
 	return EBeliefStatus::Ok;
@@ -163,7 +165,7 @@ void FBeliefStorage::PruneSeen(FBeliefState& Candidate) const noexcept
 	Candidate.Seen.resize(Retained);
 }
 
-EBeliefStatus FBeliefStorage::Admit(FBeliefState& Candidate, const FBeliefEvidence& Evidence) const noexcept
+EBeliefStatus FBeliefStorage::Admit(FBeliefState& Candidate, const FBeliefEvidence& Evidence) noexcept
 {
 	if (Candidate.NowUs - Evidence.SampleUs > Settings.MaxLatenessUs
 		|| (bHasSampleFloor && Evidence.SampleUs <= SampleFloorUs))

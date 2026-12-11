@@ -17,5 +17,14 @@ struct FBeliefCounters
 	std::size_t AssociationCandidates = 0;
 	std::size_t AssociatedRows = 0;
 	std::size_t AmbiguousRows = 0;
+	std::size_t NavQueries = 0;
+	std::size_t NavFallbacks = 0;
+	// Bounded seed, prediction, scoring, weighting, and resample particle visits.
+	std::size_t ParticleWork = 0;
+	std::size_t NormalizationVisits = 0;
+	std::size_t ModeGroupingVisits = 0;
+	std::size_t ParticlePoolFallbacks = 0;
+	std::size_t ParticleTracks = 0;
+	std::size_t ResampledTracks = 0;
 };
 }

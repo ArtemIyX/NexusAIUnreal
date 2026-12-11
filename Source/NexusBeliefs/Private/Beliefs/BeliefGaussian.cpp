@@ -30,6 +30,7 @@ void FBeliefStorage::ApplyMeasurement(
 	Track.Confidence = 1.0 - (1.0 - PredictedConfidence) * (1.0 - Weight);
 	Track.Provenance = Combine(Track.Provenance, GetProvenance(Evidence.Kind));
 	Record.FilterUs = UpdateUs;
+	Record.NavMissRevision = 0;
 	if (Evidence.SampleUs >= Track.LatestSampleUs)
 	{
 		Track.LatestSampleUs = Evidence.SampleUs;

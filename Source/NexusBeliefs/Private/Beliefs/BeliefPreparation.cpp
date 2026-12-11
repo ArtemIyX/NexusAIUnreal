@@ -11,7 +11,8 @@ EBeliefStatus FBeliefStorage::Measure(const FBeliefSettings& Settings, std::size
 		|| Settings.MaxEvidencePerUpdate > MaxInputRows || Settings.MaxRetainedEvidence == 0
 		|| Settings.MaxRetainedEvidence > MaxStoredRows || Settings.MaxTransitions == 0
 		|| Settings.MaxTransitions > MaxTransitionRows || Settings.MaxLatenessUs == 0
-		|| Settings.FreshVisionUs > Settings.MaxLatenessUs || !ValidateFilter(Settings))
+		|| Settings.FreshVisionUs > Settings.MaxLatenessUs || !ValidateFilter(Settings)
+		|| !ValidateParticles(Settings.Particles))
 	{
 		return EBeliefStatus::InvalidSettings;
 	}
@@ -21,11 +22,17 @@ EBeliefStatus FBeliefStorage::Measure(const FBeliefSettings& Settings, std::size
 	}
 
 	constexpr std::size_t StateCount = std::tuple_size_v<decltype(States)>;
-	const std::array<std::size_t, 4> Counts{
-		Settings.MaxTracks, Settings.MaxRetainedEvidence, Settings.MaxTransitions, Settings.MaxEvidencePerUpdate};
+	const FBeliefParticleSettings& Particles = Settings.Particles;
+	const std::size_t ParticleTracks = Particles.MaxParticles == 0 ? 0 : Settings.MaxTracks;
+	const std::size_t ResampleCount = Particles.MaxParticles == 0 ? 0 : Particles.PerTrack;
+	const std::array<std::size_t, 8> Counts{Settings.MaxTracks, Settings.MaxRetainedEvidence, Settings.MaxTransitions,
+		Settings.MaxEvidencePerUpdate, Particles.MaxParticles, Particles.MaxParticles / Particles.PerTrack,
+		ParticleTracks, ResampleCount};
 	const std::array<std::size_t, Counts.size()> Strides{
-		StateCount * (sizeof(FBeliefTrackRecord) + sizeof(FBeliefTrack)), StateCount * sizeof(FBeliefEvidence),
-		StateCount * sizeof(FBeliefTransition), sizeof(FBeliefEvidence)};
+		StateCount * (sizeof(FBeliefTrackRecord) + sizeof(FBeliefTrack) + FBeliefState::MaxModes * sizeof(FBeliefMode)),
+		StateCount * sizeof(FBeliefEvidence), StateCount * sizeof(FBeliefTransition), sizeof(FBeliefEvidence),
+		StateCount * sizeof(FBeliefParticle), StateCount * sizeof(std::size_t), sizeof(FBeliefParticleAdmission),
+		sizeof(FBeliefParticle)};
 	std::size_t Remaining = Settings.MaxPreparedBytes - sizeof(FBeliefStorage);
 	for (std::size_t Index = 0; Index < Counts.size(); ++Index)
 	{
@@ -61,7 +68,11 @@ bool FBeliefStorage::ValidateFilter(const FBeliefSettings& Settings) noexcept
 bool FBeliefStorage::TryPrepare(const FBeliefAudienceId InAudience, const FBeliefSettings& InSettings,
 	const std::size_t Bytes, const FBeliefStorage* const Previous) noexcept
 {
-	if (!Input.TryReserve(InSettings.MaxEvidencePerUpdate))
+	const FBeliefParticleSettings& Particles = InSettings.Particles;
+	const std::size_t ParticleTracks = Particles.MaxParticles == 0 ? 0 : InSettings.MaxTracks;
+	const std::size_t ResampleCount = Particles.MaxParticles == 0 ? 0 : Particles.PerTrack;
+	if (!Input.TryReserve(InSettings.MaxEvidencePerUpdate) || !ParticlePriority.TryReserve(ParticleTracks)
+		|| !ResampleScratch.TryResize(ResampleCount))
 	{
 		return false;
 	}

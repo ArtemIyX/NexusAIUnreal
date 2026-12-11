@@ -4,6 +4,10 @@
 
 #include <span>
 
+namespace Nexus::Beliefs
+{
+class IBeliefNavigation;
+}
 namespace Nexus::Attention
 {
 struct FAttentionCognitive;
@@ -21,5 +25,6 @@ struct FBeliefHostFrame
 	std::span<const Vision::FVisionObservation> Observations{};
 	std::span<const Attention::FAttentionCognitive> Released{};
 	std::uint64_t VisionEpoch = 0;
+	const Beliefs::IBeliefNavigation* Navigation = nullptr;
 };
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Beliefs/BeliefFilterSettings.h"
+#include "Beliefs/BeliefParticleSettings.h"
 #include "Beliefs/BeliefTypes.h"
 
 #include <cstddef>
@@ -17,5 +18,6 @@ struct FBeliefSettings
 	FBeliefTimeUs MaxLatenessUs = 3'000'000;
 	FBeliefTimeUs FreshVisionUs = 250'000;
 	FBeliefFilterSettings Filter{};
+	FBeliefParticleSettings Particles{};
 };
 }
