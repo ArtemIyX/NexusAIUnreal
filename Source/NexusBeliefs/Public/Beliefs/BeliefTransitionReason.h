@@ -7,6 +7,10 @@ namespace Nexus::Beliefs
 enum class EBeliefTransitionReason : std::uint8_t
 {
 	Created,
-	Evicted
+	Evicted,
+	FreshVision,
+	Aged,
+	Merged,
+	Retired
 };
 }

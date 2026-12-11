@@ -4,6 +4,7 @@
 #include "Beliefs/BeliefEvidenceKind.h"
 #include "Beliefs/BeliefPosition.h"
 #include "Beliefs/BeliefTypes.h"
+#include "Beliefs/BeliefVisualSample.h"
 #include "Beliefs/BeliefWedge.h"
 
 #include <variant>
@@ -21,6 +22,7 @@ struct FBeliefEvidence
 	double Confidence = 1.0;
 	FBeliefIdentityCue AuthorizedIdentity = 0;
 	FBeliefDescriptor Descriptor = 0;
+	FBeliefVisualSample VisualSample{};
 
 	[[nodiscard]] bool operator==(const FBeliefEvidence&) const noexcept = default;
 };

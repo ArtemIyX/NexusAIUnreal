@@ -2,6 +2,7 @@
 
 #include "Beliefs/BeliefEvidenceKey.h"
 #include "Beliefs/BeliefPosition.h"
+#include "Beliefs/BeliefProvenance.h"
 #include "Beliefs/BeliefTrackHandle.h"
 #include "Beliefs/BeliefTrackState.h"
 
@@ -17,5 +18,7 @@ struct FBeliefTrack
 	FBeliefEvidenceKey LatestSource{};
 	FBeliefIdentityCue Identity = 0;
 	FBeliefDescriptor Descriptor = 0;
+	FBeliefVector VelocityMps{};
+	EBeliefProvenance Provenance = EBeliefProvenance::None;
 };
 }

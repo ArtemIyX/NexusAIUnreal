@@ -51,8 +51,14 @@ const FBeliefTrack* FBeliefs::FindTrack(const FBeliefTrackHandle Handle) const n
 	{
 		return nullptr;
 	}
-	const FBeliefTrack& Track = Storage->GetActive().Slots[Handle.Slot];
-	return Track.Handle == Handle ? &Track : nullptr;
+	for (const FBeliefTrack& Track : GetTracks())
+	{
+		if (Track.Handle == Handle)
+		{
+			return &Track;
+		}
+	}
+	return nullptr;
 }
 
 std::span<const FBeliefTransition> FBeliefs::GetTransitions() const noexcept
