@@ -17,8 +17,8 @@ public:
 		std::array<FFoliagePlacement, 4> Placements{
 			{{1, 1, {1.0, 1.0, 0.0}}, {2, 1, {2.0, 1.25, 0.25}}, {3, 1, {3.0, 0.5, 0.25}}, {4, 1, {3.75, 1.5, 0.0}}}};
 		Placements[1].DensityMultiplier = 0.5;
-		std::shared_ptr<const FFoliageSnapshot> Packet;
-		std::shared_ptr<const FFoliageSnapshot> Scalar;
+		FFoliageSnapshotHandle Packet;
+		FFoliageSnapshotHandle Scalar;
 		const FFoliageSnapshotInput Input{1, Profiles, Placements, std::span(&Tile, 1)};
 		if (FFoliageSnapshot::Build(Input, {}, Packet) != EFoliageBuildStatus::Ready)
 		{

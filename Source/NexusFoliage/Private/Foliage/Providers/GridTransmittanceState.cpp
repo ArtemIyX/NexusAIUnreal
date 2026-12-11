@@ -2,6 +2,7 @@
 #include "Foliage/FoliageGridMarcher.h"
 #include "Foliage/FoliageSnapshot.h"
 #include "Profiling/FoliageInsights.h"
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -10,7 +11,7 @@
 
 namespace Nexus::Foliage
 {
-bool FGridTransmittanceState::Resize(const FGridTransmittanceConfig& S)
+bool FGridTransmittanceState::Resize(const FGridTransmittanceConfig& S) noexcept
 {
 	if (S.MaxOutstandingBatches == 0 || S.MaxQueriesPerBatch == 0 || S.MaxRetainedRevisions == 0
 		|| S.MaxProviderBytes < sizeof(*this) + sizeof(FGridTransmittancePort)
@@ -33,9 +34,11 @@ bool FGridTransmittanceState::Resize(const FGridTransmittanceConfig& S)
 	{
 		return false;
 	}
-	Batches.resize(S.MaxOutstandingBatches);
-	SequenceScratch.resize(S.MaxQueriesPerBatch);
-	Results.resize(S.MaxOutstandingBatches * S.MaxQueriesPerBatch);
+	if (!Batches.TryResize(S.MaxOutstandingBatches) || !SequenceScratch.TryResize(S.MaxQueriesPerBatch)
+		|| !Results.TryResize(S.MaxOutstandingBatches * S.MaxQueriesPerBatch))
+	{
+		return false;
+	}
 	Config = S;
 	const std::array<std::size_t, 3> Counts{Batches.capacity(), Results.capacity(), SequenceScratch.capacity()};
 	constexpr std::array<std::size_t, 3> Sizes{
@@ -69,7 +72,7 @@ bool FGridTransmittanceState::HasPriorLease(const std::size_t Index) const noexc
 {
 	for (std::size_t Prior = 0; Prior < Index; ++Prior)
 	{
-		if (Batches[Prior].Snapshot == Batches[Index].Snapshot)
+		if (Batches[Prior].Snapshot.get() == Batches[Index].Snapshot.get())
 		{
 			return true;
 		}
@@ -87,7 +90,7 @@ bool FGridTransmittanceState::CanRetain(const FFoliageSnapshot& New, std::size_t
 	}
 	for (std::size_t Index = 0; Index < Batches.size(); ++Index)
 	{
-		const std::shared_ptr<const FFoliageSnapshot>& Lease = Batches[Index].Snapshot;
+		const FFoliageSnapshotHandle& Lease = Batches[Index].Snapshot;
 		if (!Lease || Lease.get() == &New || HasPriorLease(Index))
 		{
 			continue;
@@ -105,7 +108,9 @@ bool FGridTransmittanceState::CanRetain(const FFoliageSnapshot& New, std::size_t
 
 bool FGridTransmittanceState::AreQueriesValid(const std::span<const FTransmittanceQuery> Queries) noexcept
 {
-	const FFoliageRevision Revision = Queries.front().Revision;
+	NEXUS_CHECKF(
+		!Queries.empty() && Queries.size() <= SequenceScratch.size(), "Foliage query admission was not validated");
+	const FFoliageSequence Revision = Queries.front().Revision;
 	std::span<FFoliageSequence> Sequences(SequenceScratch.data(), Queries.size());
 	for (std::size_t Index = 0; Index < Queries.size(); ++Index)
 	{

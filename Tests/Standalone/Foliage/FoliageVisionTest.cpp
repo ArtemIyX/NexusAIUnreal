@@ -2,6 +2,7 @@
 #include "Foliage/GridTransmittancePort.h"
 #include "Vision/Integration/VisionTransmittancePort.h"
 #include "AttentionAllocationProbe.h"
+#include "NexusRuntimeSupport/FallibleAllocation.h"
 #include "ScriptedTransmittancePort.h"
 #include "VisionFixture.h"
 #include <array>
@@ -48,7 +49,7 @@ private:
 		Vision::Tests::FScriptedVisionRayPort ReplacementSolid;
 		FVisionTransmittancePort Joined;
 		const FFoliageTile Tile{0, 0, true};
-		std::shared_ptr<const FFoliageSnapshot> Snapshot;
+		FFoliageSnapshotHandle Snapshot;
 		if (!Solid.Prepare(1, 2) || !ReplacementSolid.Prepare(1, 2) || Grid.Prepare({1, 2}) != EFoliageBuildStatus::Ready
 			|| FFoliageSnapshot::Build({1, {}, {}, std::span(&Tile, 1)}, {}, Snapshot) != EFoliageBuildStatus::Ready
 			|| Grid.Publish(Snapshot) != EFoliageBuildStatus::Ready || Joined.Prepare({1, 2}) != EVisionStatus::Ok
@@ -61,6 +62,7 @@ private:
 		Media.CancelDelay = 1;
 		Joined.SetAdmission({1, 0, 1});
 		const std::size_t Before = FAttentionAllocationProbe::GetCount();
+		const std::size_t BeforeFallible = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
 		const std::array<FVisionRayRequest, 2> In = Rays();
 		std::array<FVisionRayResult, 2> Out{};
 		bool bValid = Joined.Submit(1, In) == EVisionSubmitStatus::Accepted
@@ -83,7 +85,8 @@ private:
 		bValid &= Joined.Submit(1, In) == EVisionSubmitStatus::Accepted;
 		bValid &= Joined.Poll(1, Out).Status == EVisionPollStatus::Complete
 			&& Out[0].Outcome == EVisionRayOutcome::Blocked && Out[1].Outcome == EVisionRayOutcome::Blocked;
-		return bValid && Joined.GetStats().Outstanding == 0 && FAttentionAllocationProbe::GetCount() == Before;
+		return bValid && Joined.GetStats().Outstanding == 0 && FAttentionAllocationProbe::GetCount() == Before
+			&& RuntimeSupport::FFallibleAllocation::AllocationAttempts() == BeforeFallible;
 	}
 
 	[[nodiscard]] static bool BadMedia()
@@ -233,7 +236,7 @@ private:
 		FGridTransmittancePort Grid;
 		FVisionTransmittancePort Port;
 		const FFoliageTile Tile{0, 0, true};
-		std::shared_ptr<const FFoliageSnapshot> Snapshot;
+		FFoliageSnapshotHandle Snapshot;
 		if (!Fixture.Prepare() || Grid.Prepare({2, 2}) != EFoliageBuildStatus::Ready
 			|| FFoliageSnapshot::Build({1, {}, {}, std::span(&Tile, 1)}, {}, Snapshot) != EFoliageBuildStatus::Ready
 			|| Grid.Publish(Snapshot) != EFoliageBuildStatus::Ready || Port.Prepare({2, 2}) != EVisionStatus::Ok

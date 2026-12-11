@@ -5,7 +5,7 @@
 #include "Foliage/Data/Structs/FoliageSnapshotInput.h"
 #include "Foliage/Data/Structs/FoliageSnapshotStats.h"
 #include "Foliage/FoliageApi.h"
-#include <memory>
+#include "Foliage/FoliageSnapshotHandle.h"
 
 namespace Nexus::Foliage
 {
@@ -21,15 +21,14 @@ public:
 
 	// Builds a sealed revision, leaving Output unchanged on failure.
 	[[nodiscard]] static NEXUSFOLIAGE_API EFoliageBuildStatus Build(
-		const FFoliageSnapshotInput& Input, const FFoliageGridConfig& Config,
-		std::shared_ptr<const FFoliageSnapshot>& Output) noexcept;
+		const FFoliageSnapshotInput& Input, const FFoliageGridConfig& Config, FFoliageSnapshotHandle& Output) noexcept;
 	[[nodiscard]] NEXUSFOLIAGE_API FFoliageRevision GetRevision() const noexcept;
 	[[nodiscard]] NEXUSFOLIAGE_API FFoliageSnapshotStats GetStats() const noexcept;
 
 private:
 	friend class FFoliageGridMarcher;
 	class FAllocation;
-	explicit FFoliageSnapshot(std::shared_ptr<const FFoliageSnapshotStorage> Storage) noexcept;
-	std::shared_ptr<const FFoliageSnapshotStorage> Storage;
+	FFoliageSnapshot() noexcept = default;
+	const FFoliageSnapshotStorage* Storage = nullptr;
 };
 }

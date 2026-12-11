@@ -8,7 +8,7 @@ public class NexusFoliage : ModuleRules
         bUseUnity = false;
         CppStandard = CppStandardVersion.Cpp20;
         FPSemantics = FPSemanticsMode.Precise;
-        bEnableExceptions = true;
+        PublicDependencyModuleNames.Add("NexusRuntimeSupport");
         PrivateDependencyModuleNames.Add("Core");
         PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Private", "Foliage"));
 

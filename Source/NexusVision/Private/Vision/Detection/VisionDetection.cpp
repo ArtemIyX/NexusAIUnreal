@@ -3,7 +3,7 @@
 #include "VisionMath.h"
 
 #include <algorithm>
-#include <cassert>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 #include <cmath>
 
 #include "VisionTrace.h"
@@ -95,7 +95,8 @@ void FVisionStorage::SetStage(
 			Pair.MissedPeriods = 0;
 		}
 	}
-	assert(Transitions.size() < Transitions.capacity());
+	NEXUS_CHECKF(Transitions.size() < Transitions.capacity(),
+		"The prepared transition buffer must fit this frame's pair transitions.");
 	Transitions.push_back({MakeObservation(Pair, AtUs), Previous, static_cast<FVisionTimeUs>(std::llround(AtUs))});
 }
 

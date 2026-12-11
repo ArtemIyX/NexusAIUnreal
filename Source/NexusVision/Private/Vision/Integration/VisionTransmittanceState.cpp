@@ -6,36 +6,43 @@
 
 namespace Nexus::Vision
 {
-bool FVisionTransmittanceState::Resize(const FVisionTransmittanceLimits& Settings)
+EVisionStatus FVisionTransmittanceState::Resize(const FVisionTransmittanceLimits& Settings) noexcept
 {
 	constexpr std::size_t HeaderBytes = sizeof(FVisionTransmittanceState) + sizeof(FVisionTransmittancePort);
 	constexpr std::size_t PerRay = sizeof(FVisionSequence) + sizeof(FVisionRayResult) + sizeof(Foliage::FTransmittanceResult);
 	if (Settings.MaxReservedBytes < HeaderBytes)
 	{
-		return false;
+		return EVisionStatus::CapacityExceeded;
 	}
 	std::size_t Available = Settings.MaxReservedBytes - HeaderBytes;
-	if (Settings.MaxOutstandingBatches > Available / sizeof(FVisionTransmittanceBatch))
+	if (Settings.MaxOutstandingBatches > Available / sizeof(FVisionTransmittanceBatch)
+		|| Settings.MaxOutstandingBatches > Batches.max_size())
 	{
-		return false;
+		return EVisionStatus::CapacityExceeded;
 	}
 	Available -= Settings.MaxOutstandingBatches * sizeof(FVisionTransmittanceBatch);
-	if (Settings.MaxRaysPerBatch > Available / sizeof(Foliage::FTransmittanceQuery))
+	if (Settings.MaxRaysPerBatch > Available / sizeof(Foliage::FTransmittanceQuery)
+		|| Settings.MaxRaysPerBatch > QueryScratch.max_size())
 	{
-		return false;
+		return EVisionStatus::CapacityExceeded;
 	}
 	Available -= Settings.MaxRaysPerBatch * sizeof(Foliage::FTransmittanceQuery);
 	if (Settings.MaxOutstandingBatches > Available / PerRay / Settings.MaxRaysPerBatch)
 	{
-		return false;
+		return EVisionStatus::CapacityExceeded;
 	}
 
 	const std::size_t Slots = Settings.MaxOutstandingBatches * Settings.MaxRaysPerBatch;
-	Batches.resize(Settings.MaxOutstandingBatches);
-	Sequences.resize(Slots);
-	SolidScratch.resize(Slots);
-	MediaScratch.resize(Slots);
-	QueryScratch.resize(Settings.MaxRaysPerBatch);
+	if (Slots > std::min({Sequences.max_size(), SolidScratch.max_size(), MediaScratch.max_size()}))
+	{
+		return EVisionStatus::CapacityExceeded;
+	}
+	if (!Batches.TryResize(Settings.MaxOutstandingBatches) || !Sequences.TryResize(Slots)
+		|| !SolidScratch.TryResize(Slots) || !MediaScratch.TryResize(Slots)
+		|| !QueryScratch.TryResize(Settings.MaxRaysPerBatch))
+	{
+		return EVisionStatus::AllocationFailure;
+	}
 	Limits = Settings;
 	const std::array<std::size_t, 5> Counts{
 		Batches.capacity(), Sequences.capacity(), SolidScratch.capacity(), MediaScratch.capacity(), QueryScratch.capacity()};
@@ -46,12 +53,12 @@ bool FVisionTransmittanceState::Resize(const FVisionTransmittanceLimits& Setting
 	{
 		if (Counts[Index] > Available / Sizes[Index])
 		{
-			return false;
+			return EVisionStatus::CapacityExceeded;
 		}
 		Available -= Counts[Index] * Sizes[Index];
 	}
 	Stats.ReservedBytes = Settings.MaxReservedBytes - Available;
-	return true;
+	return EVisionStatus::Ok;
 }
 
 std::size_t FVisionTransmittanceState::Find(const FVisionSequence Ticket) const noexcept

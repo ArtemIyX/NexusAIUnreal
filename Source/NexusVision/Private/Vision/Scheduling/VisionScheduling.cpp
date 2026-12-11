@@ -4,7 +4,7 @@
 #include "Vision/VisionRayPort.h"
 
 #include <algorithm>
-#include <cassert>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 #include <limits>
 
 #include "VisionTrace.h"
@@ -236,7 +236,7 @@ EVisionStatus FVisionStorage::Submit(
 		}
 	}
 	const std::span<const FVisionRayRequest> Proposed = Buffer.first(Count);
-	assert(!Proposed.empty());
+	NEXUS_CHECKF(!Proposed.empty(), "A submitted Vision batch must contain at least one request.");
 	EVisionSubmitStatus Result = EVisionSubmitStatus::Unavailable;
 	{
 		NEXUS_VISION_SCOPE(NexusVision_AdapterSubmit);

@@ -4,7 +4,7 @@
 #include "Vision/VisionApi.h"
 #include "Vision/VisionTypes.h"
 #include <cstddef>
-#include <memory>
+#include "NexusRuntimeSupport/FallibleOwner.h"
 #include <span>
 
 namespace Nexus::Vision
@@ -40,7 +40,7 @@ public:
 	[[nodiscard]] NEXUSVISION_API std::size_t GetReservedBytes() const noexcept;
 
 private:
-	std::unique_ptr<FVisionStorage> Storage;
+	RuntimeSupport::TUnique<FVisionStorage> Storage;
 	FVisionSequence NextSequence = 1;
 	FVisionObservationId NextObservation = 1;
 };

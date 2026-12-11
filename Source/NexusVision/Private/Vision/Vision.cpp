@@ -4,8 +4,6 @@
 #include "Vision/VisionRayPort.h"
 
 #include <limits>
-#include <new>
-#include <stdexcept>
 #include <utility>
 
 namespace Nexus::Vision
@@ -19,30 +17,23 @@ EVisionStatus FVision::Prepare(const FVisionProfile& Profile) noexcept
 	{
 		return EVisionStatus::Pending;
 	}
-	try
-	{
-		std::unique_ptr<FVisionStorage> Prepared = std::make_unique<FVisionStorage>();
-		const EVisionStatus Status = Prepared->Prepare(Profile);
-		if (Status != EVisionStatus::Ok)
-		{
-			return Status;
-		}
-		if (Storage)
-		{
-			Prepared->LastFrame = Storage->LastFrame;
-			Prepared->LastTime = Storage->LastTime;
-		}
-		Storage = std::move(Prepared);
-		return EVisionStatus::Ok;
-	}
-	catch (const std::bad_alloc&)
+	RuntimeSupport::TUnique<FVisionStorage> Prepared = RuntimeSupport::TryMakeUnique<FVisionStorage>();
+	if (!Prepared)
 	{
 		return EVisionStatus::AllocationFailure;
 	}
-	catch (const std::length_error&)
+	const EVisionStatus Status = Prepared->Prepare(Profile);
+	if (Status != EVisionStatus::Ok)
 	{
-		return EVisionStatus::CapacityExceeded;
+		return Status;
 	}
+	if (Storage)
+	{
+		Prepared->LastFrame = Storage->LastFrame;
+		Prepared->LastTime = Storage->LastTime;
+	}
+	Storage = std::move(Prepared);
+	return EVisionStatus::Ok;
 }
 
 EVisionStatus FVision::Update(const FVisionFrame& Frame, IVisionRayPort& Port) noexcept

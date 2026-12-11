@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(NexusVision LANGUAGES CXX)
 
 include(CTest)
+include("${CMAKE_CURRENT_LIST_DIR}/../NexusRuntimeCompile.cmake")
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 get_filename_component(NEXUS_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
@@ -38,7 +39,9 @@ add_library(NexusVision STATIC
 target_link_libraries(NexusVision PRIVATE NexusFoliage)
 target_compile_features(NexusVision PUBLIC cxx_std_20)
 target_include_directories(NexusVision PUBLIC "${NEXUS_VISION}/Public" PRIVATE "${VISION_PRIVATE}")
+nexus_link_runtime_support(NexusVision PUBLIC)
 vision_precise(NexusVision)
+nexus_compile_without_exceptions(NexusVision)
 
 if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     add_library(VisionFixtures STATIC Fixtures/ScriptedVisionRayPort.cpp Fixtures/VisionScene.cpp Fixtures/VisionFixture.cpp)

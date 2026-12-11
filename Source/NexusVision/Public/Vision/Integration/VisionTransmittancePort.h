@@ -6,7 +6,7 @@
 #include "Vision/Integration/VisionTransmittanceStats.h"
 #include "Vision/VisionApi.h"
 #include "Vision/VisionRayPort.h"
-#include <memory>
+#include "NexusRuntimeSupport/FallibleOwner.h"
 
 namespace Nexus::Foliage
 {
@@ -44,6 +44,6 @@ public:
 	NEXUSVISION_API void RequestCancel(FVisionSequence Ticket) noexcept override;
 
 private:
-	std::unique_ptr<FVisionTransmittanceState> State;
+	RuntimeSupport::TUnique<FVisionTransmittanceState> State;
 };
 }

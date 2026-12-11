@@ -4,12 +4,11 @@
 #include "Foliage/Data/Structs/GridTransmittanceConfig.h"
 #include "Foliage/Data/Structs/GridTransmittanceStats.h"
 #include "Foliage/FoliageApi.h"
+#include "Foliage/FoliageSnapshotHandle.h"
 #include "Foliage/TransmittancePort.h"
-#include <memory>
 
 namespace Nexus::Foliage
 {
-class FFoliageSnapshot;
 class FGridTransmittanceState;
 
 class FGridTransmittancePort final : public ITransmittancePort
@@ -23,8 +22,7 @@ public:
 	// Re-prepare only after acknowledging all tickets.
 	[[nodiscard]] NEXUSFOLIAGE_API EFoliageBuildStatus Prepare(const FGridTransmittanceConfig& Config) noexcept;
 	// Publish on the owner thread at evaluation phase boundaries. Revisions must increase.
-	[[nodiscard]] NEXUSFOLIAGE_API EFoliageBuildStatus Publish(
-		const std::shared_ptr<const FFoliageSnapshot>& Snapshot) noexcept;
+	[[nodiscard]] NEXUSFOLIAGE_API EFoliageBuildStatus Publish(const FFoliageSnapshotHandle& Snapshot) noexcept;
 	[[nodiscard]] NEXUSFOLIAGE_API FGridTransmittanceStats GetStats() const noexcept;
 
 	[[nodiscard]] NEXUSFOLIAGE_API ETransmittanceSubmitStatus Submit(
@@ -34,6 +32,6 @@ public:
 	NEXUSFOLIAGE_API void RequestCancel(FFoliageSequence Ticket) noexcept override;
 
 private:
-	std::unique_ptr<FGridTransmittanceState> State;
+	RuntimeSupport::TUnique<FGridTransmittanceState> State;
 };
 }

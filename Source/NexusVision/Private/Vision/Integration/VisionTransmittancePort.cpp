@@ -1,9 +1,7 @@
 #include "Vision/Integration/VisionTransmittancePort.h"
 #include "Integration/VisionTransmittanceState.h"
 #include "VisionTrace.h"
-#include <cassert>
-#include <new>
-#include <stdexcept>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 #include <utility>
 
 namespace Nexus::Vision
@@ -11,7 +9,8 @@ namespace Nexus::Vision
 FVisionTransmittancePort::FVisionTransmittancePort() noexcept = default;
 FVisionTransmittancePort::~FVisionTransmittancePort()
 {
-	assert(!State || State->Stats.Outstanding == 0);
+	NEXUS_CHECKF(!State || State->Stats.Outstanding == 0,
+		"Vision composition must retire outstanding child tickets before destruction.");
 }
 
 EVisionStatus FVisionTransmittancePort::Prepare(const FVisionTransmittanceLimits& Limits) noexcept
@@ -24,23 +23,18 @@ EVisionStatus FVisionTransmittancePort::Prepare(const FVisionTransmittanceLimits
 	{
 		return EVisionStatus::InvalidInput;
 	}
-	try
-	{
-		std::unique_ptr<FVisionTransmittanceState> Next = std::make_unique<FVisionTransmittanceState>();
-		if (!Next->Resize(Limits))
-		{
-			return EVisionStatus::CapacityExceeded;
-		}
-		State = std::move(Next);
-	}
-	catch (const std::bad_alloc&)
+	RuntimeSupport::TUnique<FVisionTransmittanceState> Next =
+		RuntimeSupport::TryMakeUnique<FVisionTransmittanceState>();
+	if (!Next)
 	{
 		return EVisionStatus::AllocationFailure;
 	}
-	catch (const std::length_error&)
+	const EVisionStatus Status = Next->Resize(Limits);
+	if (Status != EVisionStatus::Ok)
 	{
-		return EVisionStatus::CapacityExceeded;
+		return Status;
 	}
+	State = std::move(Next);
 	return EVisionStatus::Ok;
 }
 

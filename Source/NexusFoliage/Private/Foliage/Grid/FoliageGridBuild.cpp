@@ -51,17 +51,17 @@ bool FFoliageGridBuild::IsBelowInputCaps(const FFoliageSnapshotInput& I, const F
 		&& I.Tiles.size() <= std::numeric_limits<std::uint32_t>::max() && I.Environment.SmokeAndGas.size() <= C.MaxMedia;
 }
 
-bool FFoliageGridBuild::HasBaselineBytes(const FFoliageSnapshotInput& I, const FFoliageGridConfig& C) noexcept
+bool FFoliageGridBuild::HasBaselineBytes(
+	const FFoliageSnapshotInput& I, const FFoliageGridConfig& C, const std::size_t BaseBytes) noexcept
 {
 	std::size_t Remaining = C.MaxSnapshotBytes;
-	return Debit(1, sizeof(FFoliageSnapshotStorage) + sizeof(FFoliageSnapshot), Remaining)
-		&& Debit(I.Profiles.size(), sizeof(FFoliageProfile), Remaining)
+	return Debit(1, BaseBytes, Remaining) && Debit(I.Profiles.size(), sizeof(FFoliageProfile), Remaining)
 		&& Debit(I.Placements.size(), sizeof(FFoliagePlacement) + sizeof(FFoliagePreparedInstance), Remaining)
 		&& Debit(I.Tiles.size(), sizeof(FFoliageTile) + sizeof(FFoliageTileCellRange), Remaining)
 		&& Debit(I.Environment.SmokeAndGas.size(), sizeof(FFoliageMedium), Remaining);
 }
 
-void FFoliageGridBuild::CopyInput(
+bool FFoliageGridBuild::CopyInput(
 	const FFoliageSnapshotInput& I, const FFoliageGridConfig& C, FFoliageSnapshotStorage& S)
 {
 	S.Revision = I.Revision;
@@ -73,14 +73,17 @@ void FFoliageGridBuild::CopyInput(
 	S.FogBase = I.Environment.FogBaseHeightMetres;
 	S.FogFalloff = I.Environment.FogFalloffPerMetre;
 	S.Scene.Layout = {C.CellSizeMetres, C.TileSideCells};
-	S.Scene.Profiles.assign(I.Profiles.begin(), I.Profiles.end());
-	S.Scene.Placements.assign(I.Placements.begin(), I.Placements.end());
-	S.Scene.Tiles.assign(I.Tiles.begin(), I.Tiles.end());
-	S.TileCellRanges.resize(I.Tiles.size());
-	S.Media.assign(I.Environment.SmokeAndGas.begin(), I.Environment.SmokeAndGas.end());
-	S.PreparedInstances.resize(S.Scene.Placements.size());
+	if (!S.Scene.Profiles.TryAssign(I.Profiles.begin(), I.Profiles.end())
+		|| !S.Scene.Placements.TryAssign(I.Placements.begin(), I.Placements.end())
+		|| !S.Scene.Tiles.TryAssign(I.Tiles.begin(), I.Tiles.end()) || !S.TileCellRanges.TryResize(I.Tiles.size())
+		|| !S.Media.TryAssign(I.Environment.SmokeAndGas.begin(), I.Environment.SmokeAndGas.end())
+		|| !S.PreparedInstances.TryResize(S.Scene.Placements.size()))
+	{
+		return false;
+	}
 	FFoliageCookRecords::Sort(S.Scene);
 	std::sort(S.Media.begin(), S.Media.end(), MediumLess);
+	return true;
 }
 
 bool FFoliageGridBuild::ValidateStorage(const FFoliageSnapshotStorage& S) noexcept
@@ -99,11 +102,11 @@ bool FFoliageGridBuild::ValidateStorage(const FFoliageSnapshotStorage& S) noexce
 	return true;
 }
 
-bool FFoliageGridBuild::SetStats(const FFoliageGridConfig& C, FFoliageSnapshotStorage& S) noexcept
+bool FFoliageGridBuild::SetStats(
+	const FFoliageGridConfig& C, FFoliageSnapshotStorage& S, const std::size_t BaseBytes) noexcept
 {
 	std::size_t Remaining = C.MaxSnapshotBytes;
-	if (!Debit(1, sizeof(FFoliageSnapshotStorage) + sizeof(FFoliageSnapshot), Remaining)
-		|| !Debit(S.Scene.Profiles.capacity(), sizeof(FFoliageProfile), Remaining)
+	if (!Debit(1, BaseBytes, Remaining) || !Debit(S.Scene.Profiles.capacity(), sizeof(FFoliageProfile), Remaining)
 		|| !Debit(S.Scene.Placements.capacity(), sizeof(FFoliagePlacement), Remaining)
 		|| !Debit(S.PreparedInstances.capacity(), sizeof(FFoliagePreparedInstance), Remaining)
 		|| !Debit(S.Scene.Tiles.capacity(), sizeof(FFoliageTile), Remaining)
@@ -120,10 +123,10 @@ bool FFoliageGridBuild::SetStats(const FFoliageGridConfig& C, FFoliageSnapshotSt
 	return true;
 }
 
-EFoliageBuildStatus FFoliageGridBuild::Populate(
-	const FFoliageSnapshotInput& I, const FFoliageGridConfig& C, FFoliageSnapshotStorage& S)
+EFoliageBuildStatus FFoliageGridBuild::Populate(const FFoliageSnapshotInput& I, const FFoliageGridConfig& C,
+	FFoliageSnapshotStorage& S, const std::size_t BaseBytes)
 {
-	if (!IsBelowInputCaps(I, C) || !HasBaselineBytes(I, C))
+	if (!IsBelowInputCaps(I, C) || !HasBaselineBytes(I, C, BaseBytes))
 	{
 		return EFoliageBuildStatus::Capacity;
 	}
@@ -132,12 +135,15 @@ EFoliageBuildStatus FFoliageGridBuild::Populate(
 	{
 		return EFoliageBuildStatus::InvalidInput;
 	}
-	CopyInput(I, C, S);
+	if (!CopyInput(I, C, S))
+	{
+		return EFoliageBuildStatus::Capacity;
+	}
 	if (!ValidateStorage(S))
 	{
 		return EFoliageBuildStatus::InvalidInput;
 	}
-	if (!SetStats(C, S))
+	if (!SetStats(C, S, BaseBytes))
 	{
 		return EFoliageBuildStatus::Capacity;
 	}
@@ -146,11 +152,11 @@ EFoliageBuildStatus FFoliageGridBuild::Populate(
 	{
 		return Status;
 	}
-	if (!SetStats(C, S))
+	if (!SetStats(C, S, BaseBytes))
 	{
 		return EFoliageBuildStatus::Capacity;
 	}
 	FFoliageDirectCells::Build(S, C.MaxSnapshotBytes - S.Stats.ReservedBytes);
-	return SetStats(C, S) ? EFoliageBuildStatus::Ready : EFoliageBuildStatus::Capacity;
+	return SetStats(C, S, BaseBytes) ? EFoliageBuildStatus::Ready : EFoliageBuildStatus::Capacity;
 }
 }

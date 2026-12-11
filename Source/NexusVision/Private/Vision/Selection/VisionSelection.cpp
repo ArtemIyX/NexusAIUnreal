@@ -3,7 +3,7 @@
 #include "VisionMath.h"
 
 #include <algorithm>
-#include <cassert>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 
 #include "VisionTrace.h"
 
@@ -118,7 +118,7 @@ void FVisionStorage::RetirePair(const std::size_t Slot, const FVisionTimeUs NowU
 
 void FVisionStorage::AttachPair(FCandidate& Candidate, const FVisionFrame& Frame) noexcept
 {
-	assert(!Free.empty());
+	NEXUS_CHECKF(!Free.empty(), "A selected pair slot must have been freed before reuse.");
 	Candidate.Slot = Free.back();
 	Free.pop_back();
 	FVisPair& Pair = Pairs[Candidate.Slot];

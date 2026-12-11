@@ -22,12 +22,12 @@ public:
 	double FogBase = 0.0;
 	double FogFalloff = 0.0;
 	FFoliageCookedData Scene{};
-	std::vector<FFoliageMedium> Media{};
-	std::vector<FFoliagePreparedInstance> PreparedInstances{};
-	std::vector<FFoliageCellReference> References{};
-	std::vector<FFoliageCell> Cells{};
-	std::vector<FFoliageTileCellRange> TileCellRanges{};
-	std::vector<std::uint32_t> DirectCells{};
+	RuntimeSupport::FBuffer<FFoliageMedium> Media{};
+	RuntimeSupport::FBuffer<FFoliagePreparedInstance> PreparedInstances{};
+	RuntimeSupport::FBuffer<FFoliageCellReference> References{};
+	RuntimeSupport::FBuffer<FFoliageCell> Cells{};
+	RuntimeSupport::FBuffer<FFoliageTileCellRange> TileCellRanges{};
+	RuntimeSupport::FBuffer<std::uint32_t> DirectCells{};
 	FFoliageSnapshotStats Stats{};
 };
 }

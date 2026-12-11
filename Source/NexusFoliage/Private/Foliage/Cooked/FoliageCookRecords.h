@@ -13,9 +13,11 @@ public:
 	static void Sort(FFoliageCookedData& Data);
 	[[nodiscard]] static bool Validate(const FFoliageCookedData& Data) noexcept;
 	static void Write(const FFoliageCookedData& Data, FFoliageByteWriter& Writer);
-	[[nodiscard]] static bool ReadProfiles(FFoliageByteReader& Reader, std::vector<FFoliageProfile>& Profiles);
-	[[nodiscard]] static bool ReadInstances(FFoliageByteReader& Reader, std::vector<FFoliagePlacement>& Instances);
-	[[nodiscard]] static bool ReadTiles(FFoliageByteReader& Reader, std::vector<FFoliageTile>& Tiles);
+	[[nodiscard]] static bool ReadProfiles(
+		FFoliageByteReader& Reader, RuntimeSupport::FBuffer<FFoliageProfile>& Profiles);
+	[[nodiscard]] static bool ReadInstances(
+		FFoliageByteReader& Reader, RuntimeSupport::FBuffer<FFoliagePlacement>& Instances);
+	[[nodiscard]] static bool ReadTiles(FFoliageByteReader& Reader, RuntimeSupport::FBuffer<FFoliageTile>& Tiles);
 
 	[[nodiscard]] static bool ProfileLess(const FFoliageProfile& A, const FFoliageProfile& B) noexcept;
 	[[nodiscard]] static bool InstanceLess(const FFoliagePlacement& A, const FFoliagePlacement& B) noexcept;

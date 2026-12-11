@@ -3,8 +3,6 @@
 #include "Profiling/FoliageInsights.h"
 #include "Providers/GridTransmittanceState.h"
 #include <algorithm>
-#include <new>
-#include <stdexcept>
 #include <utility>
 
 namespace Nexus::Foliage
@@ -18,27 +16,16 @@ EFoliageBuildStatus FGridTransmittancePort::Prepare(const FGridTransmittanceConf
 	{
 		return EFoliageBuildStatus::InvalidInput;
 	}
-	try
-	{
-		std::unique_ptr<FGridTransmittanceState> Next = std::make_unique<FGridTransmittanceState>();
-		if (!Next->Resize(Config))
-		{
-			return EFoliageBuildStatus::Capacity;
-		}
-		State = std::move(Next);
-	}
-	catch (const std::bad_alloc&)
+	RuntimeSupport::TUnique<FGridTransmittanceState> Next = RuntimeSupport::TryMakeUnique<FGridTransmittanceState>();
+	if (!Next || !Next->Resize(Config))
 	{
 		return EFoliageBuildStatus::Capacity;
 	}
-	catch (const std::length_error&)
-	{
-		return EFoliageBuildStatus::Capacity;
-	}
+	State = std::move(Next);
 	return EFoliageBuildStatus::Ready;
 }
 
-EFoliageBuildStatus FGridTransmittancePort::Publish(const std::shared_ptr<const FFoliageSnapshot>& Snapshot) noexcept
+EFoliageBuildStatus FGridTransmittancePort::Publish(const FFoliageSnapshotHandle& Snapshot) noexcept
 {
 	NEXUS_FOLIAGE_SCOPE(NexusFoliage_SnapshotPublication);
 	if (!State || !Snapshot || (State->Current && Snapshot->GetRevision() <= State->Current->GetRevision()))

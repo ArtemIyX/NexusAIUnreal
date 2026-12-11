@@ -3,6 +3,7 @@
 #include "Foliage/FoliageGridMarcher.h"
 #include "Foliage/FoliageSnapshot.h"
 #include "AttentionAllocationProbe.h"
+#include "NexusRuntimeSupport/FallibleAllocation.h"
 #include "FoliageBruteForce.h"
 #include "FoliageBushFixture.h"
 #include <algorithm>
@@ -29,20 +30,26 @@ public:
 			return false;
 		}
 
+		const FFoliagePlacement Placements[] = {{2, Bake.Profile.Key}, {1, Bake.Profile.Key}};
+		const FFoliageTile Tiles[] = {{0, 0, true, 0.2}, {-1, 0, false, 0.3}};
 		FFoliageCookedData Data;
-		Data.Profiles = {Bake.Profile};
-		Data.Placements = {{2, Bake.Profile.Key}, {1, Bake.Profile.Key}};
-		Data.Tiles = {{0, 0, true, 0.2}, {-1, 0, false, 0.3}};
 		Data.Layout = {1.5, 5};
-		std::vector<std::byte> First;
-		std::vector<std::byte> Second;
+		if (!Data.Profiles.TryAssign(&Bake.Profile, &Bake.Profile + 1)
+			|| !Data.Placements.TryAssign(std::begin(Placements), std::end(Placements))
+			|| !Data.Tiles.TryAssign(std::begin(Tiles), std::end(Tiles)))
+		{
+			return false;
+		}
+		FFoliageCookedBytes First;
+		FFoliageCookedBytes Second;
 		if (FFoliageCook::Encode(Data, {}, First) != EFoliageBuildStatus::Ready)
 		{
 			return false;
 		}
 		std::reverse(Data.Placements.begin(), Data.Placements.end());
 		std::reverse(Data.Tiles.begin(), Data.Tiles.end());
-		return FFoliageCook::Encode(Data, {}, Second) == EFoliageBuildStatus::Ready && First == Second && Faults(First);
+		return FFoliageCook::Encode(Data, {}, Second) == EFoliageBuildStatus::Ready && std::ranges::equal(First, Second)
+			&& Faults(First);
 	}
 
 	[[nodiscard]] static bool Oracle()
@@ -55,7 +62,7 @@ public:
 		FFoliageGridConfig Grid;
 		Grid.TileSideCells = 2;
 		const FFoliageSnapshotInput Input{7, std::span(&Profile, 1), Placements, Tiles};
-		std::shared_ptr<const FFoliageSnapshot> Snapshot;
+		FFoliageSnapshotHandle Snapshot;
 		if (FFoliageSnapshot::Build(Input, Grid, Snapshot) != EFoliageBuildStatus::Ready)
 		{
 			return false;
@@ -68,7 +75,7 @@ public:
 		FFoliageTile Tiles[] = {{-1, 0, true}, {0, 0, false, 0.25}};
 		const FFoliageMedium Media{1, {-2.0, 0.0, -1.0}, {2.0, 2.0, 1.0}, 0.1};
 		FFoliageSnapshotInput Input{11, {}, {}, Tiles, {0.1, 0.0, 0.0, std::span(&Media, 1)}};
-		std::shared_ptr<const FFoliageSnapshot> Snapshot;
+		FFoliageSnapshotHandle Snapshot;
 		if (FFoliageSnapshot::Build(Input, {}, Snapshot) != EFoliageBuildStatus::Ready)
 		{
 			return false;
@@ -82,10 +89,11 @@ public:
 		Budget.Budget.FieldSamples = 1;
 		const FTransmittanceResult Limited = FFoliageGridMarcher::March(*Snapshot, Query, Budget);
 
-		const std::shared_ptr<const FFoliageSnapshot> Previous = Snapshot;
+		const FFoliageSnapshotHandle Previous = Snapshot;
 		FFoliageGridConfig Small;
 		Small.MaxSnapshotBytes = 1;
-		if (FFoliageSnapshot::Build(Input, Small, Snapshot) != EFoliageBuildStatus::Capacity || Snapshot != Previous
+		if (FFoliageSnapshot::Build(Input, Small, Snapshot) != EFoliageBuildStatus::Capacity
+			|| Snapshot.get() != Previous.get()
 			|| FFoliageSnapshot::Build(Input, {}, Snapshot) != EFoliageBuildStatus::Ready)
 		{
 			return false;
@@ -102,7 +110,7 @@ public:
 		FFoliageGridConfig Grid;
 		Grid.CellSizeMetres = 0.7;
 		Grid.TileSideCells = 3;
-		std::shared_ptr<const FFoliageSnapshot> Snapshot;
+		FFoliageSnapshotHandle Snapshot;
 		if (FFoliageSnapshot::Build({1, {}, {}, Tiles}, Grid, Snapshot) != EFoliageBuildStatus::Ready)
 		{
 			return false;
@@ -137,8 +145,8 @@ public:
 		FFoliageGridConfig Grid;
 		Grid.TileSideCells = 4;
 		Grid.bHasFarCellAverages = true;
-		std::shared_ptr<const FFoliageSnapshot> Direct;
-		std::shared_ptr<const FFoliageSnapshot> Sparse;
+		FFoliageSnapshotHandle Direct;
+		FFoliageSnapshotHandle Sparse;
 		if (FFoliageSnapshot::Build(Input, Grid, Direct) != EFoliageBuildStatus::Ready)
 		{
 			return false;
@@ -173,7 +181,7 @@ private:
 		return std::abs(Actual - Expected) < Tolerance;
 	}
 
-	[[nodiscard]] static bool Faults(const std::vector<std::byte>& Bytes)
+	[[nodiscard]] static bool Faults(const FFoliageCookedBytes& Bytes)
 	{
 		FFoliageCookedData Decoded;
 		if (FFoliageCook::Decode(Bytes, {}, Decoded) != EFoliageBuildStatus::Ready || Decoded.Placements.front().Key != 1)
@@ -181,7 +189,7 @@ private:
 			return false;
 		}
 		FFoliageSnapshotInput SnapshotInput = FFoliageSnapshotInput::FromCooked(Decoded, 1);
-		std::shared_ptr<const FFoliageSnapshot> Snapshot;
+		FFoliageSnapshotHandle Snapshot;
 		FFoliageGridConfig Matching;
 		Matching.CellSizeMetres = 1.5;
 		Matching.TileSideCells = 5;
@@ -190,14 +198,21 @@ private:
 		{
 			return false;
 		}
-		std::vector<std::byte> Corrupt = Bytes;
+		FFoliageCookedBytes Corrupt;
+		if (!Corrupt.TryCopy(Bytes))
+		{
+			return false;
+		}
 		Corrupt.back() ^= std::byte{1};
 		if (FFoliageCook::Decode(Corrupt, {}, Decoded) != EFoliageBuildStatus::CorruptData
 			|| FFoliageCook::Decode(std::span(Bytes).first(Bytes.size() - 1), {}, Decoded) != EFoliageBuildStatus::CorruptData)
 		{
 			return false;
 		}
-		Corrupt = Bytes;
+		if (!Corrupt.TryCopy(Bytes))
+		{
+			return false;
+		}
 		Corrupt[4] ^= std::byte{1};
 		return FFoliageCook::Decode(Corrupt, {}, Decoded) == EFoliageBuildStatus::UnsupportedVersion
 			&& Decoded.Placements.size() == 2;
@@ -211,6 +226,7 @@ private:
 			return false;
 		}
 		const std::size_t Before = FAttentionAllocationProbe::GetCount();
+		const std::size_t BeforeFallible = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
 		const FFoliageVector Points[] = {{-3.5, 0.0, 0.0}, {3.5, 0.0, 0.0}, {0.0, 0.0, 0.0},
 			{0.0, 0.0, -3.0}, {0.0, 0.0, 3.0}, {-3.5, -3.5, -3.5}, {3.5, 3.5, 3.5},
 			{-3.5, 0.75, 0.0}, {3.5, 0.75, 0.0}, {-2.0, 0.0, 0.0}, {2.0, 0.0, 0.0}};
@@ -226,7 +242,8 @@ private:
 		const FTransmittanceResult Limited =
 			FFoliageGridMarcher::March(Snapshot, {1, Input.Revision, 0, Points[0], Points[1]}, Saturated);
 		return Limited.Status == ETransmittanceStatus::Capacity && Limited.Transmittance == 0.0
-			&& FAttentionAllocationProbe::GetCount() == Before;
+			&& FAttentionAllocationProbe::GetCount() == Before
+			&& RuntimeSupport::FFallibleAllocation::AllocationAttempts() == BeforeFallible;
 	}
 
 	[[nodiscard]] static bool CompareFrom(const FFoliageSnapshot& Snapshot, const FFoliageSnapshotInput& Input,
