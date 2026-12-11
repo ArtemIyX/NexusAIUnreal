@@ -6,7 +6,7 @@
 
 namespace Nexus::Beliefs
 {
-EBeliefStatus FBeliefStorage::Associate(FBeliefState& Candidate, const FBeliefEvidence& Evidence) const noexcept
+EBeliefStatus FBeliefStorage::Associate(FBeliefState& Candidate, const FBeliefEvidence& Evidence) noexcept
 {
 	const FBeliefPosition Measurement = SeedPosition(Evidence);
 	FBeliefTrackRecord* Best = nullptr;
@@ -19,7 +19,7 @@ EBeliefStatus FBeliefStorage::Associate(FBeliefState& Candidate, const FBeliefEv
 			continue;
 		}
 		++Candidate.Counters.AssociationCandidates;
-		const double Value = Score(Record, Evidence, Measurement);
+		const double Value = Score(Candidate, Record, Evidence, Measurement);
 		if (Value > BestScore)
 		{
 			if (Best != nullptr)
@@ -47,8 +47,17 @@ EBeliefStatus FBeliefStorage::Associate(FBeliefState& Candidate, const FBeliefEv
 	}
 
 	++Candidate.Counters.AssociatedRows;
+	const bool bIsReacquisition = Best->Filtered.State == EBeliefTrackState::Lost && IsStrongVisual(Evidence.Kind)
+							   && Evidence.SampleUs >= Best->FilterUs
+							   && Candidate.NowUs - Evidence.SampleUs <= Settings.FreshVisionUs;
 	ApplyMeasurement(*Best, Evidence, Candidate.NowUs);
+	if (bIsReacquisition)
+	{
+		// Once the target is localized again, the old forward prediction no longer pulls the visible estimate.
+		Best->Filtered.Position = Measurement;
+	}
 	ApplyVisual(Candidate, *Best, Evidence);
+	ApplyParticleMeasurement(Candidate, *Best, Evidence);
 	return EBeliefStatus::Ok;
 }
 
@@ -67,7 +76,7 @@ void FBeliefStorage::ApplyRepeatedVisual(FBeliefState& Candidate, const FBeliefE
 	}
 }
 
-double FBeliefStorage::Score(const FBeliefTrackRecord& Record, const FBeliefEvidence& Evidence,
+double FBeliefStorage::Score(FBeliefState& Candidate, const FBeliefTrackRecord& Record, const FBeliefEvidence& Evidence,
 	const FBeliefPosition& Measurement) const noexcept
 {
 	const FBeliefTrack& Track = Record.Filtered;
@@ -91,13 +100,12 @@ double FBeliefStorage::Score(const FBeliefTrackRecord& Record, const FBeliefEvid
 	const double DistanceSq = DistanceSquared(Prediction.MeanM, Measurement.MeanM);
 	const double Gate = Settings.Filter.MaxSpeedMps * TravelSeconds
 					  + Settings.Filter.TravelSigmas * (Track.Position.SigmaM + Measurement.SigmaM);
-	if (DistanceSq > Gate * Gate)
+	double Likelihood = ParticleScore(Candidate, Record, Evidence, Measurement);
+	if (DistanceSq <= Gate * Gate)
 	{
-		return Ineligible;
+		const double Variance = Prediction.SigmaM * Prediction.SigmaM + Measurement.SigmaM * Measurement.SigmaM;
+		Likelihood = (std::max)(Likelihood, -0.5 * (DistanceSq / Variance + std::log1p(Variance)));
 	}
-
-	const double Variance = Prediction.SigmaM * Prediction.SigmaM + Measurement.SigmaM * Measurement.SigmaM;
-	double Likelihood = -0.5 * (DistanceSq / Variance + std::log1p(Variance));
 	if (bIsSameIdentity)
 	{
 		Likelihood += Settings.Filter.IdentityBonus;
@@ -111,6 +119,30 @@ double FBeliefStorage::Score(const FBeliefTrackRecord& Record, const FBeliefEvid
 		Likelihood += Settings.Filter.VisualContinuityBonus;
 	}
 	return Likelihood;
+}
+
+double FBeliefStorage::ParticleScore(FBeliefState& Candidate, const FBeliefTrackRecord& Record,
+	const FBeliefEvidence& Evidence, const FBeliefPosition& Measurement) const noexcept
+{
+	const double Ineligible = -(std::numeric_limits<double>::infinity)();
+	const FBeliefParticleSettings& Limits = Settings.Particles;
+	const std::optional<double> TravelM = ParticleTravelTolerance(Candidate, Record, Evidence);
+	if (!TravelM || Limits.PerTrack > Limits.MaxParticleWork - Candidate.Counters.ParticleWork)
+	{
+		return Ineligible;
+	}
+	const double Gate = Settings.Filter.TravelSigmas * Measurement.SigmaM + *TravelM;
+	double Mass = 0.0;
+	const std::span<const FBeliefParticle> Particles = GetParticles(Candidate, Record);
+	for (const FBeliefParticle& Particle : Particles)
+	{
+		if (DistanceSquared(Particle.Location.PositionM, Measurement.MeanM) <= Gate * Gate)
+		{
+			Mass += Particle.Weight * ParticleLikelihood(Particle, Evidence, Measurement, *TravelM);
+		}
+	}
+	Candidate.Counters.ParticleWork += Particles.size();
+	return Mass > 0.0 ? std::log(Mass) : Ineligible;
 }
 
 bool FBeliefStorage::IsSameVisualRoute(const FBeliefTrackRecord& Record, const FBeliefEvidence& Evidence) noexcept

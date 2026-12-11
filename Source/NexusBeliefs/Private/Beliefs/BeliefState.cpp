@@ -6,14 +6,28 @@ namespace Nexus::Beliefs
 {
 bool FBeliefState::TryPrepare(const FBeliefSettings& Settings) noexcept
 {
-	return Slots.TryResize(Settings.MaxTracks) && Published.TryReserve(Settings.MaxTracks)
-		&& Seen.TryReserve(Settings.MaxRetainedEvidence) && Transitions.TryReserve(Settings.MaxTransitions);
+	const FBeliefParticleSettings& Limits = Settings.Particles;
+	if (!Slots.TryResize(Settings.MaxTracks) || !Published.TryReserve(Settings.MaxTracks)
+		|| !Seen.TryReserve(Settings.MaxRetainedEvidence) || !Transitions.TryReserve(Settings.MaxTransitions)
+		|| !Particles.TryResize(Limits.MaxParticles) || !BlockOwners.TryResize(Limits.MaxParticles / Limits.PerTrack)
+		|| !Modes.TryResize(Settings.MaxTracks * MaxModes))
+	{
+		return false;
+	}
+	for (std::size_t& Owner : BlockOwners)
+	{
+		Owner = Settings.MaxTracks;
+	}
+	return true;
 }
 
 bool FBeliefState::Stage(const FBeliefState& Active) noexcept
 {
 	if (Active.Slots.size() > Slots.capacity() || Active.Seen.size() > Seen.capacity() || !Slots.TryCopy(Active.Slots)
-		|| !Seen.TryCopy(Active.Seen))
+		|| !Seen.TryCopy(Active.Seen) || Active.Particles.size() > Particles.capacity()
+		|| Active.BlockOwners.size() > BlockOwners.capacity()
+		|| (!Active.Particles.empty()
+			&& (!Particles.TryCopy(Active.Particles) || !BlockOwners.TryCopy(Active.BlockOwners))))
 	{
 		return false;
 	}
@@ -28,6 +42,7 @@ bool FBeliefState::Stage(const FBeliefState& Active) noexcept
 	Counters.TrackHighWater = Active.Counters.TrackHighWater;
 	Counters.DedupHighWater = Active.Counters.DedupHighWater;
 	LastGeneration = Active.LastGeneration;
+	NavigationRevision = Active.NavigationRevision;
 	return true;
 }
 }

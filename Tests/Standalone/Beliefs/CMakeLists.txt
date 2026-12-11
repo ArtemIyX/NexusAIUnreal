@@ -38,6 +38,12 @@ if(BUILD_TESTING)
         nexus_compile_without_exceptions(${target})
         add_test(NAME ${target} COMMAND ${target})
     endforeach()
+    add_executable(BeliefsParticleTest BeliefsParticleTest.cpp "${ALLOCATION_PROBE}/AttentionAllocationProbe.cpp")
+    target_include_directories(BeliefsParticleTest PRIVATE "${ALLOCATION_PROBE}")
+    target_link_libraries(BeliefsParticleTest PRIVATE NexusBeliefs)
+    beliefs_precise(BeliefsParticleTest)
+    add_test(NAME BeliefsParticleTest COMMAND BeliefsParticleTest)
+
     add_test(NAME BeliefsTruthIsolation
         COMMAND "${CMAKE_COMMAND}" "-DNEXUS_ROOT=${NEXUS_ROOT}" -P "${CMAKE_CURRENT_LIST_DIR}/CheckBeliefsIsolation.cmake")
 endif()

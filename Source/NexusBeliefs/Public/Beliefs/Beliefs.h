@@ -11,6 +11,7 @@
 namespace Nexus::Beliefs
 {
 struct FBeliefCounters;
+struct FBeliefMode;
 struct FBeliefSettings;
 struct FBeliefTrack;
 struct FBeliefTrackHandle;
@@ -39,6 +40,7 @@ public:
 	[[nodiscard]] NEXUSBELIEFS_API std::span<const FBeliefTrack> GetTracks() const noexcept;
 	[[nodiscard]] NEXUSBELIEFS_API const FBeliefTrack* FindTrack(FBeliefTrackHandle Handle) const noexcept;
 	[[nodiscard]] NEXUSBELIEFS_API std::span<const FBeliefTransition> GetTransitions() const noexcept;
+	[[nodiscard]] NEXUSBELIEFS_API std::span<const FBeliefMode> GetModes(FBeliefTrackHandle Handle) const noexcept;
 	[[nodiscard]] NEXUSBELIEFS_API FBeliefCounters GetCounters() const noexcept;
 
 private:

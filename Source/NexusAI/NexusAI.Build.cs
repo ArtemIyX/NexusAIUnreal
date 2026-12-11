@@ -49,6 +49,7 @@ public class NexusAI : ModuleRules
 		
 		
 		PrivateDependencyModuleNames.Add("NexusHearing");
+		PrivateDependencyModuleNames.Add("NavigationSystem");
 
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]

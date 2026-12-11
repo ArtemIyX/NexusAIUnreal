@@ -1,8 +1,10 @@
 #pragma once
 
+#include "BeliefParticle.h"
 #include "BeliefTrackRecord.h"
 #include "Beliefs/BeliefCounters.h"
 #include "Beliefs/BeliefEvidence.h"
+#include "Beliefs/BeliefMode.h"
 #include "Beliefs/BeliefTrack.h"
 #include "Beliefs/BeliefTransition.h"
 #include "NexusRuntimeSupport/FallibleBuffer.h"
@@ -13,6 +15,11 @@ struct FBeliefSettings;
 
 struct FBeliefState
 {
+	static constexpr std::size_t MaxModes = 4;
+	RuntimeSupport::FBuffer<FBeliefParticle> Particles;
+	RuntimeSupport::FBuffer<std::size_t> BlockOwners;
+	RuntimeSupport::FBuffer<FBeliefMode> Modes;
+	std::uint64_t NavigationRevision = 0;
 	RuntimeSupport::FBuffer<FBeliefTrackRecord> Slots;
 	RuntimeSupport::FBuffer<FBeliefTrack> Published;
 	RuntimeSupport::FBuffer<FBeliefEvidence> Seen;

@@ -75,7 +75,7 @@ EBeliefStatus FNexusBeliefsHost::Update(const FBeliefHostFrame& Frame) noexcept
 	{
 		return Staged;
 	}
-	const EBeliefStatus Status = Runtime.Update({Frame.NowUs, Storage->Batch});
+	const EBeliefStatus Status = Runtime.Update({Frame.NowUs, Storage->Batch, Frame.Navigation});
 	if (Status == EBeliefStatus::Ok)
 	{
 		Storage->Commit(Frame.NowUs);

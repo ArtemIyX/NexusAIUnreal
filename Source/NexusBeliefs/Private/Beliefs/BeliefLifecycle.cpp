@@ -78,6 +78,7 @@ void FBeliefStorage::AgeTrack(FBeliefState& Candidate, FBeliefTrackRecord& Recor
 	if (Record.Filtered.State == EBeliefTrackState::Stale && AgeUs >= Filter.RetireAfterUs)
 	{
 		SetState(Candidate, Record, EBeliefTrackState::None, EBeliefTransitionReason::Retired);
+		ReleaseParticles(Candidate, Record);
 		Record = {};
 	}
 }
@@ -90,6 +91,10 @@ void FBeliefStorage::SetState(FBeliefState& Candidate, FBeliefTrackRecord& Recor
 	{
 		Emit(Candidate, {Track.Handle, Track.State, State, Reason, Candidate.NowUs});
 		Track.State = State;
+		if (State == EBeliefTrackState::Visible || State == EBeliefTrackState::Lost)
+		{
+			Record.NavMissRevision = 0;
+		}
 	}
 }
 
@@ -166,6 +171,7 @@ void FBeliefStorage::CombineRecognizedTracks(
 		}
 	}
 	SetState(Candidate, Other, EBeliefTrackState::None, EBeliefTransitionReason::Merged);
+	ReleaseParticles(Candidate, Other);
 	Other = {};
 }
 }
