@@ -1,6 +1,7 @@
 #include "Providers/GridTransmittanceState.h"
 #include "Foliage/FoliageGridMarcher.h"
 #include "Foliage/FoliageSnapshot.h"
+#include "Profiling/FoliageInsights.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -165,6 +166,7 @@ void FGridTransmittanceState::Record(const FTransmittanceResult& R) noexcept
 
 void FGridTransmittanceState::Execute(const std::size_t Slot, const std::span<const FTransmittanceQuery> Queries) noexcept
 {
+	NEXUS_FOLIAGE_SCOPE(NexusFoliage_GridTraversal);
 	FFoliageWork Remaining = Config.BatchBudget;
 	std::size_t Index = Slot * Config.MaxQueriesPerBatch;
 	for (const FTransmittanceQuery& Query : Queries)

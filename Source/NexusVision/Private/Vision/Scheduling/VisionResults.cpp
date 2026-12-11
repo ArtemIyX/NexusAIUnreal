@@ -76,7 +76,10 @@ bool FVisionStorage::PollBatch(
 	}
 	const std::span<const FVisionRayRequest> BatchRequests(
 		Requests.data() + Slot * Profile.Limits.MaxRaysPerFrame, Batch.Count);
-	ApplyBatch(BatchRequests, Results.first(PollResult.Count), NowUs);
+	{
+		NEXUS_VISION_SCOPE(NexusVision_EvidenceApplication);
+		ApplyBatch(BatchRequests, Results.first(PollResult.Count), NowUs);
+	}
 	return true;
 }
 

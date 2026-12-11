@@ -12,6 +12,10 @@ public class NexusFoliage : ModuleRules
         PrivateDependencyModuleNames.Add("Core");
         PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Private", "Foliage"));
 
+        bool EnableInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
+            && System.Environment.GetEnvironmentVariable("NEXUSFOLIAGE_INSIGHTS") == "1";
+        PrivateDefinitions.Add("NEXUSFOLIAGE_INSIGHTS=" + (EnableInsights ? "1" : "0"));
+
         if (Target.LinkType == TargetLinkType.Modular)
         {
             PublicDefinitions.Add("NEXUSFOLIAGE_SHARED=1");
