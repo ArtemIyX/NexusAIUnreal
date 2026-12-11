@@ -16,6 +16,7 @@
 namespace Nexus::Vision
 {
 class IVisionRayPort;
+struct FCandidateView;
 
 class FVisionStorage
 {
@@ -50,9 +51,10 @@ private:
 	[[nodiscard]] bool ResizeStorage();
 	[[nodiscard]] static bool IsValidObserver(const FVisionObserver& Observer) noexcept;
 	[[nodiscard]] bool EvaluateCandidate(
-		FCandidate& Candidate, const FVisionObserver& Observer, const FVisionTarget& Target) const noexcept;
+		FCandidate& Candidate, const FCandidateView& View, const FVisionTarget& Target) const noexcept;
+	[[nodiscard]] FVisionPointMask FindAvailablePoints(
+		const FCandidateView& View, const FVisionTarget& Target) const noexcept;
 	void GatherObserver(const FVisionFrame& Frame, std::size_t Index, bool bIsEngaged) noexcept;
-	void Visit(const FVisionFrame& Frame, const FVisionCandidateRef& Ref, FCandidate& Candidate) noexcept;
 	[[nodiscard]] static bool CandidateIsBetter(const FCandidate& Lhs, const FCandidate& Rhs) noexcept;
 	[[nodiscard]] static bool CandidateKeyLess(const FCandidate& Lhs, const FCandidate& Rhs) noexcept;
 	void InsertCandidate(const FCandidate& Candidate) noexcept;
