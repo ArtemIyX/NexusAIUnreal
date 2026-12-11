@@ -1,5 +1,7 @@
 #include "UtilityRuntimeBindings.h"
 
+#include <algorithm>
+
 namespace Nexus::Utility
 {
 bool FUtilityRuntimeBindings::WriteFact(Blackboard::FBlackboardBoard& Board, FUtilityIndex Index,
@@ -42,23 +44,72 @@ FUtilityProfileError FUtilityRuntimeBindings::EvaluateGate(FUtilityIndex Index, 
 	{
 		return {EUtilityProfileStatus::InvalidLayout, Option.Id};
 	}
-	const std::span<const FUtilityProfileFact> Declarations = Profile.GetFacts();
-	for (FUtilityIndex FactIndex = 0; FactIndex < Declarations.size(); ++FactIndex)
+	if (const FUtilityProfileError Error = SetBoardFacts(Board, Profile, Facts, &Facts))
 	{
-		if (!Facts.HasExplicitSample(FactIndex))
-		{
-			continue;
-		}
-		const std::optional<double> Value = Facts.Read(FactIndex);
-		if (!Value || !WriteFact(Board, FactIndex, Declarations[FactIndex], *Value))
-		{
-			return {EUtilityProfileStatus::InvalidFact, Declarations[FactIndex].Id};
-		}
+		return Error;
 	}
 	const FConditionContext Context{.Agent = Board.GetView()};
 	if (Programs[Index].Evaluate(Context, bOutEligible).Error != EConditionEvalError::None)
 	{
 		return {EUtilityProfileStatus::InvalidGate, Option.Id};
+	}
+	return {};
+}
+
+FUtilityProfileError FUtilityRuntimeBindings::EvaluateGates(const FUtilityCookedProfile& Profile,
+	const FUtilityFactSnapshot& Agent, const FUtilityFactSnapshot* Target, std::span<std::uint8_t> Out) const noexcept
+{
+	using namespace Blackboard;
+	using namespace ConditionVM;
+	std::array<std::byte, FBlackboardAbi::DefaultAgentByteLimit> BoardStorage;
+	FBlackboardBoard Board;
+	if (Board.Initialize(Layout, BoardStorage) != EBlackboardAccessError::None)
+	{
+		return {EUtilityProfileStatus::InvalidLayout};
+	}
+	if (const FUtilityProfileError Error = SetBoardFacts(Board, Profile, Agent, Target))
+	{
+		return Error;
+	}
+	const FConditionContext Context{.Agent = Board.GetView()};
+	const std::span<const FUtilityProfileOption> Options = Profile.GetOptions();
+	std::array<std::uint8_t, FUtilityProfileLimits::MaxOptions> Candidate{};
+	for (FUtilityIndex Index = 0; Index < Options.size(); ++Index)
+	{
+		const FUtilityProfileOption& Option = Options[Index];
+		if ((Option.Target == EUtilityTargetBinding::SanitizedTarget) != (Target != nullptr))
+		{
+			continue;
+		}
+		bool bEligible = true;
+		if (Option.Gate != EUtilityGateMode::Always
+			&& Programs[Index].Evaluate(Context, bEligible).Error != EConditionEvalError::None)
+		{
+			return {EUtilityProfileStatus::InvalidGate, Option.Id};
+		}
+		Candidate[Index] = bEligible;
+	}
+	std::copy_n(Candidate.begin(), Options.size(), Out.begin());
+	return {};
+}
+
+FUtilityProfileError FUtilityRuntimeBindings::SetBoardFacts(Blackboard::FBlackboardBoard& Board,
+	const FUtilityCookedProfile& Profile, const FUtilityFactSnapshot& Agent, const FUtilityFactSnapshot* Target) const noexcept
+{
+	const std::span<const FUtilityProfileFact> Declarations = Profile.GetFacts();
+	for (FUtilityIndex Index = 0; Index < Declarations.size(); ++Index)
+	{
+		const FUtilityProfileFact& Fact = Declarations[Index];
+		const FUtilityFactSnapshot* Source = Fact.Source == EUtilityFactSource::SanitizedTarget ? Target : &Agent;
+		if (!Source || !Source->HasExplicitSample(Index))
+		{
+			continue;
+		}
+		const std::optional<double> Value = Source->Read(Index);
+		if (!Value || !WriteFact(Board, Index, Fact, *Value))
+		{
+			return {EUtilityProfileStatus::InvalidFact, Fact.Id};
+		}
 	}
 	return {};
 }

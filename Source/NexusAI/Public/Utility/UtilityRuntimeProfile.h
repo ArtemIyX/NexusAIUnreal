@@ -6,6 +6,7 @@
 
 namespace Nexus::Utility
 {
+class FUtilityPreparedProfile;
 class FUtilityRuntimeBindings;
 class FUtilityRuntimeProfile;
 using FUtilityRuntimeProfileLease = RuntimeSupport::TShared<const FUtilityRuntimeProfile>;
@@ -31,12 +32,17 @@ public:
 		std::span<const std::byte> Bytes, FUtilityRuntimeProfileLease& OutProfile);
 
 	[[nodiscard]] const FUtilityCookedProfile& GetCooked() const noexcept { return *Cooked; }
+	[[nodiscard]] const FUtilityPreparedProfile* GetStaticEvaluator() const noexcept;
 
 	// Invalid source, type, duplicate key or value leaves OutFacts unchanged.
 	[[nodiscard]] FUtilityProfileError PrepareFacts(
 		std::span<const FUtilityFactSample> Samples, FUtilityFactSnapshot& OutFacts) const noexcept;
 	[[nodiscard]] FUtilityProfileError EvaluateGate(
 		FUtilityOptionId OptionId, const FUtilityFactSnapshot& Facts, bool& bOutEligible) const noexcept;
+
+	// Pass a target to evaluate targeted options. All other eligibility entries are zero.
+	[[nodiscard]] FUtilityProfileError EvaluateGates(const FUtilityFactSnapshot& Agent,
+		const FUtilityFactSnapshot* Target, std::span<std::uint8_t> OutEligibility) const noexcept;
 
 private:
 	using FWritableLease = RuntimeSupport::TShared<FUtilityRuntimeProfile>;

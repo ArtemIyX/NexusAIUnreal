@@ -2,6 +2,7 @@
 
 #include "UtilityBoundFact.h"
 #include "Utility/UtilityRuntimeProfile.h"
+#include "Utility/Prepared/UtilityPreparedProfile.h"
 #include "Blackboard/BlackboardBoard.h"
 #include "Blackboard/BlackboardLayout.h"
 #include "ConditionVM/ConditionProgram.h"
@@ -20,15 +21,28 @@ public:
 		const FUtilityProfileFact& Fact, double Value) const noexcept;
 	[[nodiscard]] FUtilityProfileError EvaluateGate(FUtilityIndex Index, const FUtilityCookedProfile& Profile,
 		const FUtilityFactSnapshot& Facts, bool& bOutEligible) const noexcept;
+	[[nodiscard]] FUtilityProfileError EvaluateGates(const FUtilityCookedProfile& Profile,
+		const FUtilityFactSnapshot& Agent, const FUtilityFactSnapshot* Target, std::span<std::uint8_t> Out) const noexcept;
+
+	void PrepareStaticEvaluator(const FUtilityCookedProfile& Profile);
+	[[nodiscard]] const FUtilityPreparedProfile* GetStaticEvaluator() const noexcept
+	{
+		return bHasStaticEvaluator ? &StaticEvaluator : nullptr;
+	}
 
 	Blackboard::FBlackboardLayout Layout;
 
 private:
+	[[nodiscard]] FUtilityProfileError SetBoardFacts(Blackboard::FBlackboardBoard& Board, const FUtilityCookedProfile& Profile,
+		const FUtilityFactSnapshot& Agent, const FUtilityFactSnapshot* Target) const noexcept;
 	[[nodiscard]] FUtilityProfileError BindGate(FUtilityIndex Index, const FUtilityCookedProfile& Profile);
 	[[nodiscard]] bool BindFact(FUtilityIndex Index, const FUtilityProfileFact& Fact) noexcept;
 	[[nodiscard]] static Blackboard::FBlackboardWriterId WriterFor(EUtilityFactSource Source) noexcept;
 	[[nodiscard]] static Blackboard::FBlackboardDefaultValue DefaultFor(const FUtilityProfileFact& Fact) noexcept;
 	[[nodiscard]] static Blackboard::EBlackboardValueType ToBlackboardType(EUtilityFactType Type) noexcept;
+
+	FUtilityPreparedProfile StaticEvaluator;
+	bool bHasStaticEvaluator = false;
 
 	std::array<FUtilityBoundFact, FUtilityProfileLimits::MaxFacts> BoundFacts;
 	std::array<ConditionVM::FConditionProgram, FUtilityProfileLimits::MaxOptions> Programs;
