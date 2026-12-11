@@ -7,6 +7,7 @@
 #include "Geometry/FoliageSegment.h"
 #include "Grid/FoliageCellCoord.h"
 #include "March/FoliageChordCacheEntry.h"
+#include "March/FoliageTileCursor.h"
 #include <array>
 #include <cstdint>
 #include <limits>
@@ -25,6 +26,7 @@ public:
 	[[nodiscard]] bool Run(ETransmittanceTier Tier) noexcept;
 
 private:
+	[[nodiscard]] const FFoliageTile* ResolveTile(const FFoliageCellCoord& Coord) noexcept;
 	[[nodiscard]] bool Integrate(const FFoliageCellCoord& Coord, ETransmittanceTier Tier, FFoliageInterval I) noexcept;
 	[[nodiscard]] bool ApplyRegional(const FFoliageTile* Tile, FFoliageInterval I, bool bIsFallback) noexcept;
 	[[nodiscard]] bool ApplyAnalytic(const FFoliageCell& Cell, FFoliageInterval I) noexcept;
@@ -36,5 +38,6 @@ private:
 	static constexpr std::size_t ChordCacheSize = std::numeric_limits<std::uint64_t>::digits;
 	std::array<FFoliageChordCacheEntry, ChordCacheSize> Chords;
 	std::uint64_t ValidChords = 0;
+	FFoliageTileCursor TileCursor;
 };
 }
