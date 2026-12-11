@@ -3,14 +3,14 @@
 #include "Vision/Integration/VisionTransmittancePort.h"
 #include "Foliage/TransmittancePort.h"
 #include "Integration/VisionTransmittanceBatch.h"
-#include <vector>
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 namespace Nexus::Vision
 {
 class FVisionTransmittanceState
 {
 public:
-	[[nodiscard]] bool Resize(const FVisionTransmittanceLimits& Settings);
+	[[nodiscard]] EVisionStatus Resize(const FVisionTransmittanceLimits& Settings) noexcept;
 	[[nodiscard]] std::size_t Find(FVisionSequence Ticket) const noexcept;
 	[[nodiscard]] bool CopySequences(std::size_t Slot, std::span<const FVisionRayRequest> Requests) noexcept;
 	void SubmitMedia(std::size_t Slot, std::span<const FVisionRayRequest> Requests) noexcept;
@@ -23,7 +23,7 @@ public:
 	FVisionTransmittanceAdmission Admission{};
 	FVisionTransmittanceLimits Limits{};
 	FVisionTransmittanceStats Stats{};
-	std::vector<FVisionTransmittanceBatch> Batches{};
+	RuntimeSupport::FBuffer<FVisionTransmittanceBatch> Batches{};
 
 private:
 	[[nodiscard]] FVisionRayResult JoinRay(
@@ -41,9 +41,9 @@ private:
 		const Foliage::FTransmittanceResult& A, const Foliage::FTransmittanceResult& B) noexcept;
 	static void Count(std::uint64_t& Counter) noexcept;
 
-	std::vector<FVisionSequence> Sequences{};
-	std::vector<FVisionRayResult> SolidScratch{};
-	std::vector<Foliage::FTransmittanceResult> MediaScratch{};
-	std::vector<Foliage::FTransmittanceQuery> QueryScratch{};
+	RuntimeSupport::FBuffer<FVisionSequence> Sequences{};
+	RuntimeSupport::FBuffer<FVisionRayResult> SolidScratch{};
+	RuntimeSupport::FBuffer<Foliage::FTransmittanceResult> MediaScratch{};
+	RuntimeSupport::FBuffer<Foliage::FTransmittanceQuery> QueryScratch{};
 };
 }

@@ -126,7 +126,7 @@ void FFoliageCookRecords::Write(const FFoliageCookedData& Data, FFoliageByteWrit
 	}
 }
 
-bool FFoliageCookRecords::ReadProfiles(FFoliageByteReader& Reader, std::vector<FFoliageProfile>& Profiles)
+bool FFoliageCookRecords::ReadProfiles(FFoliageByteReader& Reader, RuntimeSupport::FBuffer<FFoliageProfile>& Profiles)
 {
 	for (FFoliageProfile& Profile : Profiles)
 	{
@@ -149,7 +149,8 @@ bool FFoliageCookRecords::ReadProfiles(FFoliageByteReader& Reader, std::vector<F
 	return true;
 }
 
-bool FFoliageCookRecords::ReadInstances(FFoliageByteReader& Reader, std::vector<FFoliagePlacement>& Instances)
+bool FFoliageCookRecords::ReadInstances(
+	FFoliageByteReader& Reader, RuntimeSupport::FBuffer<FFoliagePlacement>& Instances)
 {
 	for (FFoliagePlacement& Placement : Instances)
 	{
@@ -165,7 +166,7 @@ bool FFoliageCookRecords::ReadInstances(FFoliageByteReader& Reader, std::vector<
 	return true;
 }
 
-bool FFoliageCookRecords::ReadTiles(FFoliageByteReader& Reader, std::vector<FFoliageTile>& Tiles)
+bool FFoliageCookRecords::ReadTiles(FFoliageByteReader& Reader, RuntimeSupport::FBuffer<FFoliageTile>& Tiles)
 {
 	for (FFoliageTile& Tile : Tiles)
 	{

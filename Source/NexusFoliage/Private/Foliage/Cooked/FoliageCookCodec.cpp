@@ -20,7 +20,7 @@ std::uint64_t FFoliageCookCodec::Hash(const std::span<const std::byte> Bytes) no
 	return Value;
 }
 
-void FFoliageCookCodec::Seal(std::vector<std::byte>& Bytes) noexcept
+void FFoliageCookCodec::Seal(FFoliageCookedBytes& Bytes) noexcept
 {
 	std::uint64_t Value = Hash(Bytes);
 	for (std::size_t Index = 0; Index < sizeof(Value); ++Index)
@@ -47,7 +47,7 @@ bool FFoliageCookCodec::SetOffsets(FFoliageCookLayout& L, const FFoliageCookLimi
 	return true;
 }
 
-void FFoliageCookCodec::WriteHeader(const FFoliageCookLayout& L, std::vector<std::byte>& Bytes)
+void FFoliageCookCodec::WriteHeader(const FFoliageCookLayout& L, FFoliageCookedBytes& Bytes)
 {
 	FFoliageByteWriter Writer(Bytes);
 	Writer.Write(FFoliageCookLayout::Magic);

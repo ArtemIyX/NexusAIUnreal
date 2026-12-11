@@ -1,8 +1,6 @@
 #include "Foliage/FoliageSnapshot.h"
 #include "Grid/FoliageGridBuild.h"
 #include "Grid/FoliageSnapshotStorage.h"
-#include <new>
-#include <stdexcept>
 #include <utility>
 
 namespace Nexus::Foliage
@@ -10,38 +8,30 @@ namespace Nexus::Foliage
 class FFoliageSnapshot::FAllocation final : public FFoliageSnapshot
 {
 public:
-	explicit FAllocation(std::shared_ptr<const FFoliageSnapshotStorage> Storage) noexcept
-		: FFoliageSnapshot(std::move(Storage))
-	{
-	}
+	FAllocation() noexcept { Storage = &Data; }
+
+	FFoliageSnapshotStorage Data;
 };
 
-FFoliageSnapshot::FFoliageSnapshot(std::shared_ptr<const FFoliageSnapshotStorage> Storage) noexcept
-	: Storage(std::move(Storage))
+EFoliageBuildStatus FFoliageSnapshot::Build(
+	const FFoliageSnapshotInput& Input, const FFoliageGridConfig& Config, FFoliageSnapshotHandle& Output) noexcept
 {
-}
-
-EFoliageBuildStatus FFoliageSnapshot::Build(const FFoliageSnapshotInput& Input, const FFoliageGridConfig& Config,
-	std::shared_ptr<const FFoliageSnapshot>& Output) noexcept
-{
-	try
-	{
-		std::shared_ptr<FFoliageSnapshotStorage> Pending = std::make_shared<FFoliageSnapshotStorage>();
-		const EFoliageBuildStatus Status = FFoliageGridBuild::Populate(Input, Config, *Pending);
-		if (Status != EFoliageBuildStatus::Ready)
-		{
-			return Status;
-		}
-		Output = std::make_shared<FAllocation>(std::move(Pending));
-	}
-	catch (const std::bad_alloc&)
+	constexpr std::size_t BaseBytes = RuntimeSupport::SharedAllocationSize<FAllocation>();
+	if (Config.MaxSnapshotBytes < BaseBytes)
 	{
 		return EFoliageBuildStatus::Capacity;
 	}
-	catch (const std::length_error&)
+	RuntimeSupport::TShared<FAllocation> Pending = RuntimeSupport::TryMakeShared<FAllocation>();
+	if (!Pending)
 	{
 		return EFoliageBuildStatus::Capacity;
 	}
+	const EFoliageBuildStatus Status = FFoliageGridBuild::Populate(Input, Config, Pending->Data, BaseBytes);
+	if (Status != EFoliageBuildStatus::Ready)
+	{
+		return Status;
+	}
+	Output = FFoliageSnapshotHandle(std::move(Pending));
 	return EFoliageBuildStatus::Ready;
 }
 

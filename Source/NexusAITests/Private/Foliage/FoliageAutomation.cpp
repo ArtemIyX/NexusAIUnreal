@@ -32,13 +32,18 @@ bool FFoliageModuleLinkTest::RunTest(const FString& /*Parameters*/)
 	{
 		return false;
 	}
+	const FFoliagePlacement Placement{1, 1, {5.0, 1.0, 0.0}};
+	const FFoliageTile Tile{0, 0, true};
 	FFoliageCookedData Data;
-	Data.Profiles = {Result.Profile};
-	Data.Placements = {{1, 1, {5.0, 1.0, 0.0}}};
-	Data.Tiles = {{0, 0, true}};
-	std::vector<std::byte> Bytes;
+	if (!TestTrue(TEXT("Prepare cooked fixture input"), Data.Profiles.TryAssign(&Result.Profile, &Result.Profile + 1)
+															&& Data.Placements.TryAssign(&Placement, &Placement + 1)
+															&& Data.Tiles.TryAssign(&Tile, &Tile + 1)))
+	{
+		return false;
+	}
+	FFoliageCookedBytes Bytes;
 	FFoliageCookedData Cooked;
-	std::shared_ptr<const FFoliageSnapshot> Snapshot;
+	FFoliageSnapshotHandle Snapshot;
 	if (!TestTrue(TEXT("Cooked binary seals into a snapshot in the DLL"),
 			FFoliageCook::Encode(Data, {}, Bytes) == EFoliageBuildStatus::Ready
 				&& FFoliageCook::Decode(Bytes, {}, Cooked) == EFoliageBuildStatus::Ready

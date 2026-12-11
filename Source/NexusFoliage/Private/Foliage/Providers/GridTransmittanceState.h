@@ -2,15 +2,15 @@
 
 #include "Foliage/GridTransmittancePort.h"
 #include "Providers/GridTransmittanceBatch.h"
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 #include <array>
-#include <vector>
 
 namespace Nexus::Foliage
 {
 class FGridTransmittanceState
 {
 public:
-	[[nodiscard]] bool Resize(const FGridTransmittanceConfig& Settings);
+	[[nodiscard]] bool Resize(const FGridTransmittanceConfig& Settings) noexcept;
 	[[nodiscard]] std::size_t Find(FFoliageSequence Ticket) const noexcept;
 	[[nodiscard]] bool CanRetain(const FFoliageSnapshot& NewSnapshot, std::size_t& Revisions) const noexcept;
 	[[nodiscard]] bool AreQueriesValid(std::span<const FTransmittanceQuery> Queries) noexcept;
@@ -19,10 +19,10 @@ public:
 
 	FGridTransmittanceConfig Config{};
 	FGridTransmittanceStats Stats{};
-	std::shared_ptr<const FFoliageSnapshot> Current{};
-	std::vector<FGridTransmittanceBatch> Batches{};
-	std::vector<FTransmittanceResult> Results{};
-	std::vector<FFoliageSequence> SequenceScratch{};
+	FFoliageSnapshotHandle Current{};
+	RuntimeSupport::FBuffer<FGridTransmittanceBatch> Batches{};
+	RuntimeSupport::FBuffer<FTransmittanceResult> Results{};
+	RuntimeSupport::FBuffer<FFoliageSequence> SequenceScratch{};
 
 private:
 	[[nodiscard]] bool HasPriorLease(std::size_t Index) const noexcept;

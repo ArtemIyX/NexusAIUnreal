@@ -9,11 +9,11 @@ class FFoliageCookCodec
 {
 public:
 	[[nodiscard]] static bool SetOffsets(FFoliageCookLayout& Layout, const FFoliageCookLimits& Limits) noexcept;
-	static void WriteHeader(const FFoliageCookLayout& Layout, std::vector<std::byte>& Bytes);
+	static void WriteHeader(const FFoliageCookLayout& Layout, FFoliageCookedBytes& Bytes);
 	[[nodiscard]] static EFoliageBuildStatus ReadHeader(
 		std::span<const std::byte> Bytes, const FFoliageCookLimits& Limits, FFoliageCookLayout& Layout) noexcept;
 
-	static void Seal(std::vector<std::byte>& Bytes) noexcept;
+	static void Seal(FFoliageCookedBytes& Bytes) noexcept;
 
 private:
 	[[nodiscard]] static std::uint64_t Hash(std::span<const std::byte> Bytes) noexcept;

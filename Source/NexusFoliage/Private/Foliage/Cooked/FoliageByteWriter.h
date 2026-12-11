@@ -1,17 +1,20 @@
 #pragma once
 
+#include "Foliage/Data/Structs/FoliageCookedData.h"
 #include "Foliage/Data/Structs/FoliageVector.h"
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
 namespace Nexus::Foliage
 {
 class FFoliageByteWriter
 {
 public:
-	explicit FFoliageByteWriter(std::vector<std::byte>& Bytes) noexcept : Bytes(Bytes) {}
+	explicit FFoliageByteWriter(FFoliageCookedBytes& Bytes) noexcept
+		: Bytes(Bytes)
+	{
+	}
 
 	template <typename T>
 	void Write(T Value)
@@ -36,6 +39,6 @@ public:
 	}
 
 private:
-	std::vector<std::byte>& Bytes;
+	FFoliageCookedBytes& Bytes;
 };
 }

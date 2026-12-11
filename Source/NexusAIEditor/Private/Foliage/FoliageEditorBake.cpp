@@ -94,7 +94,10 @@ EFoliageBuildStatus FFoliageEditorBake::Bake(const FFoliageEditorBakeRequest& R,
 	}
 	Pending.LocalCentreCentimetres = Geometry.Centre;
 	FFoliageCookedData Data;
-	Data.Profiles.push_back(Pending.Fit.Profile);
+	if (!Data.Profiles.TryAssign(&Pending.Fit.Profile, &Pending.Fit.Profile + 1))
+	{
+		return EFoliageBuildStatus::Capacity;
+	}
 	const EFoliageBuildStatus Encoded = FFoliageCook::Encode(Data, {}, Pending.CookedProfile);
 	if (Encoded == EFoliageBuildStatus::Ready)
 	{

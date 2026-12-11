@@ -39,6 +39,7 @@ public class NexusAI : ModuleRules
 				"Slate",
 				"SlateCore",
 				"NexusFoliage",
+				"NexusRuntimeSupport",
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);

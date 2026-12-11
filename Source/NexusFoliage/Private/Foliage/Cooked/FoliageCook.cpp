@@ -3,15 +3,14 @@
 #include "Cooked/FoliageByteWriter.h"
 #include "Cooked/FoliageCookCodec.h"
 #include "Cooked/FoliageCookRecords.h"
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 #include <limits>
-#include <new>
-#include <stdexcept>
 #include <utility>
 
 namespace Nexus::Foliage
 {
 EFoliageBuildStatus FFoliageCook::Encode(
-	const FFoliageCookedData& Data, const FFoliageCookLimits& Limits, std::vector<std::byte>& Output) noexcept
+	const FFoliageCookedData& Data, const FFoliageCookLimits& Limits, FFoliageCookedBytes& Output) noexcept
 {
 	constexpr std::uint32_t MaxCount = std::numeric_limits<std::uint32_t>::max();
 	if (Data.Profiles.size() > MaxCount || Data.Placements.size() > MaxCount || Data.Tiles.size() > MaxCount)
@@ -25,30 +24,29 @@ EFoliageBuildStatus FFoliageCook::Encode(
 	{
 		return EFoliageBuildStatus::Capacity;
 	}
-	try
-	{
-		FFoliageCookedData Sorted = Data;
-		FFoliageCookRecords::Sort(Sorted);
-		if (!FFoliageCookRecords::Validate(Sorted))
-		{
-			return EFoliageBuildStatus::InvalidInput;
-		}
-		std::vector<std::byte> Bytes;
-		Bytes.reserve(Layout.End);
-		FFoliageCookCodec::WriteHeader(Layout, Bytes);
-		FFoliageByteWriter Writer(Bytes);
-		FFoliageCookRecords::Write(Sorted, Writer);
-		FFoliageCookCodec::Seal(Bytes);
-		Output = std::move(Bytes);
-	}
-	catch (const std::bad_alloc&)
+	FFoliageCookedData Sorted;
+	Sorted.Layout = Data.Layout;
+	if (!Sorted.Profiles.TryCopy(Data.Profiles) || !Sorted.Placements.TryCopy(Data.Placements)
+		|| !Sorted.Tiles.TryCopy(Data.Tiles))
 	{
 		return EFoliageBuildStatus::Capacity;
 	}
-	catch (const std::length_error&)
+	FFoliageCookRecords::Sort(Sorted);
+	if (!FFoliageCookRecords::Validate(Sorted))
+	{
+		return EFoliageBuildStatus::InvalidInput;
+	}
+	FFoliageCookedBytes Bytes;
+	if (!Bytes.TryReserve(Layout.End))
 	{
 		return EFoliageBuildStatus::Capacity;
 	}
+	FFoliageCookCodec::WriteHeader(Layout, Bytes);
+	FFoliageByteWriter Writer(Bytes);
+	FFoliageCookRecords::Write(Sorted, Writer);
+	NEXUS_CHECKF(Bytes.size() == Layout.End, "Foliage cook layout must match encoded size");
+	FFoliageCookCodec::Seal(Bytes);
+	Output = std::move(Bytes);
 	return EFoliageBuildStatus::Ready;
 }
 
@@ -61,32 +59,23 @@ EFoliageBuildStatus FFoliageCook::Decode(const std::span<const std::byte> Bytes,
 	{
 		return Status;
 	}
-	try
-	{
-		FFoliageCookedData Decoded;
-		Decoded.Layout = Layout.Grid;
-		Decoded.Profiles.resize(Layout.ProfileCount);
-		Decoded.Placements.resize(Layout.InstanceCount);
-		Decoded.Tiles.resize(Layout.TileCount);
-		FFoliageByteReader Profiles(Bytes.subspan(Layout.ProfileOffset, Layout.InstanceOffset - Layout.ProfileOffset));
-		FFoliageByteReader Instances(Bytes.subspan(Layout.InstanceOffset, Layout.TileOffset - Layout.InstanceOffset));
-		FFoliageByteReader Tiles(Bytes.subspan(Layout.TileOffset));
-		if (!FFoliageCookRecords::ReadProfiles(Profiles, Decoded.Profiles)
-			|| !FFoliageCookRecords::ReadInstances(Instances, Decoded.Placements)
-			|| !FFoliageCookRecords::ReadTiles(Tiles, Decoded.Tiles) || !FFoliageCookRecords::Validate(Decoded))
-		{
-			return EFoliageBuildStatus::CorruptData;
-		}
-		Output = std::move(Decoded);
-	}
-	catch (const std::bad_alloc&)
+	FFoliageCookedData Decoded;
+	Decoded.Layout = Layout.Grid;
+	if (!Decoded.Profiles.TryResize(Layout.ProfileCount) || !Decoded.Placements.TryResize(Layout.InstanceCount)
+		|| !Decoded.Tiles.TryResize(Layout.TileCount))
 	{
 		return EFoliageBuildStatus::Capacity;
 	}
-	catch (const std::length_error&)
+	FFoliageByteReader Profiles(Bytes.subspan(Layout.ProfileOffset, Layout.InstanceOffset - Layout.ProfileOffset));
+	FFoliageByteReader Instances(Bytes.subspan(Layout.InstanceOffset, Layout.TileOffset - Layout.InstanceOffset));
+	FFoliageByteReader Tiles(Bytes.subspan(Layout.TileOffset));
+	if (!FFoliageCookRecords::ReadProfiles(Profiles, Decoded.Profiles)
+		|| !FFoliageCookRecords::ReadInstances(Instances, Decoded.Placements)
+		|| !FFoliageCookRecords::ReadTiles(Tiles, Decoded.Tiles) || !FFoliageCookRecords::Validate(Decoded))
 	{
-		return EFoliageBuildStatus::Capacity;
+		return EFoliageBuildStatus::CorruptData;
 	}
+	Output = std::move(Decoded);
 	return EFoliageBuildStatus::Ready;
 }
 }

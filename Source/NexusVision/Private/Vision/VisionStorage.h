@@ -11,7 +11,7 @@
 #include "Vision/Data/Structs/VisionRayResult.h"
 #include "Vision/Data/Structs/VisionTransition.h"
 #include <array>
-#include <vector>
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 namespace Nexus::Vision
 {
@@ -21,7 +21,7 @@ struct FCandidateView;
 class FVisionStorage
 {
 public:
-	[[nodiscard]] EVisionStatus Prepare(const FVisionProfile& Settings);
+	[[nodiscard]] EVisionStatus Prepare(const FVisionProfile& Settings) noexcept;
 	[[nodiscard]] EVisionStatus ValidateFrame(const FVisionFrame& Frame, const IVisionRayPort& Port) const noexcept;
 	void Gather(const FVisionFrame& Frame) noexcept;
 	void Select(const FVisionFrame& Frame) noexcept;
@@ -40,15 +40,16 @@ public:
 	std::size_t ReservedBytes = 0;
 	IVisionRayPort* BoundPort = nullptr;
 	bool bIsShuttingDown = false;
-	std::vector<FVisionObservation> Observations;
-	std::vector<FVisionTransition> Transitions;
+	RuntimeSupport::FBuffer<FVisionObservation> Observations;
+	RuntimeSupport::FBuffer<FVisionTransition> Transitions;
 
 private:
 	static constexpr std::size_t StageSteps = 4;
 	static constexpr std::size_t MaxTransitionsPerPair = StageSteps * 2 + 2;
 
 	[[nodiscard]] static bool IsValidProfile(const FVisionProfile& Settings) noexcept;
-	[[nodiscard]] bool ResizeStorage();
+	[[nodiscard]] EVisionStatus ResizeStorage() noexcept;
+	[[nodiscard]] bool AllocateStorage(std::size_t Rows, std::size_t Events, std::size_t RayStorage) noexcept;
 	[[nodiscard]] static bool IsValidObserver(const FVisionObserver& Observer) noexcept;
 	[[nodiscard]] bool EvaluateCandidate(
 		FCandidate& Candidate, const FCandidateView& View, const FVisionTarget& Target) const noexcept;
@@ -91,18 +92,18 @@ private:
 	std::array<double, 3> Cosines{};
 	std::size_t CandidateStride = 0;
 	std::size_t InFlightHighWater = 0;
-	std::vector<FCandidate> Gathered;
-	std::vector<FCandidate> Top;
-	std::vector<std::size_t> TopCounts;
-	std::vector<FCandidate> Selected;
-	std::vector<FVisPair> Pairs;
-	std::vector<std::size_t> Active;
-	std::vector<std::size_t> Free;
-	std::vector<FRayDue> Due;
-	std::vector<std::size_t> BatchOrder;
-	std::vector<std::size_t> FreeBatches;
-	std::vector<FBatchSlot> Batches;
-	std::vector<FVisionRayRequest> Requests;
-	std::vector<FVisionRayResult> ResultScratch;
+	RuntimeSupport::FBuffer<FCandidate> Gathered;
+	RuntimeSupport::FBuffer<FCandidate> Top;
+	RuntimeSupport::FBuffer<std::size_t> TopCounts;
+	RuntimeSupport::FBuffer<FCandidate> Selected;
+	RuntimeSupport::FBuffer<FVisPair> Pairs;
+	RuntimeSupport::FBuffer<std::size_t> Active;
+	RuntimeSupport::FBuffer<std::size_t> Free;
+	RuntimeSupport::FBuffer<FRayDue> Due;
+	RuntimeSupport::FBuffer<std::size_t> BatchOrder;
+	RuntimeSupport::FBuffer<std::size_t> FreeBatches;
+	RuntimeSupport::FBuffer<FBatchSlot> Batches;
+	RuntimeSupport::FBuffer<FVisionRayRequest> Requests;
+	RuntimeSupport::FBuffer<FVisionRayResult> ResultScratch;
 };
 }

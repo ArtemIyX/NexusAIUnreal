@@ -2,8 +2,6 @@
 #include "Grid/FoliageSnapshotStorage.h"
 #include <algorithm>
 #include <limits>
-#include <new>
-#include <stdexcept>
 
 namespace Nexus::Foliage
 {
@@ -61,18 +59,8 @@ void FFoliageDirectCells::Build(FFoliageSnapshotStorage& Storage, const std::siz
 	{
 		Used += Reserve(Storage, Range, Used, Capacity);
 	}
-	std::vector<std::uint32_t> Lookup;
-	try
-	{
-		Lookup.resize(Used);
-	}
-	catch (const std::bad_alloc&)
-	{
-	}
-	catch (const std::length_error&)
-	{
-	}
-	if (Lookup.size() != Used || Lookup.capacity() > Capacity)
+	RuntimeSupport::FBuffer<std::uint32_t> Lookup;
+	if (!Lookup.TryResize(Used) || Lookup.capacity() > Capacity)
 	{
 		for (FFoliageTileCellRange& Range : Storage.TileCellRanges)
 		{

@@ -2,6 +2,7 @@
 #include "Foliage/FoliageSnapshot.h"
 #include "Vision/Integration/VisionTransmittancePort.h"
 #include "AttentionAllocationProbe.h"
+#include "NexusRuntimeSupport/FallibleAllocation.h"
 #include "FoliageBenchmarkMedia.h"
 #include "FoliageBenchmarkScenario.h"
 #include "FoliageBenchmarkSolid.h"
@@ -32,7 +33,7 @@ public:
 		FFoliageBenchmarkSolid Solid(Fixture.Port);
 		FFoliageBenchmarkMedia Media(Replay);
 		FVisionTransmittancePort Port;
-		std::shared_ptr<const FFoliageSnapshot> Snapshot;
+		FFoliageSnapshotHandle Snapshot;
 		FGridTransmittanceConfig Provider;
 		Provider.bHasBatchReuse = bHasBatchReuse;
 		Provider.MaxOutstandingBatches = Fixture.Profile.Limits.MaxOutstandingBatches;
@@ -59,6 +60,7 @@ public:
 		std::size_t Deferred = 0;
 		FVisionTimeUs OldestDueUs = 0;
 		const std::size_t Before = FAttentionAllocationProbe::GetCount();
+		const std::size_t BeforeFallible = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
 		for (std::size_t I = 0; I < SampleCount; ++I)
 		{
 			const FVisionFrameId Id = I + 1;
@@ -98,7 +100,8 @@ public:
 			Values[6][I] = Total;
 		}
 		Drain(Fixture.Vision, Port);
-		const std::size_t Allocations = FAttentionAllocationProbe::GetCount() - Before;
+		const std::size_t Allocations = FAttentionAllocationProbe::GetCount() - Before
+									  + (RuntimeSupport::FFallibleAllocation::AllocationAttempts() - BeforeFallible);
 		const FGridTransmittanceStats Work = Media.Grid.GetStats();
 		const FVisionTransmittanceStats Join = Port.GetStats();
 		const FFoliageSnapshotStats Storage = Snapshot->GetStats();
@@ -160,8 +163,7 @@ private:
 		}
 	}
 
-	[[nodiscard]] static bool PrepareSnapshot(
-		const FFoliageBenchmarkScenario& S, std::shared_ptr<const FFoliageSnapshot>& Snapshot)
+	[[nodiscard]] static bool PrepareSnapshot(const FFoliageBenchmarkScenario& S, FFoliageSnapshotHandle& Snapshot)
 	{
 		const std::array<FFoliageBakeSample, 5> Fit = FFoliageBushFixture::FitSamples();
 		const std::array<FFoliageBakeSample, 3> Holdout = FFoliageBushFixture::HoldoutSamples();

@@ -53,8 +53,8 @@ const FFoliageTile* FFoliageGridIndex::FindTileAt(
 	const FFoliageSnapshotStorage& Storage, const std::int32_t X, const std::int32_t Y) noexcept
 {
 	const FFoliageTile Key{X, Y};
-	const std::vector<FFoliageTile>& Tiles = Storage.Scene.Tiles;
-	const std::vector<FFoliageTile>::const_iterator Found =
+	const RuntimeSupport::FBuffer<FFoliageTile>& Tiles = Storage.Scene.Tiles;
+	const RuntimeSupport::FBuffer<FFoliageTile>::const_iterator Found =
 		std::lower_bound(Tiles.begin(), Tiles.end(), Key, FFoliageCookRecords::TileLess);
 	return Found != Tiles.end() && Found->X == Key.X && Found->Y == Key.Y ? &*Found : nullptr;
 }

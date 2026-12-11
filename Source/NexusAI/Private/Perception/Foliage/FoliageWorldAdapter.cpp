@@ -100,7 +100,7 @@ EFoliageBuildStatus FFoliageWorldAdapter::Publish(const FFoliageWorldPublication
 	{
 		return EFoliageBuildStatus::InvalidInput;
 	}
-	std::shared_ptr<const FFoliageSnapshot> Snapshot;
+	FFoliageSnapshotHandle Snapshot;
 	const EFoliageBuildStatus Built = FFoliageSnapshot::Build(MakeInput(W, Placements, Media), Config, Snapshot);
 	if (Built != EFoliageBuildStatus::Ready)
 	{

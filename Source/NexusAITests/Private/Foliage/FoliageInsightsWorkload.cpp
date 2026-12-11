@@ -56,8 +56,8 @@ bool FFoliageInsightsWorkload::RunTest(const FString& /*Parameters*/)
 	FFoliageGridConfig Grid;
 	Grid.TileSideCells = 4;
 	Grid.bHasFarCellAverages = true;
-	std::shared_ptr<const FFoliageSnapshot> Snapshot;
-	std::shared_ptr<const FFoliageSnapshot> Replacement;
+	FFoliageSnapshotHandle Snapshot;
+	FFoliageSnapshotHandle Replacement;
 	FVisionProfile Profile;
 	FVision Vision;
 	Vision::Tests::FVisionAutomationPort Solid(Profile.Limits.MaxRaysPerFrame);

@@ -62,8 +62,8 @@ EFoliageBuildStatus FFoliageGridReferences::Preflight(FFoliageSnapshotStorage& S
 	{
 		FFoliageProfile Key;
 		Key.Key = S.Scene.Placements[Index].ProfileKey;
-		const std::vector<FFoliageProfile>::const_iterator Profile = std::lower_bound(
-			S.Scene.Profiles.cbegin(), S.Scene.Profiles.cend(), Key, FFoliageCookRecords::ProfileLess);
+		const RuntimeSupport::FBuffer<FFoliageProfile>::const_iterator Profile =
+			std::lower_bound(S.Scene.Profiles.cbegin(), S.Scene.Profiles.cend(), Key, FFoliageCookRecords::ProfileLess);
 		const std::size_t ProfileIndex = static_cast<std::size_t>(Profile - S.Scene.Profiles.cbegin());
 		S.PreparedInstances[Index] = {ProfileIndex, GetDirectionGroup(S, Index, ProfileIndex)};
 
@@ -202,7 +202,10 @@ EFoliageBuildStatus FFoliageGridReferences::Build(const FFoliageGridConfig& C, F
 	{
 		return Status;
 	}
-	S.References.reserve(ReferenceLimit - Remaining);
+	if (!S.References.TryReserve(ReferenceLimit - Remaining))
+	{
+		return EFoliageBuildStatus::Capacity;
+	}
 	AddReferences(S);
 	const std::size_t CellCount = CountCells(S);
 	if (S.References.capacity() > Free / sizeof(FFoliageCellReference))
@@ -214,7 +217,10 @@ EFoliageBuildStatus FFoliageGridReferences::Build(const FFoliageGridConfig& C, F
 	{
 		return EFoliageBuildStatus::Capacity;
 	}
-	S.Cells.reserve(CellCount);
+	if (!S.Cells.TryReserve(CellCount))
+	{
+		return EFoliageBuildStatus::Capacity;
+	}
 	AddCells(S);
 	return EFoliageBuildStatus::Ready;
 }

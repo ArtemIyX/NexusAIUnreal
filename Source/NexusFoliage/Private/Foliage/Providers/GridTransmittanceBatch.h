@@ -1,18 +1,16 @@
 #pragma once
 
+#include "Foliage/FoliageSnapshotHandle.h"
 #include "Foliage/FoliageTypes.h"
 #include <cstddef>
-#include <memory>
 
 namespace Nexus::Foliage
 {
-class FFoliageSnapshot;
-
 struct FGridTransmittanceBatch
 {
 	FFoliageSequence Ticket = 0;
 	std::size_t Count = 0;
-	std::shared_ptr<const FFoliageSnapshot> Snapshot;
+	FFoliageSnapshotHandle Snapshot;
 	bool bIsCancelling = false;
 };
 }

@@ -1,6 +1,7 @@
 #include "Foliage/FoliageSnapshot.h"
 #include "Foliage/GridTransmittancePort.h"
 #include "AttentionAllocationProbe.h"
+#include "NexusRuntimeSupport/FallibleAllocation.h"
 #include <array>
 #include <iostream>
 
@@ -12,7 +13,7 @@ public:
 	[[nodiscard]] static bool ReusePreservesBudget()
 	{
 		const FFoliageTile Tile{0, 0, false, 0.5};
-		std::shared_ptr<const FFoliageSnapshot> Snapshot;
+		FFoliageSnapshotHandle Snapshot;
 		FGridTransmittanceConfig Config;
 		Config.MaxOutstandingBatches = 1;
 		Config.MaxQueriesPerBatch = 3;
@@ -42,8 +43,8 @@ public:
 	{
 		using Nexus::Attention::Tests::FAttentionAllocationProbe;
 		FFoliageTile Tile{0, 0, true};
-		std::shared_ptr<const FFoliageSnapshot> Old;
-		std::shared_ptr<const FFoliageSnapshot> Replacement;
+		FFoliageSnapshotHandle Old;
+		FFoliageSnapshotHandle Replacement;
 		if (FFoliageSnapshot::Build({1, {}, {}, std::span(&Tile, 1)}, {}, Old) != EFoliageBuildStatus::Ready
 			|| FFoliageSnapshot::Build({2, {}, {}, std::span(&Tile, 1)}, {}, Replacement) != EFoliageBuildStatus::Ready
 			|| !FAttentionAllocationProbe::Calibrate())
@@ -62,7 +63,7 @@ public:
 		}
 
 		const std::size_t Before = FAttentionAllocationProbe::GetCount();
-		const std::weak_ptr<const FFoliageSnapshot> Previous = Old;
+		const std::size_t BeforeFallible = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
 		Old.reset();
 		std::array<FTransmittanceQuery, 2> Queries{{{1, 1, 0, {0.1, 0, 0}, {0.9, 0, 0}},
 			{2, 1, 0, {0.1, 0, 0}, {0.9, 0, 0}}}};
@@ -76,20 +77,21 @@ public:
 		Queries[0].Sequence = 99;
 		Grid.RequestCancel(1);
 		Grid.RequestCancel(1);
-		if (Grid.Publish(Replacement) != EFoliageBuildStatus::Capacity || Previous.expired()
+		if (Grid.Publish(Replacement) != EFoliageBuildStatus::Capacity
 			|| Grid.Poll(1, {}).Status != ETransmittancePollStatus::Cancelled
 			|| Grid.Publish(Replacement) != EFoliageBuildStatus::Capacity
 			|| Grid.Poll(2, std::span(Results).first(1)).Status != ETransmittancePollStatus::Pending
-			|| Grid.Poll(2, Results).Status != ETransmittancePollStatus::Complete
-			|| !CheckOutput(Results) || Grid.Publish(Replacement) != EFoliageBuildStatus::Ready)
+			|| Grid.Poll(2, Results).Status != ETransmittancePollStatus::Complete || !CheckOutput(Results)
+			|| Grid.Publish(Replacement) != EFoliageBuildStatus::Ready)
 		{
 			return false;
 		}
 		Queries[0].Sequence = Queries[1].Sequence;
 		const FGridTransmittanceStats Stats = Grid.GetStats();
-		return Previous.expired() && Grid.Submit(2, Queries) == ETransmittanceSubmitStatus::InvalidInput
-			&& Stats.Outstanding == 0 && Stats.Cancelled == 2 && Stats.BudgetExhausted == 2
-			&& Stats.PeakRetainedRevisions == 1 && FAttentionAllocationProbe::GetCount() == Before;
+		return Grid.Submit(2, Queries) == ETransmittanceSubmitStatus::InvalidInput && Stats.Outstanding == 0
+			&& Stats.Cancelled == 2 && Stats.BudgetExhausted == 2 && Stats.PeakRetainedRevisions == 1
+			&& FAttentionAllocationProbe::GetCount() == Before
+			&& RuntimeSupport::FFallibleAllocation::AllocationAttempts() == BeforeFallible;
 	}
 
 private:

@@ -7,7 +7,6 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
-#include <stdexcept>
 
 namespace Nexus::Vision
 {
@@ -77,16 +76,17 @@ bool FVisionStorage::IsValidProfile(const FVisionProfile& Settings) noexcept
 	return Settings.MaxInitialRefreshDelayUs <= FVisionMath::MaxSimulationUs;
 }
 
-bool FVisionStorage::ResizeStorage()
+EVisionStatus FVisionStorage::ResizeStorage() noexcept
 {
 	const FVisionLimits& Limits = Profile.Limits;
 	// Each row retains at most K and cannot retain more entries than the visit budget.
 	CandidateStride = std::min(std::max(Profile.NearCandidates, Profile.FarCandidates), Limits.MaxCandidateVisits);
 	const std::size_t Max = Limits.MaxReservedBytes;
+	constexpr std::size_t BufferByteLimit = RuntimeSupport::FBuffer<std::byte>::max_size();
 	if (Max < sizeof(FVisionStorage) || Limits.MaxObservers > Max / CandidateStride
 		|| Limits.MaxPairs > Max / MaxTransitionsPerPair || Limits.MaxOutstandingBatches > Max / Limits.MaxRaysPerFrame)
 	{
-		return false;
+		return EVisionStatus::CapacityExceeded;
 	}
 	const std::size_t Rows = Limits.MaxObservers * CandidateStride;
 	const std::size_t Events = Limits.MaxPairs * MaxTransitionsPerPair;
@@ -99,39 +99,28 @@ bool FVisionStorage::ResizeStorage()
 		sizeof(std::size_t), sizeof(std::size_t), sizeof(FBatchSlot), sizeof(FVisionRayRequest),
 		sizeof(FVisionRayResult), sizeof(FVisionTransition)};
 	std::size_t Available = Max - sizeof(FVisionStorage);
-	if (Limits.MaxPairs > Available / sizeof(FVisionObservation))
+	if (Limits.MaxPairs > Available / sizeof(FVisionObservation) || Limits.MaxPairs > Observations.max_size())
 	{
-		return false;
+		return EVisionStatus::CapacityExceeded;
 	}
 	Available -= Limits.MaxPairs * sizeof(FVisionObservation);
 	for (std::size_t Index = 0; Index < Sizes.size(); ++Index)
 	{
-		if (Counts[Index] > Available / Sizes[Index])
+		if (Counts[Index] > std::min(Available, BufferByteLimit) / Sizes[Index])
 		{
-			return false;
+			return EVisionStatus::CapacityExceeded;
 		}
 		Available -= Counts[Index] * Sizes[Index];
 	}
 
-	Gathered.reserve(Limits.MaxCandidateVisits);
-	Top.resize(Rows);
-	TopCounts.resize(Limits.MaxObservers);
-	Selected.reserve(Rows);
-	Pairs.resize(Limits.MaxPairs);
-	Active.reserve(Limits.MaxPairs);
-	Free.reserve(Limits.MaxPairs);
-	Due.reserve(Limits.MaxPairs);
-	BatchOrder.reserve(Limits.MaxOutstandingBatches);
-	FreeBatches.reserve(Limits.MaxOutstandingBatches);
-	Batches.resize(Limits.MaxOutstandingBatches);
+	if (!AllocateStorage(Rows, Events, RayStorage))
+	{
+		return EVisionStatus::AllocationFailure;
+	}
 	for (std::size_t Count = Limits.MaxOutstandingBatches; Count > 0; --Count)
 	{
 		FreeBatches.push_back(Count - 1);
 	}
-	Requests.resize(RayStorage);
-	ResultScratch.resize(Limits.MaxRaysPerFrame);
-	Transitions.reserve(Events);
-	Observations.reserve(Limits.MaxPairs);
 	for (std::size_t Count = Limits.MaxPairs; Count > 0; --Count)
 	{
 		Free.push_back(Count - 1);
@@ -143,31 +132,45 @@ bool FVisionStorage::ResizeStorage()
 	Available = Max - sizeof(FVisionStorage);
 	if (Observations.capacity() > Available / sizeof(FVisionObservation))
 	{
-		return false;
+		return EVisionStatus::CapacityExceeded;
 	}
 	Available -= Observations.capacity() * sizeof(FVisionObservation);
 	for (std::size_t Index = 0; Index < Sizes.size(); ++Index)
 	{
 		if (Counts[Index] > Available / Sizes[Index])
 		{
-			return false;
+			return EVisionStatus::CapacityExceeded;
 		}
 		Available -= Counts[Index] * Sizes[Index];
 	}
 	ReservedBytes = Max - Available;
-	return true;
+	return EVisionStatus::Ok;
 }
 
-EVisionStatus FVisionStorage::Prepare(const FVisionProfile& Settings)
+bool FVisionStorage::AllocateStorage(
+	const std::size_t Rows, const std::size_t Events, const std::size_t RayStorage) noexcept
+{
+	const FVisionLimits& Limits = Profile.Limits;
+	return Gathered.TryReserve(Limits.MaxCandidateVisits) && Top.TryResize(Rows)
+		&& TopCounts.TryResize(Limits.MaxObservers) && Selected.TryReserve(Rows) && Pairs.TryResize(Limits.MaxPairs)
+		&& Active.TryReserve(Limits.MaxPairs) && Free.TryReserve(Limits.MaxPairs) && Due.TryReserve(Limits.MaxPairs)
+		&& BatchOrder.TryReserve(Limits.MaxOutstandingBatches) && FreeBatches.TryReserve(Limits.MaxOutstandingBatches)
+		&& Batches.TryResize(Limits.MaxOutstandingBatches) && Requests.TryResize(RayStorage)
+		&& ResultScratch.TryResize(Limits.MaxRaysPerFrame) && Transitions.TryReserve(Events)
+		&& Observations.TryReserve(Limits.MaxPairs);
+}
+
+EVisionStatus FVisionStorage::Prepare(const FVisionProfile& Settings) noexcept
 {
 	if (!IsValidProfile(Settings))
 	{
 		return EVisionStatus::InvalidInput;
 	}
 	Profile = Settings;
-	if (!ResizeStorage())
+	const EVisionStatus StorageStatus = ResizeStorage();
+	if (StorageStatus != EVisionStatus::Ok)
 	{
-		return EVisionStatus::CapacityExceeded;
+		return StorageStatus;
 	}
 	constexpr double DegreesToRadians = std::numbers::pi_v<double> / 180.0;
 	for (std::size_t Index = 0; Index < Cosines.size(); ++Index)

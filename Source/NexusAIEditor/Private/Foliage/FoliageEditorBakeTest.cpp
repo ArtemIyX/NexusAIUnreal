@@ -12,6 +12,7 @@
 #include "MeshDescription.h"
 #include "StaticMeshAttributes.h"
 #include "UObject/Package.h"
+#include <algorithm>
 #include <limits>
 
 namespace Nexus::Foliage
@@ -97,7 +98,7 @@ bool FFoliageEditorBakeTest::RunTest(const FString& /*Parameters*/)
 	if (!TestTrue(TEXT("Repeated editor bake emits identical decodable data"),
 			FFoliageEditorBake::Bake(Request, First) == EFoliageBuildStatus::Ready
 				&& FFoliageEditorBake::Bake(Request, Second) == EFoliageBuildStatus::Ready
-				&& First.CookedProfile == Second.CookedProfile
+				&& std::ranges::equal(First.CookedProfile, Second.CookedProfile)
 				&& FFoliageCook::Decode(First.CookedProfile, {}, Decoded) == EFoliageBuildStatus::Ready
 				&& Decoded.Profiles.size() == 1 && Decoded.Profiles.front().SigmaLow > 0.0))
 	{
@@ -106,7 +107,7 @@ bool FFoliageEditorBakeTest::RunTest(const FString& /*Parameters*/)
 	Request.Authored.RadiiMetres.X = std::numeric_limits<double>::infinity();
 	return TestTrue(TEXT("Reject a non-finite shape before sampling and preserve the last cook"),
 		FFoliageEditorBake::Bake(Request, Second) == EFoliageBuildStatus::InvalidInput
-			&& First.CookedProfile == Second.CookedProfile);
+			&& std::ranges::equal(First.CookedProfile, Second.CookedProfile));
 }
 }
 #endif
