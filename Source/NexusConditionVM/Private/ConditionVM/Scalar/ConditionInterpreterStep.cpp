@@ -76,7 +76,7 @@ FConditionEvalDiagnostic FConditionInterpreter::Step(
 		case EConditionOpcode::Return:
 			break;
 		case EConditionOpcode::Invalid:
-			assert(false);
+			NEXUS_CHECKF(false, "Unexpected condition bytecode operation");
 			return {EConditionEvalError::UnpreparedProgram};
 	}
 	return {};

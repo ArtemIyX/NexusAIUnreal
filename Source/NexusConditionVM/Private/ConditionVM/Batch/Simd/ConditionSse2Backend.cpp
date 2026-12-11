@@ -3,7 +3,7 @@
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
 #include "ConditionWidthStaging.h"
 
-#include <cassert>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 #include <emmintrin.h>
 #include <limits>
 
@@ -71,7 +71,7 @@ public:
 			case EConditionOpcode::CompareNotEqual:
 				return Invert(_mm_cmpeq_epi32(Left, Right));
 			default:
-				assert(false);
+				NEXUS_CHECKF(false, "Unexpected condition bytecode operation");
 				return _mm_setzero_si128();
 		}
 	}
@@ -96,7 +96,7 @@ public:
 			case EConditionOpcode::CompareNotEqual:
 				return _mm_castps_si128(_mm_cmpneq_ps(Left, Right));
 			default:
-				assert(false);
+				NEXUS_CHECKF(false, "Unexpected condition bytecode operation");
 				return _mm_setzero_si128();
 		}
 	}
@@ -121,7 +121,7 @@ public:
 			case EConditionOpcode::Max:
 				return Blend(LeftBits, RightBits, _mm_castps_si128(_mm_cmplt_ps(Left, Right)));
 			default:
-				assert(false);
+				NEXUS_CHECKF(false, "Unexpected condition bytecode operation");
 				return LeftBits;
 		}
 	}

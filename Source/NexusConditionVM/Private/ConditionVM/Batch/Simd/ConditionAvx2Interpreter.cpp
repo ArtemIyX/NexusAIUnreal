@@ -11,7 +11,7 @@
 
 #include <array>
 #include <bit>
-#include <cassert>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 #include <cstdint>
 #include <cstring>
 
@@ -30,7 +30,7 @@ NEXUSCONDITIONVM_AVX2_ENTRY FConditionBatchPacket::FMask FConditionBatchBackend:
 	}
 #else
 	FConditionAvx2Interpreter Interpreter;
-	assert(bIsBranchless);
+	NEXUS_CHECKF(bIsBranchless, "Packet interpreter requires branchless bytecode");
 	static_cast<void>(bIsBranchless);
 #endif
 	return Interpreter.Evaluate(Instructions, Inputs, OutWords);
@@ -45,7 +45,7 @@ NEXUSCONDITIONVM_AVX2_TARGET FConditionBatchPacket::FMask FConditionAvx2Interpre
 		const FConditionInstruction& Instruction = Instructions[Index];
 		if (Instruction.Opcode == EConditionOpcode::Return)
 		{
-			assert(Stack.HasOneValue());
+			NEXUS_CHECKF(Stack.HasOneValue(), "Condition result requires one stack value");
 			const __m256i Result = Stack.GetTop();
 			std::memcpy(OutWords.data(), &Result, sizeof(Result));
 #if NEXUSCONDITIONVM_USE_BOUND_BYTES
@@ -84,7 +84,7 @@ NEXUSCONDITIONVM_AVX2_TARGET FConditionBatchPacket::FMask FConditionAvx2Interpre
 		const FConditionInstruction& Instruction = Instructions[Index];
 		if (Instruction.Opcode == EConditionOpcode::Return)
 		{
-			assert(Stack.HasOneValue());
+			NEXUS_CHECKF(Stack.HasOneValue(), "Condition result requires one stack value");
 			const __m256i Result = Stack.GetTop();
 			std::memcpy(OutWords.data(), &Result, sizeof(Result));
 			return FConditionBatchPacket::AllLanes ^ ActiveLanes;
@@ -141,7 +141,7 @@ NEXUSCONDITIONVM_AVX2_ENTRY FConditionBatchPacket::FMask FConditionAvx2Interpret
 		{
 			case EConditionOpcode::Return:
 			{
-				assert(Instruction.EntryDepth == 1);
+				NEXUS_CHECKF(Instruction.EntryDepth == 1, "Condition return requires one stack value");
 				const __m256i Result = MaskedStack.GetTop();
 				std::memcpy(OutWords.data(), &Result, sizeof(Result));
 				return FConditionBatchPacket::AllLanes ^ ActiveLanes;

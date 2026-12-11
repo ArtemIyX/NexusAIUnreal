@@ -5,7 +5,7 @@
 #include "ConditionVM/Bytecode/ConditionInstruction.h"
 
 #include <bit>
-#include <cassert>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 #include <cstdint>
 
 namespace Nexus::ConditionVM
@@ -72,7 +72,7 @@ NEXUSCONDITIONVM_AVX2_INLINE __m256i FConditionAvx2Interpreter::FinishPair(
 		case EConditionBatchFusion::None:
 			break;
 	}
-	assert(false);
+	NEXUS_CHECKF(false, "Unexpected condition bytecode operation");
 	return _mm256_setzero_si256();
 }
 

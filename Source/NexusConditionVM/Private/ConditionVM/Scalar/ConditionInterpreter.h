@@ -5,7 +5,7 @@
 #include "ConditionVM/Data/Structs/ConditionTraceResult.h"
 
 #include <array>
-#include <cassert>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 #include <span>
 
 namespace Nexus::ConditionVM
@@ -42,14 +42,14 @@ private:
 
 	void Push(const FConditionValue& Value) noexcept
 	{
-		assert(Depth < Stack.size());
+		NEXUS_CHECKF(Depth < Stack.size(), "Condition stack overflow");
 		Stack[Depth] = Value;
 		++Depth;
 	}
 
 	[[nodiscard]] FConditionValue Pop() noexcept
 	{
-		assert(Depth != 0);
+		NEXUS_CHECKF(Depth != 0, "Condition stack underflow");
 		--Depth;
 		return Stack[Depth];
 	}

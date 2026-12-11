@@ -1,7 +1,7 @@
 #include "ConditionNumeric.h"
 
 #include <bit>
-#include <cassert>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 #include <limits>
 
 namespace Nexus::ConditionVM
@@ -37,7 +37,7 @@ float FConditionNumeric::ApplyUnary(const EConditionOpcode Opcode, const float V
 		constexpr std::uint32_t MagnitudeMask = 0x7FFFFFFF;
 		return std::bit_cast<float>(std::bit_cast<std::uint32_t>(Value) & MagnitudeMask);
 	}
-	assert(Opcode == EConditionOpcode::Clamp01);
+	NEXUS_CHECKF(Opcode == EConditionOpcode::Clamp01, "Unexpected unary condition opcode");
 	if (Value <= 0.0F)
 	{
 		return 0.0F;
@@ -62,7 +62,7 @@ float FConditionNumeric::ComputeBinary(const EConditionOpcode Opcode, const floa
 		case EConditionOpcode::Max:
 			return Left < Right ? Right : Left;
 		default:
-			assert(false);
+			NEXUS_CHECKF(false, "Unexpected condition bytecode operation");
 			return Left;
 	}
 }

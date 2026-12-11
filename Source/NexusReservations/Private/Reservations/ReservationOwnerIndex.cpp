@@ -3,7 +3,7 @@
 #include "ReservationOwnerSimd.h"
 
 #include <bit>
-#include <cassert>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 #include <cstdint>
 
 namespace Nexus::Reservations
@@ -61,7 +61,7 @@ FReservationOwnerIndex::FMatch FReservationOwnerIndex::SelectMatcher(const ERese
 void FReservationOwnerIndex::Build(
 	const std::span<FReservationOwnerBucket> Buckets, const std::span<const FReservationOwner> Owners) noexcept
 {
-	assert(Buckets.size() == BucketCount(Owners.size()));
+	NEXUS_CHECKF(Buckets.size() == BucketCount(Owners.size()), "Reservation owner table has an invalid bucket count");
 	for (FReservationOwnerBucket& Bucket : Buckets)
 	{
 		Bucket.Ids.fill(0);
@@ -93,7 +93,7 @@ void FReservationOwnerIndex::Build(
 bool FReservationOwnerIndex::Contains(
 	const std::span<const FReservationOwnerBucket> Buckets, const FReservationOwner& Owner, const FMatch Match) noexcept
 {
-	assert(!Buckets.empty() && Match != nullptr);
+	NEXUS_CHECKF(!Buckets.empty() && Match != nullptr, "Reservation owner index requires a matching entry");
 	const std::size_t Mask = Buckets.size() - 1;
 	std::size_t Index = Hash(Owner) & Mask;
 	for (;;)

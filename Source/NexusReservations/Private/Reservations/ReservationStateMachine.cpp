@@ -6,7 +6,7 @@
 #include "ReservationRecordRead.h"
 #include "ReservationSlot.h"
 
-#include <cassert>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 
 namespace Nexus::Reservations
 {
@@ -64,14 +64,15 @@ FReservationChangeResult FReservationStateMachine::Claim(
 		return {Input.Record.Retired == 0 ? EReservationStatus::Full : EReservationStatus::GenerationExhausted};
 	}
 	const FReservationGeneration Previous = Input.Slots[Free].Generation;
-	assert(Previous < Clock.MaxGeneration);
+	NEXUS_CHECKF(Previous < Clock.MaxGeneration, "Reservation generation exhausted");
 	return {EReservationStatus::Acquired, Free, Previous + 1, true};
 }
 
 void FReservationStateMachine::Commit(const FReservationRecordEdit& Edit, const FReservationChange& Change,
 	const FReservationChangeResult& Result, const FReservationGeneration MaxGeneration) noexcept
 {
-	assert(Result.bDidChange && Result.SlotIndex < Edit.Slots.size());
+	NEXUS_CHECKF(
+		Result.bDidChange && Result.SlotIndex < Edit.Slots.size(), "Reservation change requires an edited slot");
 	FReservationSlot& Slot = Edit.Slots[Result.SlotIndex];
 	switch (Change.Kind)
 	{
@@ -105,7 +106,8 @@ EReservationStatus FReservationStateMachine::ValidateLive(
 void FReservationStateMachine::Clear(
 	FReservationRecord& Record, FReservationSlot& Slot, const FReservationGeneration MaxGeneration) noexcept
 {
-	assert(Slot.State == EReservationSlotState::Occupied && Record.Occupied != 0);
+	NEXUS_CHECKF(Slot.State == EReservationSlotState::Occupied && Record.Occupied != 0,
+		"Reservation release requires an occupied slot");
 	const FReservationGeneration OldGeneration = Slot.Generation;
 	Slot = {};
 	Slot.Generation = OldGeneration;

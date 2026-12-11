@@ -65,7 +65,7 @@ $batchSources = @(
 $batchFlags = @(
     '-std=c++20', '-O3', '-DNDEBUG', '-Wall', '-Wextra', '-Wpedantic', '-Werror'
     '-fno-fast-math', '-ffp-contract=off', '-fno-vectorize', '-fno-slp-vectorize', '-fuse-ld=lld'
-    '-ISource/NexusConditionVM/Public', '-ISource/NexusConditionVM/Private'
+    '-ISource/NexusConditionVM/Public', '-ISource/NexusConditionVM/Private', '-ISource/NexusRuntimeSupport/Public'
     '-ISource/NexusBlackboard/Public', '-ISource/NexusBlackboard/Private'
     '-ISource/NexusAITests/Private/ConditionVM'
 )

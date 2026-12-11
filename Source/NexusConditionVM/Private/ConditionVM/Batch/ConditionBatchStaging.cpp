@@ -13,7 +13,7 @@
 #endif
 
 #include <bit>
-#include <cassert>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 #include <limits>
 #include <type_traits>
 #include <variant>
@@ -167,7 +167,7 @@ FConditionBatchPacket::FMask FConditionBatchStaging::Read(const FConditionInstru
 	const FConditionBatchPacket::FContexts Contexts, FConditionBatchPacket::FWords& OutWords,
 	const FConditionBatchPacket::FMask ActiveLanes) noexcept
 {
-	assert(ActiveLanes == FConditionBatchPacket::AllLanes);
+	NEXUS_CHECKF(ActiveLanes == FConditionBatchPacket::AllLanes, "Staging requires a full condition packet");
 	static_cast<void>(ActiveLanes);
 	return ReadCheckedColumn<T>(Instruction, Contexts, OutWords) ? 0 : FConditionBatchPacket::AllLanes;
 }
