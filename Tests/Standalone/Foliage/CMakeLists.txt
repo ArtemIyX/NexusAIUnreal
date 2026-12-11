@@ -25,6 +25,7 @@ set(FOLIAGE_SOURCES
     Geometry/FoliageFusedMath.cpp
     Geometry/FoliageGeometry.cpp
     Geometry/FoliageIntersections.cpp
+    Grid/FoliageDirectCells.cpp
     Grid/FoliageGridBuild.cpp
     Grid/FoliageGridIndex.cpp
     Grid/FoliageGridReferences.cpp
