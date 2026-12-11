@@ -65,19 +65,39 @@ bool FFoliageCellMarch::ApplyAnalytic(const FFoliageCell& Cell, const FFoliageIn
 	return true;
 }
 
+const FFoliageTile* FFoliageCellMarch::ResolveTile(const FFoliageCellCoord& Coord) noexcept
+{
+	if (Coord.X >= TileCursor.FirstX && Coord.X < TileCursor.LastX
+		&& Coord.Y >= TileCursor.FirstY && Coord.Y < TileCursor.LastY)
+	{
+		return TileCursor.Tile;
+	}
+	NEXUS_FOLIAGE_DETAIL(NexusFoliage_TileLookup);
+	const std::int32_t X = FFoliageGridIndex::GetTileCoord(Coord.X, Storage.TileSide);
+	const std::int32_t Y = FFoliageGridIndex::GetTileCoord(Coord.Y, Storage.TileSide);
+	const std::int64_t FirstX = static_cast<std::int64_t>(X) * Storage.TileSide;
+	const std::int64_t FirstY = static_cast<std::int64_t>(Y) * Storage.TileSide;
+	TileCursor = {FFoliageGridIndex::FindTileAt(Storage, X, Y), FirstX, FirstX + Storage.TileSide,
+		FirstY, FirstY + Storage.TileSide};
+	return TileCursor.Tile;
+}
+
 bool FFoliageCellMarch::Integrate(
 	const FFoliageCellCoord& Coord, const ETransmittanceTier Tier, const FFoliageInterval I) noexcept
 {
-	const bool bIsRegional = Tier == ETransmittanceTier::Regional;
-	const FFoliageTile* Tile;
+	if (Tier == ETransmittanceTier::Regional)
 	{
-		NEXUS_FOLIAGE_DETAIL(NexusFoliage_TileLookup);
-		Tile = bIsRegional ? FFoliageGridIndex::FindTileAt(Storage, Coord.X, Coord.Y)
-						   : FFoliageGridIndex::FindTile(Storage, Coord);
+		const FFoliageTile* Tile;
+		{
+			NEXUS_FOLIAGE_DETAIL(NexusFoliage_TileLookup);
+			Tile = FFoliageGridIndex::FindTileAt(Storage, Coord.X, Coord.Y);
+		}
+		return ApplyRegional(Tile, I, false);
 	}
-	if (bIsRegional || Tile == nullptr || !Tile->bIsLoaded)
+	const FFoliageTile* const Tile = ResolveTile(Coord);
+	if (Tile == nullptr || !Tile->bIsLoaded)
 	{
-		return ApplyRegional(Tile, I, !bIsRegional);
+		return ApplyRegional(Tile, I, true);
 	}
 	const FFoliageCell* Cell;
 	{

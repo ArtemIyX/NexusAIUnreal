@@ -16,6 +16,7 @@ public:
 	[[nodiscard]] static FFoliageCellCoord GetCoord(
 		const FFoliageVector& Position, double CellSize, std::int32_t Stride = 1) noexcept;
 	[[nodiscard]] static double GetFace(std::int32_t Index, double CellSize, std::int32_t Stride) noexcept;
+	[[nodiscard]] static std::int32_t GetTileCoord(std::int32_t Coord, std::int32_t Side) noexcept;
 	[[nodiscard]] static const FFoliageTile* FindTile(
 		const FFoliageSnapshotStorage& Storage, const FFoliageCellCoord& Coord) noexcept;
 	[[nodiscard]] static const FFoliageTile* FindTileAt(
@@ -28,6 +29,5 @@ public:
 private:
 	[[nodiscard]] static bool CellLess(const FFoliageCell& A, const FFoliageCell& B) noexcept;
 	[[nodiscard]] static std::int32_t GetIndex(double Position, double CellSize, std::int32_t Stride) noexcept;
-	[[nodiscard]] static std::int32_t GetTileCoord(std::int32_t Coord, std::int32_t Side) noexcept;
 };
 }
