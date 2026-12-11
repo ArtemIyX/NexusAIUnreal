@@ -1,4 +1,5 @@
 #include "March/FoliageCellMarch.h"
+#include "Geometry/FoliageChordPacket.h"
 #include "Geometry/FoliageIntersections.h"
 #include "Grid/FoliageGridIndex.h"
 #include "Grid/FoliageSnapshotStorage.h"
@@ -46,8 +47,37 @@ void FFoliageCellMarch::FillChord(FFoliageChordCacheEntry& Entry, const std::siz
 		Direction = FFoliageIntersections::PrepareDirection(Placement, Profile, Segment.Delta);
 		DirectionGroup = Prepared.DirectionGroup;
 	}
+	if (TryFillChordPacket(Instance, Profile))
+	{
+		return;
+	}
 	Entry = {Instance, FFoliageIntersections::PrepareChord(Placement, Profile, Segment.From, Direction),
 		Profile.SigmaLow, Profile.SigmaHigh, Placement.DensityMultiplier};
+}
+
+bool FFoliageCellMarch::TryFillChordPacket(const std::size_t Instance, const FFoliageProfile& Profile) noexcept
+{
+	constexpr std::size_t Width = FFoliageChordPacket::Width;
+	static_assert(ChordCacheSize % Width == 0);
+	// Contiguous groups fill matching cache slots without changing the order of per-cell contributions.
+	const std::size_t First = Instance - Instance % Width;
+	if (!Direction.bHasNativeFma || !Direction.bIsIdentity || Direction.Length <= 0.0
+		|| Storage.PreparedInstances.size() - First < Width
+		|| Storage.PreparedInstances[First].DirectionGroup != DirectionGroup
+		|| Storage.PreparedInstances[First + Width - 1].DirectionGroup != DirectionGroup)
+	{
+		return false;
+	}
+	const std::span<const FFoliagePlacement, Width> Placements(Storage.Scene.Placements.data() + First, Width);
+	const std::array<FFoliageRayChord, Width> Packet = FFoliageChordPacket::Solve(Placements, Profile, Segment.From, Direction);
+	const std::size_t BaseSlot = First % ChordCacheSize;
+	for (std::size_t Lane = 0; Lane < Width; ++Lane)
+	{
+		Chords[BaseSlot + Lane] = {First + Lane, Packet[Lane], Profile.SigmaLow, Profile.SigmaHigh,
+			Placements[Lane].DensityMultiplier};
+	}
+	ValidChords |= ((std::uint64_t{1} << Width) - 1) << BaseSlot;
+	return true;
 }
 
 #if defined(_MSC_VER)
