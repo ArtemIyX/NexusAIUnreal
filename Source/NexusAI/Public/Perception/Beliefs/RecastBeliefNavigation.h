@@ -23,6 +23,7 @@ public:
 
 	// Rebuild notifications, level streaming, and replaced node references fence acquisition.
 	// Request a new revision after any manual native chunk edits as well.
+	// Minimum footprint. Ordered adjacency uses only spare budget and can fall back to generic queries.
 	[[nodiscard]] static EBeliefRecastStatus MeasurePreparation(
 		const FBeliefRecastRequest& Request, std::size_t& OutBytes) noexcept;
 	[[nodiscard]] EBeliefRecastStatus Publish(const FBeliefRecastRequest& Request) noexcept;
