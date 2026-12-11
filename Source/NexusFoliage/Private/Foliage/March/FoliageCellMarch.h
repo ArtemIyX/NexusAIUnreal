@@ -1,0 +1,33 @@
+#pragma once
+
+#include "Foliage/Data/Structs/FoliageMarchConfig.h"
+#include "Foliage/Data/Structs/TransmittanceResult.h"
+#include "Foliage/Data/Enums/TransmittanceTier.h"
+#include "Geometry/FoliageInterval.h"
+#include "Geometry/FoliageSegment.h"
+#include "Grid/FoliageCellCoord.h"
+
+namespace Nexus::Foliage
+{
+class FFoliageSnapshotStorage;
+struct FFoliageCell;
+struct FFoliageTile;
+
+class FFoliageCellMarch
+{
+public:
+	FFoliageCellMarch(const FFoliageSnapshotStorage& Storage, const FFoliageSegment& Segment,
+		const FFoliageMarchConfig& Config, FTransmittanceResult& Result) noexcept;
+	[[nodiscard]] bool Run(ETransmittanceTier Tier) noexcept;
+
+private:
+	[[nodiscard]] bool Integrate(const FFoliageCellCoord& Coord, ETransmittanceTier Tier, FFoliageInterval I) noexcept;
+	[[nodiscard]] bool ApplyRegional(const FFoliageTile* Tile, FFoliageInterval I, bool bIsFallback) noexcept;
+	[[nodiscard]] bool ApplyAnalytic(const FFoliageCell& Cell, FFoliageInterval I) noexcept;
+
+	const FFoliageSnapshotStorage& Storage;
+	const FFoliageSegment& Segment;
+	const FFoliageMarchConfig& Config;
+	FTransmittanceResult& Result;
+};
+}
