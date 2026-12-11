@@ -44,7 +44,7 @@ double FVisionStorage::ComputeVisibility(const FVisPair& Pair, const double AtUs
 	for (std::size_t Point = 0; Point < Profile.Limits.MaxBodyPoints; ++Point)
 	{
 		const FPointEvidence& Evidence = Pair.Points[Point];
-		const double Expiry = static_cast<double>(Evidence.ExpiresUs);
+		const double Expiry = static_cast<double>(Evidence.Sample.ExpiresUs);
 		if (Evidence.Transmittance > 0.0 && AtUs < Expiry && Profile.PointWeights[Point] != 0.0)
 		{
 			Visibility += Profile.PointWeights[Point] * Evidence.Transmittance;
@@ -69,7 +69,31 @@ FVisionObservation FVisionStorage::MakeObservation(const FVisPair& Pair, const d
 {
 	double Expiry = AtUs;
 	const bool bHasFreshVisibility = ComputeVisibility(Pair, AtUs, Expiry) > 0.0;
-	return {Pair.ObservationId, Pair.Candidate.Key.Audience, Pair.Stage, Pair.LastVisibleUs, bHasFreshVisibility};
+	FVisionObservation Observation{Pair.ObservationId, Pair.Candidate.Key.Audience, Pair.Stage, Pair.LastVisibleUs,
+		bHasFreshVisibility};
+	if (!bHasFreshVisibility || Pair.Stage == EVisionStage::None)
+	{
+		return Observation;
+	}
+
+	double BestContribution = 0.0;
+	for (std::size_t Point = 0; Point < Profile.Limits.MaxBodyPoints; ++Point)
+	{
+		const FPointEvidence& Evidence = Pair.Points[Point];
+		const FVisionPositionEstimate& Sample = Evidence.Sample;
+		const double Contribution = Profile.PointWeights[Point] * Evidence.Transmittance;
+		if (Contribution <= 0.0 || AtUs >= static_cast<double>(Sample.ExpiresUs))
+		{
+			continue;
+		}
+		if (!Observation.PositionEstimate || Sample.SampleUs > Observation.PositionEstimate->SampleUs
+			|| (Sample.SampleUs == Observation.PositionEstimate->SampleUs && Contribution > BestContribution))
+		{
+			Observation.PositionEstimate = Sample;
+			BestContribution = Contribution;
+		}
+	}
+	return Observation;
 }
 
 void FVisionStorage::SetStage(

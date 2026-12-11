@@ -11,8 +11,8 @@ class FVisionDetectionTest
 public:
 	[[nodiscard]] static bool Run()
 	{
-		return CheckPartial() && CheckCadence() && CheckRecognition() && CheckHold() && CheckPromotionAtExpiry()
-			&& CheckPromotionDeadline();
+		return CheckPartial() && CheckDelayedPositionEstimate() && CheckCadence() && CheckRecognition() && CheckHold()
+			&& CheckPromotionAtExpiry() && CheckPromotionDeadline();
 	}
 
 private:
@@ -20,6 +20,7 @@ private:
 	static constexpr FVisionTimeUs ConsumeUs = 10'000;
 	static void Configure(FVisionFixture& Fixture) noexcept;
 	[[nodiscard]] static bool CheckPartial();
+	[[nodiscard]] static bool CheckDelayedPositionEstimate();
 	[[nodiscard]] static bool CheckCadence();
 	[[nodiscard]] static bool CheckRecognition();
 	[[nodiscard]] static bool CheckHold();
@@ -73,6 +74,37 @@ bool FVisionDetectionTest::CheckPartial()
 									   && GetStage(Fixture) == EVisionStage::Glimpse
 									   && !Fixture.Vision.GetObservations()[0].bHasFreshVisibility,
 		"Evidence expires exactly at its sample TTL");
+}
+
+bool FVisionDetectionTest::CheckDelayedPositionEstimate()
+{
+	FVisionFixture Fixture(1, 1);
+	Configure(Fixture);
+	Fixture.Profile.PointWeights = {1.0, 0, 0, 0, 0, 0, 0, 0};
+	Fixture.Port.SetRule({1});
+	constexpr FVisionTimeUs SampleUs = 1'000;
+	constexpr FVisionTimeUs AppliedUs = 20'000;
+	constexpr FVisionTimeUs GlimpseUs = AppliedUs + 150'001;
+	const FVisionVector SampledPosition = Fixture.Targets[0].Points[0];
+	if (!Fixture.Prepare() || Fixture.Tick(SampleUs) != EVisionStatus::Ok)
+	{
+		return false;
+	}
+	const FVisionSequence Sequence = Fixture.Port.GetLastRequests().front().Sequence;
+	Fixture.Targets[0].Points[0].X += 20.0;
+	if (Fixture.Tick(ConsumeUs) != EVisionStatus::Ok || Fixture.Tick(AppliedUs) != EVisionStatus::Ok
+		|| Fixture.Tick(GlimpseUs) != EVisionStatus::Ok || GetStage(Fixture) != EVisionStage::Glimpse)
+	{
+		return false;
+	}
+
+	const FVisionObservation Delayed = Fixture.Vision.GetObservations().front();
+	const FVisionTimeUs ExpiryUs = SampleUs + Fixture.Profile.EvidenceTtlUs[0];
+	return FVisionFixture::Require(Delayed.PositionEstimate && Delayed.PositionEstimate->PositionM.X == SampledPosition.X
+			&& Delayed.PositionEstimate->SampleUs == SampleUs && Delayed.PositionEstimate->Sequence == Sequence
+			&& Delayed.PositionEstimate->ExpiresUs == ExpiryUs && Fixture.Tick(ExpiryUs) == EVisionStatus::Ok
+			&& !Fixture.Vision.GetObservations().empty() && !Fixture.Vision.GetObservations().front().PositionEstimate,
+		"Delayed vision estimates retain their accepted ray geometry and expire with the sample");
 }
 
 std::vector<FVisionTransition> FVisionDetectionTest::RunCadence(const FVisionTimeUs Step)

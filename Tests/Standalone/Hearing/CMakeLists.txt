@@ -9,7 +9,9 @@ include("${CMAKE_CURRENT_LIST_DIR}/../NexusRuntimeCompile.cmake")
 get_filename_component(NEXUS_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 set(NEXUS_HEARING "${NEXUS_ROOT}/Source/NexusHearing")
 file(GLOB NEXUS_HEARING_SOURCES CONFIGURE_DEPENDS "${NEXUS_HEARING}/Private/Hearing/Propagation/*.cpp")
-list(APPEND NEXUS_HEARING_SOURCES "${NEXUS_HEARING}/Private/Hearing/Reception/HearingReception.cpp")
+list(APPEND NEXUS_HEARING_SOURCES
+    "${NEXUS_HEARING}/Private/Hearing/Localization/HearingLocalization.cpp"
+    "${NEXUS_HEARING}/Private/Hearing/Reception/HearingReception.cpp")
 
 add_library(NexusHearing STATIC ${NEXUS_HEARING_SOURCES})
 nexus_compile_without_exceptions(NexusHearing)
@@ -47,7 +49,8 @@ target_link_libraries(HearingBenchmark PRIVATE HearingFixtures)
 hearing_precise(HearingBenchmark)
 
 if(BUILD_TESTING)
-    foreach(target IN ITEMS HearingKernelTest HearingReceptionTest HearingRangeBatchTest HearingAllocationTest)
+    foreach(target IN ITEMS HearingKernelTest HearingReceptionTest HearingRangeBatchTest HearingAllocationTest
+        HearingLocalizationTest)
         add_executable(${target} "${target}.cpp")
         target_link_libraries(${target} PRIVATE NexusHearing)
         add_test(NAME ${target} COMMAND ${target})
