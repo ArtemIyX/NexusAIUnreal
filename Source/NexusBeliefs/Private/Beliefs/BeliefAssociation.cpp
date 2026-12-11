@@ -17,9 +17,12 @@ EBeliefStatus FBeliefStorage::Associate(FBeliefState& Candidate, const FBeliefEv
 	{
 		NEXUS_BELIEFS_SCOPE(NexusBeliefs_Association);
 		const FBeliefTimer Association(Candidate.bMeasuresTiming ? &Candidate.Timing.AssociationNs : nullptr);
-		for (FBeliefTrackRecord& Record : Candidate.Slots)
+		const bool bUseGrid = AssociationGrid.bIsEnabled && Evidence.Kind != EBeliefEvidenceKind::Hearing;
+		const std::uint64_t Eligible = bUseGrid ? AssociationGrid.Bins[AssociationBin(Measurement.MeanM.X)] : 0;
+		for (std::size_t Slot = 0; Slot < Candidate.Slots.size(); ++Slot)
 		{
-			if (Record.Filtered.Handle.Generation == 0)
+			FBeliefTrackRecord& Record = Candidate.Slots[Slot];
+			if ((bUseGrid && (Eligible & (std::uint64_t{1} << Slot)) == 0) || Record.Filtered.Handle.Generation == 0)
 			{
 				continue;
 			}
@@ -68,6 +71,7 @@ EBeliefStatus FBeliefStorage::Associate(FBeliefState& Candidate, const FBeliefEv
 	}
 	ApplyVisual(Candidate, *Best, Evidence);
 	ApplyParticleMeasurement(Candidate, *Best, Evidence);
+	IndexAssociationTrack(*Best);
 	return EBeliefStatus::Ok;
 }
 

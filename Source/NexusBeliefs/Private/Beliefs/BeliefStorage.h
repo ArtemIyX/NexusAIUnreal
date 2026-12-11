@@ -1,5 +1,7 @@
 #pragma once
 
+#include "BeliefAssociationGrid.h"
+#include "BeliefEvidenceIndex.h"
 #include "BeliefParticleAdmission.h"
 #include "BeliefState.h"
 #include "Beliefs/BeliefSettings.h"
@@ -51,6 +53,7 @@ private:
 		FBeliefState& Candidate, FBeliefTrackRecord& Record, const IBeliefNavigation& Navigation) const noexcept;
 	[[nodiscard]] static bool Covers(const FBeliefCoverageSample& Sample, const FBeliefNavLocation& Location) noexcept;
 	[[nodiscard]] static bool LessCoverage(const FBeliefCoverageSample& A, const FBeliefCoverageSample& B) noexcept;
+	[[nodiscard]] bool HasEligibleCoverageView(const FBeliefState& Candidate) const noexcept;
 	void PublishReappearance(FBeliefState& Candidate, const IBeliefNavigation* Navigation) const noexcept;
 	void CollectReappearance(
 		FBeliefState& Candidate, FBeliefTrackRecord& Record, const IBeliefNavigation& Navigation) const noexcept;
@@ -64,7 +67,7 @@ private:
 		const FBeliefNavLocation& From, FBeliefNavLocation& Exit) const noexcept;
 	static void AddReappearance(std::span<FBeliefReappearance> Out, FBeliefTrackRecord& Record,
 		const FBeliefNavLocation& Exit, double Weight) noexcept;
-	void BeginParticles(FBeliefState& Candidate, const IBeliefNavigation* Navigation) const noexcept;
+	void BeginParticles(FBeliefState& Candidate, const IBeliefNavigation* Navigation) noexcept;
 	void FinishParticles(FBeliefState& Candidate, const IBeliefNavigation* Navigation) noexcept;
 	void ChooseParticleTracks(FBeliefState& Candidate, const IBeliefNavigation& Navigation) noexcept;
 	void SeedParticles(FBeliefState& Candidate, FBeliefTrackRecord& Record, const IBeliefNavigation& Navigation,
@@ -74,6 +77,8 @@ private:
 	[[nodiscard]] bool StepParticle(FBeliefState& Candidate, FBeliefTrackRecord& Record, FBeliefParticle& Particle,
 		const IBeliefNavigation& Navigation) const noexcept;
 
+	[[nodiscard]] static bool ReadNeighbours(const IBeliefNavigation& Navigation, const FBeliefNavLocation& From,
+		std::span<FBeliefNavLocation> Buffer, std::span<const FBeliefNavLocation>& Out) noexcept;
 	[[nodiscard]] static FBeliefNavLocation ChooseNeighbour(const FBeliefTrackRecord& Record,
 		std::span<const FBeliefNavLocation> Neighbours, double Draw, const FBeliefNavLocation& From) noexcept;
 	void ApplyParticleMeasurement(
@@ -86,7 +91,7 @@ private:
 		const FBeliefTrackRecord& Record, const FBeliefEvidence& Evidence) const noexcept;
 	[[nodiscard]] static double Normalize(std::span<FBeliefParticle> Particles) noexcept;
 	void Resample(std::span<FBeliefParticle> Particles, FBeliefTrackRecord& Record) noexcept;
-	void PublishModes(FBeliefState& Candidate) const noexcept;
+	void PublishModes(FBeliefState& Candidate, const FBeliefState& Previous) const noexcept;
 	void GroupModes(std::span<const FBeliefParticle> Particles, std::span<FBeliefMode> Out,
 		FBeliefTrackRecord& Record) const noexcept;
 	void ReleaseParticles(FBeliefState& Candidate, FBeliefTrackRecord& Record) const noexcept;
@@ -109,10 +114,13 @@ private:
 	[[nodiscard]] static bool IsPositionValid(const FBeliefVector& Position) noexcept;
 	[[nodiscard]] static bool IsWedgeValid(const FBeliefWedge& Wedge) noexcept;
 	[[nodiscard]] static bool LessEvidence(const FBeliefEvidence& A, const FBeliefEvidence& B) noexcept;
-	[[nodiscard]] static bool IsSameSample(const FBeliefEvidence& A, const FBeliefEvidence& B) noexcept;
+	[[nodiscard]] static bool IsSameSample(const FBeliefRetainedEvidence& A, const FBeliefRetainedEvidence& B) noexcept;
 	void PruneSeen(FBeliefState& Candidate) const noexcept;
 	[[nodiscard]] EBeliefStatus Admit(FBeliefState& Candidate, const FBeliefEvidence& Evidence) noexcept;
 
+	void BuildAssociationGrid(const FBeliefState& Candidate) noexcept;
+	void IndexAssociationTrack(const FBeliefTrackRecord& Record) noexcept;
+	[[nodiscard]] std::size_t AssociationBin(double PositionX) const noexcept;
 	[[nodiscard]] EBeliefStatus Associate(FBeliefState& Candidate, const FBeliefEvidence& Evidence) noexcept;
 	void ApplyRepeatedVisual(FBeliefState& Candidate, const FBeliefEvidence& Evidence) const noexcept;
 	[[nodiscard]] double Score(FBeliefState& Candidate, const FBeliefTrackRecord& Record,
@@ -128,7 +136,7 @@ private:
 	[[nodiscard]] static EBeliefProvenance GetProvenance(EBeliefEvidenceKind Kind) noexcept;
 	[[nodiscard]] static EBeliefProvenance Combine(EBeliefProvenance A, EBeliefProvenance B) noexcept;
 
-	[[nodiscard]] EBeliefStatus AddTrack(FBeliefState& Candidate, const FBeliefEvidence& Evidence) const noexcept;
+	[[nodiscard]] EBeliefStatus AddTrack(FBeliefState& Candidate, const FBeliefEvidence& Evidence) noexcept;
 	[[nodiscard]] static FBeliefPosition SeedPosition(const FBeliefEvidence& Evidence) noexcept;
 	[[nodiscard]] std::size_t SelectSlot(const FBeliefState& Candidate) const noexcept;
 	void PublishTracks(FBeliefState& Candidate) const noexcept;
@@ -165,6 +173,8 @@ private:
 	std::array<FBeliefState, 2> States{};
 	std::size_t Active = 0;
 	RuntimeSupport::FBuffer<FBeliefEvidence> Input;
+	FBeliefEvidenceIndex EvidenceIndex;
+	FBeliefAssociationGrid AssociationGrid;
 	RuntimeSupport::FBuffer<FBeliefParticleAdmission> ParticlePriority;
 	RuntimeSupport::FBuffer<FBeliefParticle> ResampleScratch;
 	RuntimeSupport::FBuffer<FBeliefCoverageSample> CoverageInput;

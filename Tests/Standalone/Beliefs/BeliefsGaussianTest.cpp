@@ -1,5 +1,6 @@
 #include "Beliefs/Beliefs.h"
 
+#include "Beliefs/BeliefCounters.h"
 #include "Beliefs/BeliefEvidence.h"
 #include "Beliefs/BeliefSettings.h"
 #include "Beliefs/BeliefTrack.h"
@@ -30,6 +31,7 @@ private:
 	[[nodiscard]] static bool VerifySimultaneousAndAmbiguous() noexcept;
 	[[nodiscard]] static bool VerifyRecognizedMerge() noexcept;
 	[[nodiscard]] static bool VerifyHearing() noexcept;
+	[[nodiscard]] static bool VerifyIndexedBatch() noexcept;
 	[[nodiscard]] static bool Require(bool bIsTrue, const char* Message) noexcept;
 	[[nodiscard]] static FBeliefEvidence Sight(
 		FBeliefTimeUs AtUs, std::uint64_t Sequence, std::uint64_t Observation, double X) noexcept;
@@ -254,6 +256,60 @@ bool FBeliefsGaussianTest::Require(const bool bIsTrue, const char* const Message
 	return bIsTrue;
 }
 
+bool FBeliefsGaussianTest::VerifyIndexedBatch() noexcept
+{
+	constexpr std::size_t Listeners = 16;
+	constexpr double SpacingM = 40.0;
+	std::array<FBeliefEvidence, Listeners> Batch{};
+	FBeliefSettings Settings;
+	Settings.MaxTracks = Listeners;
+	FBeliefs Indexed;
+	FBeliefs Linear;
+	if (Indexed.Prepare(Audience, Settings) != EBeliefStatus::Ok)
+	{
+		return false;
+	}
+	constexpr std::size_t AboveGridCapacity = 65;
+	Settings.MaxTracks = AboveGridCapacity;
+	if (Linear.Prepare(Audience, Settings) != EBeliefStatus::Ok)
+	{
+		return false;
+	}
+	for (std::size_t Index = 0; Index < Batch.size(); ++Index)
+	{
+		Batch[Index] = Sight(0, Index + 1, Index + 1, SpacingM * static_cast<double>(Index));
+	}
+	if (Indexed.Update({0, Batch}) != EBeliefStatus::Ok || Linear.Update({0, Batch}) != EBeliefStatus::Ok)
+	{
+		return false;
+	}
+	for (std::size_t Index = 0; Index < Batch.size(); ++Index)
+	{
+		Batch[Index] = Sight(FreshUs, Index + 1 + Batch.size(), Index + 1, SpacingM * static_cast<double>(Index) + 0.1);
+	}
+	if (Indexed.Update({FreshUs, Batch}) != EBeliefStatus::Ok || Linear.Update({FreshUs, Batch}) != EBeliefStatus::Ok
+		|| Indexed.GetTracks().size() != Batch.size() || Linear.GetTracks().size() != Batch.size()
+		|| Indexed.GetCounters().AssociationCandidates >= Linear.GetCounters().AssociationCandidates)
+	{
+		return false;
+	}
+	for (std::size_t Index = 0; Index < Batch.size(); ++Index)
+	{
+		const FBeliefTrack& A = Indexed.GetTracks()[Index];
+		const FBeliefTrack& B = Linear.GetTracks()[Index];
+		if (A.Handle != B.Handle || A.Position != B.Position || A.LatestSource != B.LatestSource)
+		{
+			return false;
+		}
+	}
+	FBeliefEvidence Conflict = Batch.front();
+	Conflict.Key.Sequence += Batch.size();
+	std::get<FBeliefPosition>(Conflict.Estimate).MeanM.X += 1.0;
+	Batch.fill(Conflict);
+	const FBeliefTrack* const Previous = Indexed.GetTracks().data();
+	return Indexed.Update({FreshUs, Batch}) == EBeliefStatus::InvalidEvidence && Indexed.GetTracks().data() == Previous;
+}
+
 bool FBeliefsGaussianTest::Run() noexcept
 {
 	return Require(VerifyLifecycle(), "Gaussian tracking and delayed lifecycle")
@@ -262,7 +318,9 @@ bool FBeliefsGaussianTest::Run() noexcept
 		&& Require(VerifyVisualSampleIntegrity(), "Raw visual sample geometry and time must remain immutable")
 		&& Require(VerifySimultaneousAndAmbiguous(), "Simultaneous vision and ambiguous reports")
 		&& Require(VerifyRecognizedMerge(), "Recognized merge must retire its old handle")
-		&& Require(VerifyHearing(), "Hearing must retain uncertainty and anonymity");
+		&& Require(VerifyHearing(), "Hearing must retain uncertainty and anonymity")
+		&& Require(
+			VerifyIndexedBatch(), "Spatial pruning preserves association and indexed raw-key conflicts roll back");
 }
 }
 

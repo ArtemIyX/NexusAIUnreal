@@ -26,6 +26,7 @@ void FBeliefStorage::ApplyParticleMeasurement(
 	{
 		Particle.Weight *= 1.0 - Weight + Weight * ParticleLikelihood(Particle, Evidence, Estimate, *TravelM);
 	}
+	Record.bAreParticleModesDirty = true;
 	Candidate.Counters.ParticleWork += Particles.size();
 	Candidate.Counters.NormalizationVisits += 2 * Particles.size();
 	const double Effective = Normalize(Particles);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BeliefCoverageMembership.h"
 #include "Beliefs/BeliefTrack.h"
 #include "Beliefs/BeliefVisualSample.h"
 
@@ -22,6 +23,9 @@ struct FBeliefTrackRecord
 	std::uint64_t RandomState = 0;
 	std::uint64_t NavMissRevision = 0;
 	std::size_t ModeCount = 0;
+	bool bAreParticleModesDirty = true;
+	bool bIsCoverageMembershipDirty = true;
+	FBeliefCoverageMembership CoverageMembership{};
 	std::size_t ReappearanceCount = 0;
 	std::size_t ReinjectionCount = 0;
 };

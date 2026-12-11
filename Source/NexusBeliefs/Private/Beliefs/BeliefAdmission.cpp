@@ -45,8 +45,10 @@ EBeliefStatus FBeliefStorage::Update(const FBeliefUpdate& Update) noexcept
 	Candidate.bHasUpdated = true;
 	Candidate.Counters.EvidenceRows = Input.size();
 	PruneSeen(Candidate);
+	EvidenceIndex.Rebuild(Candidate.Seen, Input.size());
 	AdvanceLifecycle(Candidate);
 	BeginParticles(Candidate, Update.Navigation);
+	BuildAssociationGrid(Candidate);
 	for (const FBeliefEvidence& Evidence : Input)
 	{
 		const EBeliefStatus Status = Admit(Candidate, Evidence);
@@ -69,8 +71,8 @@ EBeliefStatus FBeliefStorage::Update(const FBeliefUpdate& Update) noexcept
 	{
 		return EBeliefStatus::InvalidEvidence;
 	}
-	PublishModes(Candidate);
 	PublishTracks(Candidate);
+	PublishModes(Candidate, Current);
 	Active = CandidateIndex;
 	Whole.Stop();
 	if (Update.Timing != nullptr)
@@ -177,7 +179,7 @@ bool FBeliefStorage::LessEvidence(const FBeliefEvidence& A, const FBeliefEvidenc
 	return std::tie(A.SampleUs, A.Key, A.DeliveryUs) < std::tie(B.SampleUs, B.Key, B.DeliveryUs);
 }
 
-bool FBeliefStorage::IsSameSample(const FBeliefEvidence& A, const FBeliefEvidence& B) noexcept
+bool FBeliefStorage::IsSameSample(const FBeliefRetainedEvidence& A, const FBeliefRetainedEvidence& B) noexcept
 {
 	return A.SampleUs == B.SampleUs && A.Kind == B.Kind && A.Estimate == B.Estimate && A.Confidence == B.Confidence
 		&& A.AuthorizedIdentity == B.AuthorizedIdentity && A.Descriptor == B.Descriptor
@@ -187,11 +189,17 @@ bool FBeliefStorage::IsSameSample(const FBeliefEvidence& A, const FBeliefEvidenc
 void FBeliefStorage::PruneSeen(FBeliefState& Candidate) const noexcept
 {
 	NEXUS_BELIEFS_SCOPE(NexusBeliefs_PruneEvidenceHistory);
+	if (Candidate.Seen.empty() || Candidate.NowUs - Candidate.OldestEvidenceUs <= Settings.MaxLatenessUs)
+	{
+		return;
+	}
 	std::size_t Retained = 0;
-	for (const FBeliefEvidence& Row : Candidate.Seen)
+	Candidate.OldestEvidenceUs = Candidate.NowUs;
+	for (const FBeliefRetainedEvidence& Row : Candidate.Seen)
 	{
 		if (Candidate.NowUs - Row.SampleUs <= Settings.MaxLatenessUs)
 		{
+			Candidate.OldestEvidenceUs = (std::min)(Candidate.OldestEvidenceUs, Row.SampleUs);
 			Candidate.Seen[Retained++] = Row;
 		}
 	}
@@ -207,32 +215,30 @@ EBeliefStatus FBeliefStorage::Admit(FBeliefState& Candidate, const FBeliefEviden
 		++Candidate.Counters.ExpiredRows;
 		return EBeliefStatus::Ok;
 	}
-	bool bIsRepeatedVisual = false;
-	for (const FBeliefEvidence& Seen : Candidate.Seen)
+	const FBeliefRetainedEvidence Retained{Evidence.Key, Evidence.SampleUs, Evidence.Kind, Evidence.Estimate,
+		Evidence.Confidence, Evidence.AuthorizedIdentity, Evidence.Descriptor, Evidence.VisualSample};
+	const FBeliefRetainedEvidence* const Seen = EvidenceIndex.Find(Candidate.Seen, Retained, false);
+	if (Seen != nullptr)
 	{
-		if (Seen.Key == Evidence.Key)
+		++Candidate.Counters.DuplicateRows;
+		return IsSameSample(*Seen, Retained) ? EBeliefStatus::Ok : EBeliefStatus::InvalidEvidence;
+	}
+	const FBeliefRetainedEvidence* const Visual =
+		Evidence.VisualSample.Observation != 0 ? EvidenceIndex.Find(Candidate.Seen, Retained, true) : nullptr;
+	if (Visual != nullptr)
+	{
+		const FBeliefPosition* const Prior = std::get_if<FBeliefPosition>(&Visual->Estimate);
+		const FBeliefPosition* const Next = std::get_if<FBeliefPosition>(&Retained.Estimate);
+		if (Visual->SampleUs != Evidence.SampleUs || Prior == nullptr || Next == nullptr || Prior->MeanM != Next->MeanM)
 		{
-			++Candidate.Counters.DuplicateRows;
-			return IsSameSample(Seen, Evidence) ? EBeliefStatus::Ok : EBeliefStatus::InvalidEvidence;
-		}
-		if (Evidence.VisualSample.Observation != 0 && Seen.VisualSample == Evidence.VisualSample
-			&& Seen.Key.Stream == Evidence.Key.Stream && Seen.Key.Epoch == Evidence.Key.Epoch)
-		{
-			const FBeliefPosition* const Prior = std::get_if<FBeliefPosition>(&Seen.Estimate);
-			const FBeliefPosition* const Next = std::get_if<FBeliefPosition>(&Evidence.Estimate);
-			if (Seen.SampleUs != Evidence.SampleUs || Prior == nullptr || Next == nullptr
-				|| Prior->MeanM != Next->MeanM)
-			{
-				return EBeliefStatus::InvalidEvidence;
-			}
-			bIsRepeatedVisual = true;
+			return EBeliefStatus::InvalidEvidence;
 		}
 	}
 	if (Candidate.Seen.size() == Candidate.Seen.capacity())
 	{
 		return EBeliefStatus::CapacityExceeded;
 	}
-	if (bIsRepeatedVisual)
+	if (Visual != nullptr)
 	{
 		ApplyRepeatedVisual(Candidate, Evidence);
 	}
@@ -244,7 +250,10 @@ EBeliefStatus FBeliefStorage::Admit(FBeliefState& Candidate, const FBeliefEviden
 			return Status;
 		}
 	}
-	Candidate.Seen.push_back(Evidence);
+	Candidate.OldestEvidenceUs =
+		Candidate.Seen.empty() ? Retained.SampleUs : (std::min)(Candidate.OldestEvidenceUs, Retained.SampleUs);
+	Candidate.Seen.push_back(Retained);
+	EvidenceIndex.Insert(Candidate.Seen, Candidate.Seen.size() - 1);
 	Candidate.Counters.DedupHighWater = (std::max)(Candidate.Counters.DedupHighWater, Candidate.Seen.size());
 	return EBeliefStatus::Ok;
 }
