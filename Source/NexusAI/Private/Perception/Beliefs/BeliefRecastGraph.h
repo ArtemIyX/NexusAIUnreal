@@ -13,6 +13,7 @@ class FBeliefRecastGraph final : public Beliefs::IBeliefNavigation
 public:
 	FBeliefRecastGraph() noexcept = default;
 	[[nodiscard]] bool TryPrepare(const FBeliefRecastRequest& Request, std::size_t Width, std::size_t Height) noexcept;
+	void PrepareOrderedNeighbours(std::size_t AvailableBytes) noexcept;
 	void Connect(std::size_t A, std::size_t B) noexcept;
 	void AssignRegions() noexcept;
 	[[nodiscard]] std::uint64_t Revision() const noexcept override { return PublishedRevision; }
@@ -20,6 +21,8 @@ public:
 		Beliefs::FBeliefNavLocation& Out) const noexcept override;
 	[[nodiscard]] Beliefs::FBeliefNavNeighbours Neighbours(
 		const Beliefs::FBeliefNavLocation& From, std::span<Beliefs::FBeliefNavLocation> Out) const noexcept override;
+	[[nodiscard]] bool TryGetOrderedNeighbours(const Beliefs::FBeliefNavLocation& From,
+		std::span<const Beliefs::FBeliefNavLocation>& Out) const noexcept override;
 	[[nodiscard]] Beliefs::EBeliefNavigationStatus Step(const Beliefs::FBeliefNavLocation& From,
 		const Beliefs::FBeliefNavLocation& Toward, double MaxDistanceM,
 		Beliefs::FBeliefNavLocation& Out) const noexcept override;
@@ -32,6 +35,7 @@ private:
 	[[nodiscard]] static double DistanceSquared(
 		const Beliefs::FBeliefVector& A, const Beliefs::FBeliefVector& B) noexcept;
 
+	RuntimeSupport::FBuffer<Beliefs::FBeliefNavLocation> OrderedNeighbours;
 	std::uint64_t PublishedRevision = 0;
 	std::size_t Width = 0;
 	std::size_t Height = 0;

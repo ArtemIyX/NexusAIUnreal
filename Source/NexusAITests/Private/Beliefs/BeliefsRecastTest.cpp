@@ -99,11 +99,19 @@ bool FBeliefsRecastTest::RunTest(const FString& /*Parameters*/)
 	TestTrue(TEXT("Unknown replacement revision leaves a Gaussian mode"),
 		Host.Update({2, {}, {}, 0, nullptr}) == EBeliefStatus::Ok && Host.GetBeliefs().GetModes(Handle).size() == 1
 			&& Host.GetBeliefs().GetModes(Handle).front().Node == 0);
+	std::span<const FBeliefNavLocation> Ordered;
+	TestTrue(TEXT("A tight byte cap retains generic traversal without an adjacency cache"),
+		!Lease->TryGetOrderedNeighbours(Start, Ordered) && Lease->Neighbours(Start, Adjacent).Count != 0);
+	Request.MaxPreparedBytes = 4 * RequiredBytes;
 	TestTrue(TEXT("Acquired nav snapshot stays alive after replacement"),
 		Adapter.Publish(Request) == EBeliefRecastStatus::Ready && Lease->Revision() == 1
 			&& Adapter.Acquire(World, Request.Revision) && !Adapter.Acquire(World, 1));
 	const RuntimeSupport::TShared<const IBeliefNavigation> BeforeInvalidation =
 		Adapter.Acquire(World, Request.Revision);
+	TestTrue(TEXT("Prepared adjacency reuses the same ordered neighbours"),
+		BeforeInvalidation && BeforeInvalidation->TryGetOrderedNeighbours(Start, Ordered)
+			&& Ordered.size() == Lease->Neighbours(Start, Adjacent).Count && !Ordered.empty()
+			&& Ordered.front().Node == Adjacent.front().Node);
 	UNavigationSystemV1* const Navigation = UNavigationSystemV1::GetCurrent(&World);
 	ARecastNavMesh* const Mesh =
 		Navigation != nullptr

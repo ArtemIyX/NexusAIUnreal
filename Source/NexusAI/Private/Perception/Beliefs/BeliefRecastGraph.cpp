@@ -57,6 +57,28 @@ void FBeliefRecastGraph::AssignRegions() noexcept
 			Nodes[Index].Location.Region = FindRoot(Index) + 1;
 		}
 	}
+	for (FBeliefRecastNode& Node : Nodes)
+	{
+		std::sort(Node.Neighbours.begin(), Node.Neighbours.begin() + Node.Count);
+	}
+}
+
+void FBeliefRecastGraph::PrepareOrderedNeighbours(const std::size_t AvailableBytes) noexcept
+{
+	constexpr std::size_t Stride = FBeliefRecastNode::MaxNeighbours;
+	if (Nodes.size() > AvailableBytes / (Stride * sizeof(FBeliefNavLocation))
+		|| !OrderedNeighbours.TryResize(Nodes.size() * Stride))
+	{
+		return;
+	}
+	for (std::size_t Index = 0; Index < Nodes.size(); ++Index)
+	{
+		const FBeliefRecastNode& Node = Nodes[Index];
+		for (std::size_t Link = 0; Link < Node.Count; ++Link)
+		{
+			OrderedNeighbours[Index * Stride + Link] = Nodes[Node.Neighbours[Link]].Location;
+		}
+	}
 }
 
 std::size_t FBeliefRecastGraph::FindRoot(std::size_t Index) noexcept
@@ -119,31 +141,72 @@ EBeliefNavigationStatus FBeliefRecastGraph::Project(
 FBeliefNavNeighbours FBeliefRecastGraph::Neighbours(
 	const FBeliefNavLocation& From, const std::span<FBeliefNavLocation> Out) const noexcept
 {
+	std::span<const FBeliefNavLocation> Ordered;
+	if (TryGetOrderedNeighbours(From, Ordered))
+	{
+		if (Ordered.size() > Out.size())
+		{
+			return {};
+		}
+		std::copy(Ordered.begin(), Ordered.end(), Out.begin());
+		return {EBeliefNavigationStatus::Available, Ordered.size()};
+	}
 	const FBeliefRecastNode* const Node = FindNode(From.Node);
 	if (Node == nullptr || Node->Location.Region != From.Region)
 	{
 		return {};
 	}
-	std::size_t Count = 0;
-	for (std::size_t Index = 0; Index < Node->Count; ++Index)
+	if (From.Destination == 0 && Node->Count <= Out.size())
 	{
-		const FBeliefNavLocation& Candidate = Nodes[Node->Neighbours[Index]].Location;
-		Count += From.Destination == 0 || From.Destination == Candidate.Node ? 1 : 0;
-	}
-	if (Count > Out.size() || (From.Destination != 0 && Count == 0))
-	{
-		return {};
-	}
-	std::size_t Written = 0;
-	for (std::size_t Index = 0; Index < Node->Count; ++Index)
-	{
-		const FBeliefNavLocation& Candidate = Nodes[Node->Neighbours[Index]].Location;
-		if (From.Destination == 0 || Candidate.Node == From.Destination)
+		for (std::size_t Index = 0; Index < Node->Count; ++Index)
 		{
-			Out[Written++] = Candidate;
+			Out[Index] = Nodes[Node->Neighbours[Index]].Location;
+		}
+		return {EBeliefNavigationStatus::Available, Node->Count};
+	}
+	if (From.Destination != 0 && !Out.empty())
+	{
+		for (std::size_t Index = 0; Index < Node->Count; ++Index)
+		{
+			const FBeliefNavLocation& Location = Nodes[Node->Neighbours[Index]].Location;
+			if (Location.Node == From.Destination)
+			{
+				Out.front() = Location;
+				return {EBeliefNavigationStatus::Available, 1};
+			}
 		}
 	}
-	return {EBeliefNavigationStatus::Available, Count};
+	return {};
+}
+
+bool FBeliefRecastGraph::TryGetOrderedNeighbours(
+	const FBeliefNavLocation& From, std::span<const FBeliefNavLocation>& Out) const noexcept
+{
+	const FBeliefRecastNode* const Node = FindNode(From.Node);
+	if (Node == nullptr || Node->Location.Region != From.Region)
+	{
+		return false;
+	}
+	if (OrderedNeighbours.empty())
+	{
+		return false;
+	}
+	const std::size_t Offset = static_cast<std::size_t>(From.Node - 1) * FBeliefRecastNode::MaxNeighbours;
+	const std::span<const FBeliefNavLocation> Ordered(OrderedNeighbours.data() + Offset, Node->Count);
+	if (From.Destination == 0)
+	{
+		Out = Ordered;
+		return true;
+	}
+	for (const FBeliefNavLocation& Location : Ordered)
+	{
+		if (Location.Node == From.Destination)
+		{
+			Out = std::span(&Location, 1);
+			return true;
+		}
+	}
+	return false;
 }
 
 EBeliefNavigationStatus FBeliefRecastGraph::Step(const FBeliefNavLocation& From, const FBeliefNavLocation& Toward,

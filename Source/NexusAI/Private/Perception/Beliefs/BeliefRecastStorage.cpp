@@ -118,6 +118,10 @@ EBeliefRecastStatus FBeliefRecastStorage::Build(
 	}
 	Connect(*Mesh, *Candidate, Width);
 	Candidate->AssignRegions();
+	const std::size_t RequiredBytes = sizeof(FBeliefRecastStorage)
+									+ RuntimeSupport::SharedAllocationSize<FBeliefRecastGraph>()
+									+ Width * Height * sizeof(FBeliefRecastNode);
+	Candidate->PrepareOrderedNeighbours(Request.MaxPreparedBytes - RequiredBytes);
 	BoundWorld = Request.World;
 	BoundData = Mesh;
 	Graph = RuntimeSupport::TShared<const FBeliefRecastGraph>{Candidate};
