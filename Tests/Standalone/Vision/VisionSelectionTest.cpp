@@ -14,7 +14,7 @@ public:
 	[[nodiscard]] static bool Run()
 	{
 		return SelectAgainstSort() && BoundVisits() && CheckFov() && CheckReserve() && CheckPrepare()
-			&& CheckFeasibleCadence() && CheckVisitRetirement() && CheckZones();
+			&& CheckFeasibleCadence() && CheckVisitRetirement() && CheckZones() && CheckInitialSpread();
 	}
 
 private:
@@ -26,6 +26,7 @@ private:
 	[[nodiscard]] static bool CheckPrepare();
 	[[nodiscard]] static bool CheckFeasibleCadence();
 	[[nodiscard]] static bool CheckVisitRetirement();
+	[[nodiscard]] static bool CheckInitialSpread();
 	[[nodiscard]] static bool IsHigherReferenceRank(const FVisionTarget& Lhs, const FVisionTarget& Rhs) noexcept;
 };
 
@@ -258,6 +259,38 @@ bool FVisionSelectionTest::CheckFeasibleCadence()
 									   && Fixture.Vision.GetCounters().RaysScheduled == 2
 									   && Fixture.Vision.GetCounters().MissedEngagedDeadlines == 10,
 		"Long gap records skipped refresh periods without a catch-up burst");
+}
+
+bool FVisionSelectionTest::CheckInitialSpread()
+{
+	constexpr std::size_t ObserverCount = 16;
+	constexpr FVisionTimeUs Window = 100'000;
+	constexpr FVisionTimeUs TickUs = 10'000;
+	FVisionFixture Fixture(ObserverCount, 1);
+	Fixture.Profile.MaxInitialRefreshDelayUs = Window;
+	Fixture.Profile.Limits.MaxCandidateVisits = ObserverCount + 1;
+	Fixture.Profile.EngagedRefreshUs = Fixture.Profile.UnseenRefreshUs;
+	Fixture.Targets[0].PointMask = FVisionPointMask{1};
+	Fixture.Observers[0].Engaged = Fixture.References;
+	if (!Fixture.Prepare() || Fixture.Tick(0) != EVisionStatus::Ok)
+	{
+		return false;
+	}
+	const std::span<const FVisionRayRequest> First = Fixture.Port.GetLastRequests();
+	if (First.empty() || First.size() >= ObserverCount || First.front().Observer != Fixture.Observers[0].Entity)
+	{
+		return false;
+	}
+	std::size_t Scheduled = Fixture.Vision.GetCounters().RaysScheduled;
+	for (FVisionTimeUs Now = TickUs; Now <= Window; Now += TickUs)
+	{
+		if (Fixture.Tick(Now) != EVisionStatus::Ok || Fixture.Vision.GetCounters().MissedDeadlines != 0)
+		{
+			return false;
+		}
+		Scheduled += Fixture.Vision.GetCounters().RaysScheduled;
+	}
+	return FVisionFixture::Require(Scheduled == ObserverCount, "Spread covers all first samples inside the configured window");
 }
 
 bool FVisionSelectionTest::CheckVisitRetirement()

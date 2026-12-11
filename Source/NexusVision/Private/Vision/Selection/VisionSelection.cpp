@@ -124,8 +124,8 @@ void FVisionStorage::AttachPair(FCandidate& Candidate, const FVisionFrame& Frame
 	FVisPair& Pair = Pairs[Candidate.Slot];
 	Pair.Candidate = Candidate;
 	Pair.Generation = Frame.Id;
-	Pair.NextDueUs = Frame.NowUs;
 	Pair.DeadlinePeriodUs = GetRefresh(Pair);
+	Pair.NextDueUs = Frame.NowUs + GetInitialRefreshDelay(Pair);
 }
 
 void FVisionStorage::UpdatePair(const FCandidate& Candidate, const FVisionTimeUs NowUs) noexcept

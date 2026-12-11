@@ -23,10 +23,12 @@ class FFoliageBenchmark
 {
 public:
 	[[nodiscard]] static bool Run(
-		const FFoliageBenchmarkScenario& Scenario, FFoliageBenchmarkReplay* Replay, const bool bHasBatchReuse)
+		const FFoliageBenchmarkScenario& Scenario, FFoliageBenchmarkReplay* Replay, const bool bHasBatchReuse,
+		const FVisionTimeUs InitialSpreadUs = 0)
 	{
 		Vision::Tests::FVisionFixture Fixture(Scenario.Near + Scenario.Far, TargetCount);
 		Configure(Fixture, Scenario);
+		Fixture.Profile.MaxInitialRefreshDelayUs = InitialSpreadUs;
 		FFoliageBenchmarkSolid Solid(Fixture.Port);
 		FFoliageBenchmarkMedia Media(Replay);
 		FVisionTransmittancePort Port;
@@ -53,6 +55,9 @@ public:
 		std::size_t Failed = 0;
 		std::size_t Backpressure = 0;
 		std::size_t Missed = 0;
+		std::size_t Scheduled = 0;
+		std::size_t Deferred = 0;
+		FVisionTimeUs OldestDueUs = 0;
 		const std::size_t Before = FAttentionAllocationProbe::GetCount();
 		for (std::size_t I = 0; I < SampleCount; ++I)
 		{
@@ -76,6 +81,9 @@ public:
 				Replay->WriteVision(Fixture.Vision, Status);
 			}
 			const FVisionCounters Work = Fixture.Vision.GetCounters();
+			Scheduled += Work.RaysScheduled;
+			Deferred += Work.RaysDeferred;
+			OldestDueUs = std::max(OldestDueUs, Work.OldestDueAgeUs);
 			Stale += Work.StaleResults;
 			Failed += Work.FailedResults;
 			Missed += Work.MissedEngagedDeadlines;
@@ -108,6 +116,8 @@ public:
 			Work.PeakRetainedRevisions, Storage.Tiles, Storage.ReservedBytes, Storage.BuildScratchBytes,
 			Work.ReservedBytes, Join.ReservedBytes, PerTile, Backpressure, Missed,
 			static_cast<unsigned long long>(Work.ReusedQueries));
+		std::printf("schedule,%s,rays,%zu,deferred,%zu,max_due_us,%llu,cold_grid_us,%.2f\n", Scenario.Name,
+			Scheduled, Deferred, static_cast<unsigned long long>(OldestDueUs), Us(Values[2].front()));
 		Report(Scenario.Name, Values);
 		return Allocations == 0;
 	}
@@ -225,8 +235,17 @@ int main(const int Argc, const char* const* const Argv)
 	{
 		return 1;
 	}
-	const bool bHasBatchReuse = Argc == 1 || std::string_view(Argv[1]) != "--no-batch-reuse";
-	const bool bHasReplay = Argc == 2 && bHasBatchReuse;
+	const std::string_view Mode = Argc == 2 ? std::string_view(Argv[1]) : std::string_view{};
+	const bool bHasBatchReuse = Mode != "--no-batch-reuse";
+	const bool bIsSpreading = Mode == "--spread-unique";
+	const bool bHasReplay = Argc == 2 && bHasBatchReuse && !bIsSpreading;
+	// Both runs use distinct observer origins to expose the scheduling change independently of reuse.
+	constexpr FFoliageBenchmarkScenario Unique{"unique_100_near_500_far", 100, 500, 48, 4, false, false, 0, true};
+	constexpr Nexus::Vision::FVisionTimeUs SpreadWindowUs = 200'000;
+	if (bIsSpreading)
+	{
+		return FFoliageBenchmark::Run(Unique, nullptr, false, SpreadWindowUs) ? 0 : 1;
+	}
 	std::ofstream ReplayFile;
 	if (bHasReplay)
 	{
@@ -255,6 +274,5 @@ int main(const int Argc, const char* const* const Argv)
 		ReplayFile.close();
 		return ReplayFile ? 0 : 1;
 	}
-	constexpr FFoliageBenchmarkScenario Unique{"unique_100_near_500_far", 100, 500, 48, 4, false, false, 0, true};
 	return FFoliageBenchmark::Run(Unique, nullptr, bHasBatchReuse) ? 0 : 1;
 }

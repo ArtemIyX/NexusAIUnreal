@@ -77,6 +77,7 @@ private:
 	void ApplyResult(const FVisionRayRequest& Request, const FVisionRayResult& Result, FVisionTimeUs NowUs) noexcept;
 	[[nodiscard]] FRayDue BuildDue(std::size_t Slot) const noexcept;
 	[[nodiscard]] FVisionTimeUs GetRefresh(const FVisPair& Pair) const noexcept;
+	[[nodiscard]] FVisionTimeUs GetInitialRefreshDelay(const FVisPair& Pair) const noexcept;
 	[[nodiscard]] static bool ReserveLess(const FRayDue& Lhs, const FRayDue& Rhs) noexcept;
 	[[nodiscard]] static bool PriorityLess(const FRayDue& Lhs, const FRayDue& Rhs) noexcept;
 	[[nodiscard]] static bool ResultSequenceLess(const FVisionRayResult& Lhs, const FVisionRayResult& Rhs) noexcept;

@@ -28,6 +28,23 @@ FVisionTimeUs FVisionStorage::GetRefresh(const FVisPair& Pair) const noexcept
 	return Pair.Stage > EVisionStage::None ? Profile.NoticedRefreshUs : Profile.UnseenRefreshUs;
 }
 
+FVisionTimeUs FVisionStorage::GetInitialRefreshDelay(const FVisPair& Pair) const noexcept
+{
+	if (Profile.MaxInitialRefreshDelayUs == 0 || Pair.Candidate.bIsEngaged)
+	{
+		return 0;
+	}
+	const FPairKey& Key = Pair.Candidate.Key;
+	constexpr std::uint64_t Multiplier = 0x9E3779B97F4A7C15ULL;
+	std::uint64_t Hash = Key.Observer.Id * Multiplier;
+	Hash ^= Key.Target.Id + Multiplier + (Hash << 6) + (Hash >> 2);
+	Hash ^= Key.Audience + Multiplier + (Hash << 6) + (Hash >> 2);
+	Hash ^= static_cast<std::uint64_t>(Key.Observer.Generation) << 32 | Key.Target.Generation;
+	Hash = (Hash ^ (Hash >> 32)) * Multiplier;
+	const FVisionTimeUs Limit = std::min(Profile.MaxInitialRefreshDelayUs, Pair.DeadlinePeriodUs - 1);
+	return (Hash ^ (Hash >> 32)) % (Limit + 1);
+}
+
 FRayDue FVisionStorage::BuildDue(const std::size_t Slot) const noexcept
 {
 	const FVisPair& Pair = Pairs[Slot];
