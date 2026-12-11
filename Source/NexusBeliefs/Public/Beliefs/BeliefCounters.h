@@ -26,5 +26,10 @@ struct FBeliefCounters
 	std::size_t ParticlePoolFallbacks = 0;
 	std::size_t ParticleTracks = 0;
 	std::size_t ResampledTracks = 0;
+	std::size_t CoverageApplied = 0;
+	std::size_t CoverageDuplicates = 0;
+	std::size_t CoverageChecks = 0;
+	std::size_t Reinjections = 0;
+	std::size_t Exhaustions = 0;
 };
 }

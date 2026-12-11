@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Beliefs/BeliefCoverageSettings.h"
 #include "Beliefs/BeliefFilterSettings.h"
 #include "Beliefs/BeliefParticleSettings.h"
 #include "Beliefs/BeliefTypes.h"
@@ -19,5 +20,6 @@ struct FBeliefSettings
 	FBeliefTimeUs FreshVisionUs = 250'000;
 	FBeliefFilterSettings Filter{};
 	FBeliefParticleSettings Particles{};
+	FBeliefCoverageSettings Coverage{};
 };
 }

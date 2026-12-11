@@ -3,8 +3,10 @@
 #include "BeliefParticle.h"
 #include "BeliefTrackRecord.h"
 #include "Beliefs/BeliefCounters.h"
+#include "Beliefs/BeliefCoverageSample.h"
 #include "Beliefs/BeliefEvidence.h"
 #include "Beliefs/BeliefMode.h"
+#include "Beliefs/BeliefReappearance.h"
 #include "Beliefs/BeliefTrack.h"
 #include "Beliefs/BeliefTransition.h"
 #include "NexusRuntimeSupport/FallibleBuffer.h"
@@ -19,6 +21,8 @@ struct FBeliefState
 	RuntimeSupport::FBuffer<FBeliefParticle> Particles;
 	RuntimeSupport::FBuffer<std::size_t> BlockOwners;
 	RuntimeSupport::FBuffer<FBeliefMode> Modes;
+	RuntimeSupport::FBuffer<FBeliefReappearance> Reappearance;
+	RuntimeSupport::FBuffer<FBeliefCoverageSample> SeenCoverage;
 	std::uint64_t NavigationRevision = 0;
 	RuntimeSupport::FBuffer<FBeliefTrackRecord> Slots;
 	RuntimeSupport::FBuffer<FBeliefTrack> Published;

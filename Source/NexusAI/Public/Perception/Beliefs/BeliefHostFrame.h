@@ -7,6 +7,7 @@
 namespace Nexus::Beliefs
 {
 class IBeliefNavigation;
+struct FBeliefCoverageSample;
 }
 namespace Nexus::Attention
 {
@@ -26,5 +27,6 @@ struct FBeliefHostFrame
 	std::span<const Attention::FAttentionCognitive> Released{};
 	std::uint64_t VisionEpoch = 0;
 	const Beliefs::IBeliefNavigation* Navigation = nullptr;
+	std::span<const Beliefs::FBeliefCoverageSample> Coverage{};
 };
 }

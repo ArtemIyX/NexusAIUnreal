@@ -22,5 +22,7 @@ struct FBeliefTrackRecord
 	std::uint64_t RandomState = 0;
 	std::uint64_t NavMissRevision = 0;
 	std::size_t ModeCount = 0;
+	std::size_t ReappearanceCount = 0;
+	std::size_t ReinjectionCount = 0;
 };
 }

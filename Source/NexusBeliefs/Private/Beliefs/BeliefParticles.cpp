@@ -64,7 +64,6 @@ void FBeliefStorage::FinishParticles(FBeliefState& Candidate, const IBeliefNavig
 		ReleaseAllParticles(Candidate);
 		Candidate.NavigationRevision = 0;
 	}
-	PublishModes(Candidate);
 }
 
 void FBeliefStorage::ChooseParticleTracks(FBeliefState& Candidate, const IBeliefNavigation& Navigation) noexcept
@@ -98,8 +97,8 @@ void FBeliefStorage::ChooseParticleTracks(FBeliefState& Candidate, const IBelief
 	}
 }
 
-void FBeliefStorage::SeedParticles(
-	FBeliefState& Candidate, FBeliefTrackRecord& Record, const IBeliefNavigation& Navigation) const noexcept
+void FBeliefStorage::SeedParticles(FBeliefState& Candidate, FBeliefTrackRecord& Record,
+	const IBeliefNavigation& Navigation, const double SpreadScale) const noexcept
 {
 	const FBeliefParticleSettings& Limits = Settings.Particles;
 	const std::size_t Free = Candidate.Slots.size();
@@ -113,9 +112,11 @@ void FBeliefStorage::SeedParticles(
 
 	const std::size_t Block = static_cast<std::size_t>(Owner - Candidate.BlockOwners.begin());
 	const FBeliefPosition Prior = PredictPosition(Record, Candidate.NowUs);
-	const double Spread = (std::min)(Prior.SigmaM, Limits.ProjectionRadiusM);
+	const double ProjectionLimit = (std::min)(MaxPositionM, Limits.ProjectionRadiusM * SpreadScale);
+	const double Spread = (std::min)(Prior.SigmaM * SpreadScale, ProjectionLimit);
 	Record.RandomState = Limits.Seed ^ std::rotl(Audience, 17) ^ std::rotl(Candidate.NavigationRevision, 31)
-					   ^ Record.Filtered.Handle.Generation ^ Record.Filtered.LatestSampleUs;
+					   ^ Record.Filtered.Handle.Generation ^ Record.Filtered.LatestSampleUs
+					   ^ std::rotl(static_cast<std::uint64_t>(Record.ReinjectionCount), 9);
 	for (std::size_t Index = 0; Index < Limits.PerTrack; ++Index)
 	{
 		const double FirstX = RandomUnit(Record);
@@ -126,9 +127,9 @@ void FBeliefStorage::SeedParticles(
 		FBeliefNavLocation Projected;
 		++Candidate.Counters.NavQueries;
 		++Candidate.Counters.ParticleWork;
-		if (Navigation.Project(Point, Limits.ProjectionRadiusM, Projected) != EBeliefNavigationStatus::Available
+		if (Navigation.Project(Point, ProjectionLimit, Projected) != EBeliefNavigationStatus::Available
 			|| !IsNavLocationValid(Projected) || Projected.Destination != 0
-			|| DistanceSquared(Point, Projected.PositionM) > Limits.ProjectionRadiusM * Limits.ProjectionRadiusM)
+			|| DistanceSquared(Point, Projected.PositionM) > ProjectionLimit * ProjectionLimit)
 		{
 			++Candidate.Counters.NavFallbacks;
 			Record.NavMissRevision = Candidate.NavigationRevision;

@@ -33,6 +33,10 @@ void FBeliefStorage::ApplyMeasurement(
 	Record.NavMissRevision = 0;
 	if (Evidence.SampleUs >= Track.LatestSampleUs)
 	{
+		if (Evidence.SampleUs > Track.LatestSampleUs)
+		{
+			Record.ReinjectionCount = 0;
+		}
 		Track.LatestSampleUs = Evidence.SampleUs;
 		Track.LatestSource = Evidence.Key;
 		if (Evidence.Descriptor != 0)

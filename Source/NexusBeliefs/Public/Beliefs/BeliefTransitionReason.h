@@ -11,6 +11,7 @@ enum class EBeliefTransitionReason : std::uint8_t
 	FreshVision,
 	Aged,
 	Merged,
-	Retired
+	Retired,
+	SearchExhausted
 };
 }
