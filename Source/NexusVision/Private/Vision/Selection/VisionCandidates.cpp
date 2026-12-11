@@ -1,11 +1,12 @@
 #include "VisionStorage.h"
 
+#include "Selection/CandidateView.h"
 #include "VisionMath.h"
+#include "VisionTrace.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
-
-#include "VisionTrace.h"
 
 namespace Nexus::Vision
 {
@@ -32,38 +33,43 @@ void FVisionStorage::GatherObserver(const FVisionFrame& Frame, const std::size_t
 		std::min(References.size(), Profile.Limits.MaxCandidateVisits - Counters.CandidateVisits);
 	Counters.CandidateVisits += Visits;
 	Counters.CandidateDeferred = FVisionMath::SaturatingAdd(Counters.CandidateDeferred, References.size() - Visits);
+	if (Visits == 0)
+	{
+		return;
+	}
+
+	const double Range = Profile.RangeMetres * Observer.ViewRangeScale;
+	const double Tolerance = Profile.EndpointToleranceMetres;
+	const FCandidateView View{
+		Observer, Range * Range, Tolerance * Tolerance, FVisionMath::Dot(Observer.Forward, Observer.Forward)};
 	for (const FVisionCandidateRef& Ref : References.first(Visits))
 	{
-		FCandidate Candidate;
-		Candidate.ObserverIndex = Index;
-		Candidate.bIsEngaged = bIsEngaged;
-		Visit(Frame, Ref, Candidate);
-	}
-}
+		if (Ref.Prefilter == EVisionPrefilter::Occluded || Ref.TargetIndex >= Frame.Targets.size()
+			|| Ref.Expected.Id == Observer.Entity.Id || Frame.Targets[Ref.TargetIndex].Entity != Ref.Expected)
+		{
+			++Counters.CandidateRejected;
+			continue;
+		}
 
-void FVisionStorage::Visit(const FVisionFrame& Frame, const FVisionCandidateRef& Ref, FCandidate& Candidate) noexcept
-{
-	const FVisionObserver& Observer = Frame.Observers[Candidate.ObserverIndex];
-	if (Ref.Prefilter == EVisionPrefilter::Occluded || Ref.TargetIndex >= Frame.Targets.size()
-		|| Ref.Expected.Id == Observer.Entity.Id || Frame.Targets[Ref.TargetIndex].Entity != Ref.Expected)
-	{
-		++Counters.CandidateRejected;
-		return;
+		const FVisionTarget& Target = Frame.Targets[Ref.TargetIndex];
+		FCandidate Candidate;
+		if (!EvaluateCandidate(Candidate, View, Target))
+		{
+			++Counters.CandidateRejected;
+			continue;
+		}
+		Candidate.Key = {Observer.Entity, Target.Entity, Observer.Audience};
+		Candidate.ObserverIndex = Index;
+		Candidate.TargetIndex = Ref.TargetIndex;
+		Candidate.bIsEngaged = bIsEngaged;
+		Gathered.push_back(Candidate);
 	}
-	const FVisionTarget& Target = Frame.Targets[Ref.TargetIndex];
-	if (!EvaluateCandidate(Candidate, Observer, Target))
-	{
-		++Counters.CandidateRejected;
-		return;
-	}
-	Candidate.Key = {Observer.Entity, Target.Entity, Observer.Audience};
-	Candidate.TargetIndex = Ref.TargetIndex;
-	Gathered.push_back(Candidate);
 }
 
 bool FVisionStorage::EvaluateCandidate(
-	FCandidate& Candidate, const FVisionObserver& Observer, const FVisionTarget& Target) const noexcept
+	FCandidate& Candidate, const FCandidateView& View, const FVisionTarget& Target) const noexcept
 {
+	const FVisionObserver& Observer = View.Observer;
 	if ((Target.PointMask & FVisionMath::PointBit(0)) == 0 || !FVisionMath::IsPosition(Target.Points[0])
 		|| !FVisionMath::IsBounded(Target.Threat, FVisionMath::MaxFactor)
 		|| !FVisionMath::IsBounded(Target.AngularSize, FVisionMath::MaxFactor)
@@ -72,17 +78,14 @@ bool FVisionStorage::EvaluateCandidate(
 	{
 		return false;
 	}
-	const double Range = Profile.RangeMetres * Observer.ViewRangeScale;
-	const double RangeSquared = Range * Range;
-	const double MinSquared = Profile.EndpointToleranceMetres * Profile.EndpointToleranceMetres;
 	const FVisionVector Delta = FVisionMath::Subtract(Target.Points[0], Observer.Eye);
 	const double DistanceSquared = FVisionMath::Dot(Delta, Delta);
-	if (DistanceSquared <= MinSquared || DistanceSquared > RangeSquared)
+	if (DistanceSquared <= View.MinimumDistanceSquared || DistanceSquared > View.RangeSquared)
 	{
 		return false;
 	}
-	const double DirectionCosine = FVisionMath::Dot(Delta, Observer.Forward)
-								 / std::sqrt(DistanceSquared * FVisionMath::Dot(Observer.Forward, Observer.Forward));
+	const double DirectionCosine =
+		FVisionMath::Dot(Delta, Observer.Forward) / std::sqrt(DistanceSquared * View.ForwardLengthSquared);
 	std::size_t Zone = 0;
 	while (Zone < Cosines.size() && DirectionCosine + FVisionMath::AngularTolerance < Cosines[Zone])
 	{
@@ -92,21 +95,7 @@ bool FVisionStorage::EvaluateCandidate(
 	{
 		return false;
 	}
-	Candidate.Available = FVisionMath::PointBit(0);
-	for (std::size_t Point = 1; Point < Profile.Limits.MaxBodyPoints; ++Point)
-	{
-		const FVisionPointMask Bit = FVisionMath::PointBit(Point);
-		if ((Target.PointMask & Bit) == 0 || !FVisionMath::IsPosition(Target.Points[Point]))
-		{
-			continue;
-		}
-		const FVisionVector PointDelta = FVisionMath::Subtract(Target.Points[Point], Observer.Eye);
-		const double LengthSquared = FVisionMath::Dot(PointDelta, PointDelta);
-		if (LengthSquared > MinSquared && LengthSquared <= RangeSquared)
-		{
-			Candidate.Available |= Bit;
-		}
-	}
+	Candidate.Available = FindAvailablePoints(View, Target);
 	const double MotionBoost = Zone == Cosines.size() - 1 ? Profile.PeripheralMotionBoost : 1.0;
 	Candidate.DistanceSquared = DistanceSquared;
 	Candidate.Threat = Target.Threat;
@@ -118,6 +107,33 @@ bool FVisionStorage::EvaluateCandidate(
 				   * Observer.AttentionGain;
 	Candidate.bHasRecognitionCue = Target.bHasRecognitionCue;
 	return true;
+}
+
+FVisionPointMask FVisionStorage::FindAvailablePoints(
+	const FCandidateView& View, const FVisionTarget& Target) const noexcept
+{
+	constexpr FVisionPointMask ChestBit = FVisionMath::PointBit(0);
+	const std::uint32_t ConfiguredPoints = (1U << Profile.Limits.MaxBodyPoints) - 1U;
+	std::uint32_t Remaining =
+		(static_cast<std::uint32_t>(Target.PointMask) & ConfiguredPoints) & ~std::uint32_t{ChestBit};
+	FVisionPointMask Available = ChestBit;
+	while (Remaining != 0)
+	{
+		const std::size_t Point = static_cast<std::size_t>(std::countr_zero(Remaining));
+		Remaining &= Remaining - 1U;
+		const FVisionVector& Position = Target.Points[Point];
+		if (!FVisionMath::IsPosition(Position))
+		{
+			continue;
+		}
+		const FVisionVector Delta = FVisionMath::Subtract(Position, View.Observer.Eye);
+		const double LengthSquared = FVisionMath::Dot(Delta, Delta);
+		if (LengthSquared > View.MinimumDistanceSquared && LengthSquared <= View.RangeSquared)
+		{
+			Available |= FVisionMath::PointBit(Point);
+		}
+	}
+	return Available;
 }
 
 bool FVisionStorage::CandidateIsBetter(const FCandidate& Lhs, const FCandidate& Rhs) noexcept
