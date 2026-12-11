@@ -31,7 +31,9 @@ set(FOLIAGE_SOURCES
     March/FoliageCellMarch.cpp
     March/FoliageDda.cpp
     March/FoliageFieldMarch.cpp
-    March/FoliageGridMarcher.cpp)
+    March/FoliageGridMarcher.cpp
+    Providers/GridTransmittancePort.cpp
+    Providers/GridTransmittanceState.cpp)
 list(TRANSFORM FOLIAGE_SOURCES PREPEND "${FOLIAGE_PRIVATE}/")
 add_library(NexusFoliage STATIC ${FOLIAGE_SOURCES})
 target_compile_features(NexusFoliage PUBLIC cxx_std_20)
@@ -39,11 +41,31 @@ target_compile_definitions(NexusFoliage PUBLIC NEXUSFOLIAGE_STATIC=1)
 target_include_directories(NexusFoliage PUBLIC "${NEXUS_FOLIAGE}/Public" PRIVATE "${FOLIAGE_PRIVATE}")
 foliage_precise(NexusFoliage)
 
-if(BUILD_TESTING)
+if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    add_subdirectory("../Vision" "${CMAKE_CURRENT_BINARY_DIR}/vision")
     set(FOLIAGE_ALLOCATION_PROBE "${CMAKE_CURRENT_LIST_DIR}/../Attention/Fixtures")
     add_executable(FoliageCoreTest FoliageCoreTest.cpp "${FOLIAGE_ALLOCATION_PROBE}/AttentionAllocationProbe.cpp")
     target_include_directories(FoliageCoreTest PRIVATE "${FOLIAGE_ALLOCATION_PROBE}" Fixtures)
     target_link_libraries(FoliageCoreTest PRIVATE NexusFoliage)
     foliage_precise(FoliageCoreTest)
     add_test(NAME FoliageCoreTest COMMAND FoliageCoreTest)
+
+    add_executable(FoliageProviderTest FoliageProviderTest.cpp "${FOLIAGE_ALLOCATION_PROBE}/AttentionAllocationProbe.cpp")
+    target_include_directories(FoliageProviderTest PRIVATE "${FOLIAGE_ALLOCATION_PROBE}")
+    target_link_libraries(FoliageProviderTest PRIVATE NexusFoliage)
+    foliage_precise(FoliageProviderTest)
+    add_test(NAME FoliageProviderTest COMMAND FoliageProviderTest)
+
+    set(VISION_FIXTURES "${CMAKE_CURRENT_LIST_DIR}/../Vision/Fixtures")
+    add_library(FoliageVisionFixtures STATIC "${VISION_FIXTURES}/ScriptedVisionRayPort.cpp"
+        "${VISION_FIXTURES}/VisionScene.cpp" "${VISION_FIXTURES}/VisionFixture.cpp")
+    target_include_directories(FoliageVisionFixtures PUBLIC "${VISION_FIXTURES}")
+    target_link_libraries(FoliageVisionFixtures PUBLIC NexusVision)
+    foliage_precise(FoliageVisionFixtures)
+
+    add_executable(FoliageVisionTest FoliageVisionTest.cpp "${FOLIAGE_ALLOCATION_PROBE}/AttentionAllocationProbe.cpp")
+    target_include_directories(FoliageVisionTest PRIVATE "${FOLIAGE_ALLOCATION_PROBE}" Fixtures)
+    target_link_libraries(FoliageVisionTest PRIVATE FoliageVisionFixtures NexusFoliage)
+    foliage_precise(FoliageVisionTest)
+    add_test(NAME FoliageVisionTest COMMAND FoliageVisionTest)
 endif()

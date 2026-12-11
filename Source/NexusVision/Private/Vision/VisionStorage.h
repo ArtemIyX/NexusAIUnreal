@@ -74,7 +74,7 @@ private:
 
 	void ApplyBatch(
 		std::span<const FVisionRayRequest> Requests, std::span<FVisionRayResult> Results, FVisionTimeUs NowUs) noexcept;
-	void ApplyResult(const FVisionRayRequest& Request, EVisionRayOutcome Outcome, FVisionTimeUs NowUs) noexcept;
+	void ApplyResult(const FVisionRayRequest& Request, const FVisionRayResult& Result, FVisionTimeUs NowUs) noexcept;
 	[[nodiscard]] FRayDue BuildDue(std::size_t Slot) const noexcept;
 	[[nodiscard]] FVisionTimeUs GetRefresh(const FVisPair& Pair) const noexcept;
 	[[nodiscard]] static bool ReserveLess(const FRayDue& Lhs, const FRayDue& Rhs) noexcept;

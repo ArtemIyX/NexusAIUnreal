@@ -85,6 +85,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "NexusFoliage",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "NexusVision",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"

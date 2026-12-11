@@ -10,6 +10,7 @@ public class NexusVision : ModuleRules
         FPSemantics = FPSemanticsMode.Precise;
         bEnableExceptions = true;
         PrivateDependencyModuleNames.Add("Core");
+        PrivateDependencyModuleNames.Add("NexusFoliage");
         PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Private", "Vision"));
 
         // Use -NoUBTMakefiles when changing this setting.

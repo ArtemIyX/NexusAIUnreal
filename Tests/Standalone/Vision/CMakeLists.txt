@@ -16,6 +16,10 @@ function(vision_precise target)
     endif()
 endfunction()
 
+if(NOT TARGET NexusFoliage)
+    add_subdirectory("../Foliage" "${CMAKE_CURRENT_BINARY_DIR}/foliage")
+endif()
+
 add_library(NexusVision STATIC
     "${VISION_PRIVATE}/Vision.cpp"
     "${VISION_PRIVATE}/VisionMath.cpp"
@@ -26,12 +30,17 @@ add_library(NexusVision STATIC
     "${VISION_PRIVATE}/Selection/VisionSelection.cpp"
     "${VISION_PRIVATE}/Scheduling/VisionScheduling.cpp"
     "${VISION_PRIVATE}/Scheduling/VisionResults.cpp"
-    "${VISION_PRIVATE}/Detection/VisionDetection.cpp")
+    "${VISION_PRIVATE}/Detection/VisionDetection.cpp"
+    "${VISION_PRIVATE}/Integration/VisionTransmittancePort.cpp"
+    "${VISION_PRIVATE}/Integration/VisionTransmittanceState.cpp"
+    "${VISION_PRIVATE}/Integration/VisionTransmittanceChildren.cpp"
+    "${VISION_PRIVATE}/Integration/VisionTransmittanceJoin.cpp")
+target_link_libraries(NexusVision PRIVATE NexusFoliage)
 target_compile_features(NexusVision PUBLIC cxx_std_20)
 target_include_directories(NexusVision PUBLIC "${NEXUS_VISION}/Public" PRIVATE "${VISION_PRIVATE}")
 vision_precise(NexusVision)
 
-if(BUILD_TESTING)
+if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     add_library(VisionFixtures STATIC Fixtures/ScriptedVisionRayPort.cpp Fixtures/VisionScene.cpp Fixtures/VisionFixture.cpp)
     target_link_libraries(VisionFixtures PUBLIC NexusVision)
     target_include_directories(VisionFixtures PUBLIC Fixtures)

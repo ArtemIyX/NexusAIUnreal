@@ -45,9 +45,9 @@ double FVisionStorage::ComputeVisibility(const FVisPair& Pair, const double AtUs
 	{
 		const FPointEvidence& Evidence = Pair.Points[Point];
 		const double Expiry = static_cast<double>(Evidence.ExpiresUs);
-		if (Evidence.bIsClear && AtUs < Expiry && Profile.PointWeights[Point] != 0.0)
+		if (Evidence.Transmittance > 0.0 && AtUs < Expiry && Profile.PointWeights[Point] != 0.0)
 		{
-			Visibility += Profile.PointWeights[Point];
+			Visibility += Profile.PointWeights[Point] * Evidence.Transmittance;
 			NextExpiry = std::min(NextExpiry, Expiry);
 		}
 	}

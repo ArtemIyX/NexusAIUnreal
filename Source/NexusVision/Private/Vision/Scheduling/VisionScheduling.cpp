@@ -125,7 +125,7 @@ void FVisionStorage::FillRequests(const FVisionFrame& Frame, const FVisionSequen
 			Buffer[Count] = {Candidate.Key.Observer, Candidate.Key.Target, Frame.Observers[Candidate.ObserverIndex].Eye,
 				Frame.Targets[Candidate.TargetIndex].Points[Point], static_cast<EVisionPoint>(Point),
 				Profile.OcclusionMask, Profile.EndpointToleranceMetres, Frame.NowUs, Frame.Id, Ticket + Count + 1,
-				Pair.Generation, Work.Slot};
+				Pair.Generation, Work.Slot, Candidate.bIsEngaged ? EVisionTier::Near : Candidate.Tier};
 			++Count;
 		}
 	}
