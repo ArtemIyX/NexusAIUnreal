@@ -1,6 +1,6 @@
-#include "Utility/UtilityFixtureRunner.h"
-
 #include "UtilityFixtureInputs.h"
+
+#include "Utility/UtilityFixtureRunner.h"
 
 #include <algorithm>
 
