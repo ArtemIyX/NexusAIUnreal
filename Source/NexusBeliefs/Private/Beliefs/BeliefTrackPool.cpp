@@ -107,6 +107,7 @@ std::size_t FBeliefStorage::SelectSlot(const FBeliefState& Candidate) const noex
 
 void FBeliefStorage::PublishTracks(FBeliefState& Candidate) const noexcept
 {
+	NEXUS_BELIEFS_SCOPE(NexusBeliefs_PublishTracks);
 	NEXUS_CHECKF(Candidate.Published.capacity() == Candidate.Slots.size(), "Track slots exceed publication capacity");
 	for (const FBeliefTrackRecord& Record : Candidate.Slots)
 	{

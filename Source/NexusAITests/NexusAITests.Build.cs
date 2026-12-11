@@ -42,6 +42,9 @@ public class NexusAITests : ModuleRules
         bool EnableVisionInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
             && System.Environment.GetEnvironmentVariable("NEXUSVISION_INSIGHTS") == "1";
         PrivateDefinitions.Add("NEXUSVISION_INSIGHTS=" + (EnableVisionInsights ? "1" : "0"));
+        bool EnableBeliefsInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
+            && System.Environment.GetEnvironmentVariable("NEXUSBELIEFS_INSIGHTS") == "1";
+        PrivateDefinitions.Add("NEXUSBELIEFS_INSIGHTS=" + (EnableBeliefsInsights ? "1" : "0"));
         bool EnableAttentionInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
             && System.Environment.GetEnvironmentVariable("NEXUSATTENTION_INSIGHTS") == "1";
         PrivateDefinitions.Add("NEXUSATTENTION_INSIGHTS=" + (EnableAttentionInsights ? "1" : "0"));

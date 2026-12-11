@@ -25,6 +25,7 @@ bool FBeliefStorage::ValidateCoverageLimits(const FBeliefCoverageSettings& Limit
 
 EBeliefStatus FBeliefStorage::StageCoverage(const FBeliefUpdate& Update) noexcept
 {
+	NEXUS_BELIEFS_SCOPE(NexusBeliefs_StageCoverage);
 	if (Update.Coverage.size() > CoverageInput.capacity())
 	{
 		return EBeliefStatus::CapacityExceeded;

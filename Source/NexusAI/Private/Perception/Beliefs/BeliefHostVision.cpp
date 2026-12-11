@@ -1,5 +1,7 @@
 #include "BeliefHostStorage.h"
 
+#include "BeliefHostTrace.h"
+
 #include "Perception/Beliefs/BeliefHostFrame.h"
 #include "Vision/Data/Structs/VisionObservation.h"
 
@@ -19,6 +21,7 @@ using Beliefs::FBeliefTimeUs;
 
 EBeliefStatus FBeliefHostStorage::StageVision(const FBeliefHostFrame& Frame) noexcept
 {
+	NEXUS_BELIEFS_HOST_SCOPE(NexusBeliefsHost_StageVision);
 	const std::size_t PreviouslyIgnored = Counters.VisionIgnored;
 	VisualInput.clear();
 	for (const Vision::FVisionObservation& Observation : Frame.Observations)
