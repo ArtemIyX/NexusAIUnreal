@@ -3,6 +3,7 @@
 #include "Grid/FoliageGridIndex.h"
 #include "Grid/FoliageSnapshotStorage.h"
 #include "March/FoliageDda.h"
+#include "Profiling/FoliageInsights.h"
 
 namespace Nexus::Foliage
 {
@@ -12,8 +13,10 @@ FFoliageCellMarch::FFoliageCellMarch(const FFoliageSnapshotStorage& Storage, con
 {
 }
 
-bool FFoliageCellMarch::ApplyRegional(const FFoliageTile* Tile, const FFoliageInterval I, const bool bIsFallback) noexcept
+bool FFoliageCellMarch::ApplyRegional(
+	const FFoliageTile* Tile, const FFoliageInterval I, const bool bIsFallback) noexcept
 {
+	NEXUS_FOLIAGE_DETAIL_IF(NexusFoliage_RegionalFallback, bIsFallback);
 	const std::optional<double>& Sigma =
 		Tile != nullptr && Tile->RegionalSigma ? Tile->RegionalSigma : Storage.DefaultRegionalSigma;
 	if (!Sigma)
@@ -31,6 +34,7 @@ bool FFoliageCellMarch::ApplyRegional(const FFoliageTile* Tile, const FFoliageIn
 
 bool FFoliageCellMarch::ApplyAnalytic(const FFoliageCell& Cell, const FFoliageInterval I) noexcept
 {
+	NEXUS_FOLIAGE_DETAIL(NexusFoliage_EllipsoidIntersections);
 	if (Cell.Count > Config.Budget.Intersections - Result.Work.Intersections)
 	{
 		Result.Status = ETransmittanceStatus::Capacity;
@@ -50,22 +54,29 @@ bool FFoliageCellMarch::ApplyAnalytic(const FFoliageCell& Cell, const FFoliageIn
 bool FFoliageCellMarch::Integrate(
 	const FFoliageCellCoord& Coord, const ETransmittanceTier Tier, const FFoliageInterval I) noexcept
 {
-	if (Tier == ETransmittanceTier::Regional)
+	const bool bIsRegional = Tier == ETransmittanceTier::Regional;
+	const FFoliageTile* Tile;
 	{
-		return ApplyRegional(FFoliageGridIndex::FindTileAt(Storage, Coord.X, Coord.Y), I, false);
+		NEXUS_FOLIAGE_DETAIL(NexusFoliage_TileLookup);
+		Tile = bIsRegional ? FFoliageGridIndex::FindTileAt(Storage, Coord.X, Coord.Y)
+						   : FFoliageGridIndex::FindTile(Storage, Coord);
 	}
-	const FFoliageTile* Tile = FFoliageGridIndex::FindTile(Storage, Coord);
-	if (Tile == nullptr || !Tile->bIsLoaded)
+	if (bIsRegional || Tile == nullptr || !Tile->bIsLoaded)
 	{
-		return ApplyRegional(Tile, I, true);
+		return ApplyRegional(Tile, I, !bIsRegional);
 	}
-	const FFoliageCell* Cell = FFoliageGridIndex::FindCell(Storage, Coord);
+	const FFoliageCell* Cell;
+	{
+		NEXUS_FOLIAGE_DETAIL(NexusFoliage_CellLookup);
+		Cell = FFoliageGridIndex::FindCell(Storage, Coord);
+	}
 	if (Cell == nullptr)
 	{
 		return true;
 	}
 	if (Tier == ETransmittanceTier::Far && Storage.bHasFarCellAverages)
 	{
+		NEXUS_FOLIAGE_DETAIL(NexusFoliage_FarCellAverage);
 		Result.OpticalDepth += Cell->AverageSigma * (I.Last - I.First) * Segment.Length;
 		return true;
 	}

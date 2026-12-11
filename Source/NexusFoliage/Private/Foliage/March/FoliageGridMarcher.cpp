@@ -4,6 +4,7 @@
 #include "Grid/FoliageSnapshotStorage.h"
 #include "March/FoliageCellMarch.h"
 #include "March/FoliageFieldMarch.h"
+#include "Profiling/FoliageInsights.h"
 #include <cmath>
 
 namespace Nexus::Foliage
@@ -11,6 +12,9 @@ namespace Nexus::Foliage
 FTransmittanceResult FFoliageGridMarcher::March(
 	const FFoliageSnapshot& Snapshot, const FTransmittanceQuery& Query, const FFoliageMarchConfig& Config) noexcept
 {
+	NEXUS_FOLIAGE_SCOPE_IF(NexusFoliage_QueryNear, Query.Tier == ETransmittanceTier::Near);
+	NEXUS_FOLIAGE_SCOPE_IF(NexusFoliage_QueryFar, Query.Tier == ETransmittanceTier::Far);
+	NEXUS_FOLIAGE_SCOPE_IF(NexusFoliage_QueryRegional, Query.Tier == ETransmittanceTier::Regional);
 	FTransmittanceResult Result{Query.Sequence, Query.Revision};
 	if (!FFoliageGeometry::IsPosition(Query.From) || !FFoliageGeometry::IsPosition(Query.To) || Query.Sequence == 0
 		|| (Query.Tier != ETransmittanceTier::Near && Query.Tier != ETransmittanceTier::Far
