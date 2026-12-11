@@ -1,5 +1,7 @@
 #include "BeliefStorage.h"
 
+#include "BeliefTrace.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -12,26 +14,30 @@ EBeliefStatus FBeliefStorage::Associate(FBeliefState& Candidate, const FBeliefEv
 	FBeliefTrackRecord* Best = nullptr;
 	double BestScore = Settings.Filter.MinimumLogLikelihood;
 	double SecondScore = -(std::numeric_limits<double>::infinity)();
-	for (FBeliefTrackRecord& Record : Candidate.Slots)
 	{
-		if (Record.Filtered.Handle.Generation == 0)
+		NEXUS_BELIEFS_SCOPE(NexusBeliefs_Association);
+		const FBeliefTimer Association(Candidate.bMeasuresTiming ? &Candidate.Timing.AssociationNs : nullptr);
+		for (FBeliefTrackRecord& Record : Candidate.Slots)
 		{
-			continue;
-		}
-		++Candidate.Counters.AssociationCandidates;
-		const double Value = Score(Candidate, Record, Evidence, Measurement);
-		if (Value > BestScore)
-		{
-			if (Best != nullptr)
+			if (Record.Filtered.Handle.Generation == 0)
 			{
-				SecondScore = BestScore;
+				continue;
 			}
-			BestScore = Value;
-			Best = &Record;
-		}
-		else if (Value > Settings.Filter.MinimumLogLikelihood)
-		{
-			SecondScore = (std::max)(Value, SecondScore);
+			++Candidate.Counters.AssociationCandidates;
+			const double Value = Score(Candidate, Record, Evidence, Measurement);
+			if (Value > BestScore)
+			{
+				if (Best != nullptr)
+				{
+					SecondScore = BestScore;
+				}
+				BestScore = Value;
+				Best = &Record;
+			}
+			else if (Value > Settings.Filter.MinimumLogLikelihood)
+			{
+				SecondScore = (std::max)(Value, SecondScore);
+			}
 		}
 	}
 	if (Best == nullptr)
@@ -50,7 +56,11 @@ EBeliefStatus FBeliefStorage::Associate(FBeliefState& Candidate, const FBeliefEv
 	const bool bIsReacquisition = Best->Filtered.State == EBeliefTrackState::Lost && IsStrongVisual(Evidence.Kind)
 							   && Evidence.SampleUs >= Best->FilterUs
 							   && Candidate.NowUs - Evidence.SampleUs <= Settings.FreshVisionUs;
-	ApplyMeasurement(*Best, Evidence, Candidate.NowUs);
+	{
+		NEXUS_BELIEFS_SCOPE(NexusBeliefs_GaussianUpdate);
+		const FBeliefTimer Gaussian(Candidate.bMeasuresTiming ? &Candidate.Timing.GaussianNs : nullptr);
+		ApplyMeasurement(*Best, Evidence, Candidate.NowUs);
+	}
 	if (bIsReacquisition)
 	{
 		// Once the target is localized again, the old forward prediction no longer pulls the visible estimate.

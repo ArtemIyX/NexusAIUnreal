@@ -11,6 +11,10 @@ public class NexusBeliefs : ModuleRules
         PublicDependencyModuleNames.Add("NexusRuntimeSupport");
         PrivateDependencyModuleNames.Add("Core");
 
+        bool EnableInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
+            && System.Environment.GetEnvironmentVariable("NEXUSBELIEFS_INSIGHTS") == "1";
+        PrivateDefinitions.Add("NEXUSBELIEFS_INSIGHTS=" + (EnableInsights ? "1" : "0"));
+
         if (Target.LinkType == TargetLinkType.Modular)
         {
             PublicDefinitions.Add("NEXUSBELIEFS_SHARED=1");

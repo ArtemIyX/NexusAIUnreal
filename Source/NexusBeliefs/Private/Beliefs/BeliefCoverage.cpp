@@ -1,5 +1,7 @@
 #include "BeliefStorage.h"
 
+#include "BeliefTrace.h"
+
 #include "Beliefs/BeliefNavigation.h"
 #include "Beliefs/BeliefUpdate.h"
 
@@ -68,6 +70,8 @@ bool FBeliefStorage::LessCoverage(const FBeliefCoverageSample& A, const FBeliefC
 
 EBeliefStatus FBeliefStorage::ApplyCoverage(FBeliefState& Candidate, const IBeliefNavigation* Navigation) noexcept
 {
+	NEXUS_BELIEFS_SCOPE(NexusBeliefs_NegativeCoverage);
+	const FBeliefTimer Coverage(Candidate.bMeasuresTiming ? &Candidate.Timing.CoverageNs : nullptr);
 	PruneCoverage(Candidate);
 	if (Navigation == nullptr || Candidate.NavigationRevision == 0)
 	{

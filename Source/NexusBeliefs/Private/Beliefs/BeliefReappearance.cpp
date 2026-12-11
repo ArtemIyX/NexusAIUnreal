@@ -1,5 +1,7 @@
 #include "BeliefStorage.h"
 
+#include "BeliefTrace.h"
+
 #include "Beliefs/BeliefNavigation.h"
 
 #include <array>
@@ -9,6 +11,8 @@ namespace Nexus::Beliefs
 void FBeliefStorage::PublishReappearance(
 	FBeliefState& Candidate, const IBeliefNavigation* const Navigation) const noexcept
 {
+	NEXUS_BELIEFS_SCOPE(NexusBeliefs_Reappearance);
+	const FBeliefTimer Coverage(Candidate.bMeasuresTiming ? &Candidate.Timing.CoverageNs : nullptr);
 	for (FBeliefTrackRecord& Record : Candidate.Slots)
 	{
 		Record.ReappearanceCount = 0;

@@ -1,5 +1,7 @@
 #include "Perception/Beliefs/NexusBeliefCoverage.h"
 
+#include "BeliefHostTrace.h"
+
 #include "Foliage/FoliageGridMarcher.h"
 #include "Foliage/FoliageSnapshot.h"
 #include "Perception/Beliefs/BeliefSearchSample.h"
@@ -12,6 +14,7 @@ namespace Nexus::Perception
 Beliefs::FBeliefCoverageSample FNexusBeliefCoverage::Capture(
 	const FBeliefSearchSample& Search, const Foliage::FFoliageSnapshot* const FoliageSnapshot) noexcept
 {
+	NEXUS_BELIEFS_HOST_SCOPE(NexusBeliefsHost_CaptureCoverage);
 	using Beliefs::EBeliefCoverageKind;
 	constexpr double PointToleranceM = 0.02;
 	Beliefs::FBeliefCoverageSample Output{Search.Audience, Search.Key, Search.NavigationRevision,
