@@ -34,6 +34,7 @@ public class NexusAITests : ModuleRules
         PrivateDependencyModuleNames.Add("NexusHearing");
         PrivateDependencyModuleNames.Add("NexusAttention");
         PrivateDependencyModuleNames.Add("NexusVision");
+        PrivateDependencyModuleNames.Add("NexusFoliage");
         bool EnableVisionInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
             && System.Environment.GetEnvironmentVariable("NEXUSVISION_INSIGHTS") == "1";
         PrivateDefinitions.Add("NEXUSVISION_INSIGHTS=" + (EnableVisionInsights ? "1" : "0"));

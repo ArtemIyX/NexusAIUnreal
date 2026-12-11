@@ -38,6 +38,7 @@ public class NexusAI : ModuleRules
 				"Engine",
 				"Slate",
 				"SlateCore",
+				"NexusFoliage",
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);

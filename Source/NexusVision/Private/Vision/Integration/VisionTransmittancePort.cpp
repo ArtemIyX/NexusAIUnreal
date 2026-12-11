@@ -1,5 +1,6 @@
 #include "Vision/Integration/VisionTransmittancePort.h"
 #include "Integration/VisionTransmittanceState.h"
+#include "VisionTrace.h"
 #include <cassert>
 #include <new>
 #include <stdexcept>
@@ -93,7 +94,11 @@ EVisionSubmitStatus FVisionTransmittancePort::Submit(
 	{
 		return EVisionSubmitStatus::Unavailable;
 	}
-	const EVisionSubmitStatus Accepted = State->Solid->Submit(Ticket, Requests);
+	EVisionSubmitStatus Accepted;
+	{
+		NEXUS_VISION_SCOPE(NexusFoliage_SolidSubmit);
+		Accepted = State->Solid->Submit(Ticket, Requests);
+	}
 	if (Accepted != EVisionSubmitStatus::Accepted)
 	{
 		return Accepted;

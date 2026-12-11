@@ -1,5 +1,6 @@
 #include "Foliage/GridTransmittancePort.h"
 #include "Foliage/FoliageSnapshot.h"
+#include "Profiling/FoliageInsights.h"
 #include "Providers/GridTransmittanceState.h"
 #include <algorithm>
 #include <new>
@@ -39,6 +40,7 @@ EFoliageBuildStatus FGridTransmittancePort::Prepare(const FGridTransmittanceConf
 
 EFoliageBuildStatus FGridTransmittancePort::Publish(const std::shared_ptr<const FFoliageSnapshot>& Snapshot) noexcept
 {
+	NEXUS_FOLIAGE_SCOPE(NexusFoliage_SnapshotPublication);
 	if (!State || !Snapshot || (State->Current && Snapshot->GetRevision() <= State->Current->GetRevision()))
 	{
 		return EFoliageBuildStatus::InvalidInput;
