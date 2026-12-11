@@ -82,6 +82,21 @@ std::span<const FBeliefMode> FBeliefs::GetModes(const FBeliefTrackHandle Handle)
 	return {State.Modes.data() + Handle.Slot * FBeliefState::MaxModes, Record.ModeCount};
 }
 
+std::span<const FBeliefReappearance> FBeliefs::GetReappearance(const FBeliefTrackHandle Handle) const noexcept
+{
+	if (!Storage || Handle.Slot >= Storage->GetActive().Slots.size() || Handle.Generation == 0)
+	{
+		return {};
+	}
+	const FBeliefState& State = Storage->GetActive();
+	const FBeliefTrackRecord& Record = State.Slots[Handle.Slot];
+	if (Record.Filtered.Handle != Handle)
+	{
+		return {};
+	}
+	return {State.Reappearance.data() + Handle.Slot * FBeliefState::MaxModes, Record.ReappearanceCount};
+}
+
 FBeliefCounters FBeliefs::GetCounters() const noexcept
 {
 	return Storage ? Storage->GetActive().Counters : FBeliefCounters{};

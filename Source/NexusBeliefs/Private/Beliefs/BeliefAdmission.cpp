@@ -1,5 +1,6 @@
 #include "BeliefStorage.h"
 
+#include "Beliefs/BeliefNavigation.h"
 #include "Beliefs/BeliefUpdate.h"
 
 #include <algorithm>
@@ -20,6 +21,11 @@ EBeliefStatus FBeliefStorage::Update(const FBeliefUpdate& Update) noexcept
 	if (StageStatus != EBeliefStatus::Ok)
 	{
 		return StageStatus;
+	}
+	const EBeliefStatus CoverageStatus = StageCoverage(Update);
+	if (CoverageStatus != EBeliefStatus::Ok)
+	{
+		return CoverageStatus;
 	}
 	const std::size_t CandidateIndex = 1 - Active;
 	FBeliefState& Candidate = States[CandidateIndex];
@@ -45,6 +51,18 @@ EBeliefStatus FBeliefStorage::Update(const FBeliefUpdate& Update) noexcept
 	MergeRecognized(Candidate);
 	AdvanceLifecycle(Candidate);
 	FinishParticles(Candidate, Update.Navigation);
+	const EBeliefStatus AppliedCoverage = ApplyCoverage(Candidate, Update.Navigation);
+	if (AppliedCoverage != EBeliefStatus::Ok)
+	{
+		return AppliedCoverage;
+	}
+	PublishReappearance(Candidate, Update.Navigation);
+	if (Candidate.NavigationRevision != 0
+		&& (Update.Navigation == nullptr || Candidate.NavigationRevision != Update.Navigation->Revision()))
+	{
+		return EBeliefStatus::InvalidEvidence;
+	}
+	PublishModes(Candidate);
 	PublishTracks(Candidate);
 	Active = CandidateIndex;
 	return EBeliefStatus::Ok;

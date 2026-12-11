@@ -29,6 +29,7 @@ public class NexusAI : ModuleRules
 				"NexusBeliefs",
 				"NexusVision",
 				"NexusAttention",
+				"NexusFoliage",
 				"NexusRuntimeSupport",
 				// ... add other public dependencies that you statically link with here ...
 			}
@@ -42,7 +43,6 @@ public class NexusAI : ModuleRules
 				"Engine",
 				"Slate",
 				"SlateCore",
-				"NexusFoliage",
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);

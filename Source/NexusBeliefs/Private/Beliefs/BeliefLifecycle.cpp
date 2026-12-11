@@ -95,6 +95,10 @@ void FBeliefStorage::SetState(FBeliefState& Candidate, FBeliefTrackRecord& Recor
 		{
 			Record.NavMissRevision = 0;
 		}
+		if (State == EBeliefTrackState::Visible)
+		{
+			Record.ReinjectionCount = 0;
+		}
 	}
 }
 

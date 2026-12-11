@@ -10,7 +10,8 @@ bool FBeliefState::TryPrepare(const FBeliefSettings& Settings) noexcept
 	if (!Slots.TryResize(Settings.MaxTracks) || !Published.TryReserve(Settings.MaxTracks)
 		|| !Seen.TryReserve(Settings.MaxRetainedEvidence) || !Transitions.TryReserve(Settings.MaxTransitions)
 		|| !Particles.TryResize(Limits.MaxParticles) || !BlockOwners.TryResize(Limits.MaxParticles / Limits.PerTrack)
-		|| !Modes.TryResize(Settings.MaxTracks * MaxModes))
+		|| !Modes.TryResize(Settings.MaxTracks * MaxModes) || !Reappearance.TryResize(Settings.MaxTracks * MaxModes)
+		|| !SeenCoverage.TryReserve(Settings.Coverage.MaxRetainedSamples))
 	{
 		return false;
 	}
@@ -25,11 +26,16 @@ bool FBeliefState::Stage(const FBeliefState& Active) noexcept
 {
 	if (Active.Slots.size() > Slots.capacity() || Active.Seen.size() > Seen.capacity() || !Slots.TryCopy(Active.Slots)
 		|| !Seen.TryCopy(Active.Seen) || Active.Particles.size() > Particles.capacity()
-		|| Active.BlockOwners.size() > BlockOwners.capacity()
+		|| Active.BlockOwners.size() > BlockOwners.capacity() || Active.SeenCoverage.size() > SeenCoverage.capacity()
+		|| (!Active.SeenCoverage.empty() && !SeenCoverage.TryCopy(Active.SeenCoverage))
 		|| (!Active.Particles.empty()
 			&& (!Particles.TryCopy(Active.Particles) || !BlockOwners.TryCopy(Active.BlockOwners))))
 	{
 		return false;
+	}
+	if (Active.SeenCoverage.empty())
+	{
+		SeenCoverage.clear();
 	}
 	for (FBeliefTrackRecord& Record : Slots)
 	{

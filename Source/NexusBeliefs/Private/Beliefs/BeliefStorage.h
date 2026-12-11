@@ -39,11 +39,36 @@ private:
 
 	[[nodiscard]] static bool ValidateFilter(const FBeliefSettings& Settings) noexcept;
 	[[nodiscard]] static bool ValidateParticles(const FBeliefParticleSettings& Settings) noexcept;
+	[[nodiscard]] static bool ValidateCoverageLimits(const FBeliefCoverageSettings& Limits) noexcept;
+	[[nodiscard]] EBeliefStatus StageCoverage(const FBeliefUpdate& Update) noexcept;
+	[[nodiscard]] EBeliefStatus ApplyCoverage(FBeliefState& Candidate, const IBeliefNavigation* Navigation) noexcept;
+	void PruneCoverage(FBeliefState& Candidate) const noexcept;
+	[[nodiscard]] EBeliefStatus AdmitCoverage(
+		FBeliefState& Candidate, const FBeliefCoverageSample& Sample, const IBeliefNavigation& Navigation) noexcept;
+	[[nodiscard]] bool ApplyCoverageToTrack(FBeliefState& Candidate, FBeliefTrackRecord& Record,
+		const FBeliefCoverageSample& Sample, const IBeliefNavigation& Navigation) noexcept;
+	void ReinjectOrExhaust(
+		FBeliefState& Candidate, FBeliefTrackRecord& Record, const IBeliefNavigation& Navigation) const noexcept;
+	[[nodiscard]] static bool Covers(const FBeliefCoverageSample& Sample, const FBeliefNavLocation& Location) noexcept;
+	[[nodiscard]] static bool LessCoverage(const FBeliefCoverageSample& A, const FBeliefCoverageSample& B) noexcept;
+	void PublishReappearance(FBeliefState& Candidate, const IBeliefNavigation* Navigation) const noexcept;
+	void CollectReappearance(
+		FBeliefState& Candidate, FBeliefTrackRecord& Record, const IBeliefNavigation& Navigation) const noexcept;
+	[[nodiscard]] bool HasBoundary(
+		FBeliefState& Candidate, const FBeliefNavLocation& From, const FBeliefNavLocation& Exit) const noexcept;
+	[[nodiscard]] bool SupportsBoundary(FBeliefState& Candidate, const FBeliefCoverageSample& Origin,
+		const FBeliefNavLocation& From, const FBeliefNavLocation& Exit) const noexcept;
+	[[nodiscard]] static bool IsCurrentCoverage(
+		const FBeliefState& Candidate, const FBeliefCoverageSample& Sample) noexcept;
+	[[nodiscard]] bool FindExit(FBeliefState& Candidate, const IBeliefNavigation& Navigation,
+		const FBeliefNavLocation& From, FBeliefNavLocation& Exit) const noexcept;
+	static void AddReappearance(std::span<FBeliefReappearance> Out, FBeliefTrackRecord& Record,
+		const FBeliefNavLocation& Exit, double Weight) noexcept;
 	void BeginParticles(FBeliefState& Candidate, const IBeliefNavigation* Navigation) const noexcept;
 	void FinishParticles(FBeliefState& Candidate, const IBeliefNavigation* Navigation) noexcept;
 	void ChooseParticleTracks(FBeliefState& Candidate, const IBeliefNavigation& Navigation) noexcept;
-	void SeedParticles(
-		FBeliefState& Candidate, FBeliefTrackRecord& Record, const IBeliefNavigation& Navigation) const noexcept;
+	void SeedParticles(FBeliefState& Candidate, FBeliefTrackRecord& Record, const IBeliefNavigation& Navigation,
+		double SpreadScale = 1.0) const noexcept;
 	[[nodiscard]] bool PredictParticles(
 		FBeliefState& Candidate, FBeliefTrackRecord& Record, const IBeliefNavigation& Navigation) const noexcept;
 	[[nodiscard]] bool StepParticle(FBeliefState& Candidate, FBeliefTrackRecord& Record, FBeliefParticle& Particle,
@@ -142,5 +167,6 @@ private:
 	RuntimeSupport::FBuffer<FBeliefEvidence> Input;
 	RuntimeSupport::FBuffer<FBeliefParticleAdmission> ParticlePriority;
 	RuntimeSupport::FBuffer<FBeliefParticle> ResampleScratch;
+	RuntimeSupport::FBuffer<FBeliefCoverageSample> CoverageInput;
 };
 }
