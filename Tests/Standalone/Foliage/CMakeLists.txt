@@ -22,6 +22,7 @@ set(FOLIAGE_SOURCES
     Cooked/FoliageCook.cpp
     Cooked/FoliageCookCodec.cpp
     Cooked/FoliageCookRecords.cpp
+    Geometry/FoliageChordPacket.cpp
     Geometry/FoliageFusedMath.cpp
     Geometry/FoliageGeometry.cpp
     Geometry/FoliageIntersections.cpp
@@ -51,6 +52,11 @@ if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     target_link_libraries(FoliageCoreTest PRIVATE NexusFoliage)
     foliage_precise(FoliageCoreTest)
     add_test(NAME FoliageCoreTest COMMAND FoliageCoreTest)
+
+    add_executable(FoliagePacketTest FoliagePacketTest.cpp)
+    target_link_libraries(FoliagePacketTest PRIVATE NexusFoliage)
+    foliage_precise(FoliagePacketTest)
+    add_test(NAME FoliagePacketTest COMMAND FoliagePacketTest)
 
     add_executable(FoliageProviderTest FoliageProviderTest.cpp "${FOLIAGE_ALLOCATION_PROBE}/AttentionAllocationProbe.cpp")
     target_include_directories(FoliageProviderTest PRIVATE "${FOLIAGE_ALLOCATION_PROBE}")

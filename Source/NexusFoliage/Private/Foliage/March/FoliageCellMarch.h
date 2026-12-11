@@ -17,6 +17,7 @@ namespace Nexus::Foliage
 {
 class FFoliageSnapshotStorage;
 struct FFoliageCell;
+struct FFoliageProfile;
 struct FFoliageTile;
 
 class FFoliageCellMarch
@@ -33,6 +34,7 @@ private:
 	[[nodiscard]] bool ApplyAnalytic(const FFoliageCell& Cell, FFoliageInterval I) noexcept;
 	[[nodiscard]] double IntegrateChord(const FFoliageChordCacheEntry& Entry, const FFoliageInterval& Interval) const noexcept;
 	void FillChord(FFoliageChordCacheEntry& Entry, std::size_t Instance) noexcept;
+	[[nodiscard]] bool TryFillChordPacket(std::size_t Instance, const FFoliageProfile& Profile) noexcept;
 
 	const FFoliageSnapshotStorage& Storage;
 	const FFoliageSegment& Segment;
