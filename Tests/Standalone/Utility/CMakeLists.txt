@@ -48,4 +48,10 @@ if(BUILD_TESTING)
 
     add_test(NAME UtilityReplayTest COMMAND UtilityReplayTest)
     add_test(NAME UtilityPreparationTest COMMAND UtilityPreparationTest)
+
+    add_executable(UtilityProfileTest UtilityProfileTest.cpp UtilityProfileFixture.cpp)
+    target_link_libraries(UtilityProfileTest PRIVATE NexusUtility)
+    nexus_compile_without_exceptions(UtilityProfileTest)
+    utility_precise(UtilityProfileTest)
+    add_test(NAME UtilityProfileTest COMMAND UtilityProfileTest)
 endif()

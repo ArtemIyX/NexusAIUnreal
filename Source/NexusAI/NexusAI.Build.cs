@@ -26,6 +26,9 @@ public class NexusAI : ModuleRules
 			new string[]
 			{
 				"Core",
+				"CoreUObject",
+				"Engine",
+				"NexusUtility",
 				"NexusBeliefs",
 				"NexusVision",
 				"NexusAttention",
@@ -39,8 +42,8 @@ public class NexusAI : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"CoreUObject",
-				"Engine",
+				"NexusBlackboard",
+				"NexusConditionVM",
 				"Slate",
 				"SlateCore",
 				// ... add private dependencies that you statically link with here ...	
