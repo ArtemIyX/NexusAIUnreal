@@ -59,12 +59,18 @@ const FFoliageTile* FFoliageGridIndex::FindTileAt(
 }
 
 const FFoliageCell* FFoliageGridIndex::FindCell(
-	const FFoliageSnapshotStorage& Storage, const FFoliageCellCoord& Coord) noexcept
+	const FFoliageSnapshotStorage& Storage, const FFoliageTile& Tile, const FFoliageCellCoord& Coord) noexcept
 {
-	const FFoliageCell Key{Coord};
-	const std::vector<FFoliageCell>::const_iterator Found =
-		std::lower_bound(Storage.Cells.begin(), Storage.Cells.end(), Key, CellLess);
-	return Found != Storage.Cells.end() && Found->Coord == Coord ? &*Found : nullptr;
+	const std::size_t TileIndex = static_cast<std::size_t>(&Tile - Storage.Scene.Tiles.data());
+	const FFoliageTileCellRange& Range = Storage.TileCellRanges[TileIndex];
+	if (Range.Count == 0)
+	{
+		return nullptr;
+	}
+	const FFoliageCell* const First = Storage.Cells.data() + Range.First;
+	const FFoliageCell* const End = First + Range.Count;
+	const FFoliageCell* const Found = std::lower_bound(First, End, FFoliageCell{Coord}, CellLess);
+	return Found != End && Found->Coord == Coord ? Found : nullptr;
 }
 
 bool FFoliageGridIndex::CoordLess(const FFoliageCellCoord& A, const FFoliageCellCoord& B) noexcept
@@ -79,6 +85,10 @@ bool FFoliageGridIndex::CellLess(const FFoliageCell& A, const FFoliageCell& B) n
 
 bool FFoliageGridIndex::ReferenceLess(const FFoliageCellReference& A, const FFoliageCellReference& B) noexcept
 {
+	if (A.TileIndex != B.TileIndex)
+	{
+		return A.TileIndex < B.TileIndex;
+	}
 	if (A.Coord == B.Coord)
 	{
 		return A.InstanceIndex < B.InstanceIndex;

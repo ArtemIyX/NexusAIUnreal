@@ -47,7 +47,7 @@ bool FFoliageGridBuild::Debit(const std::size_t Count, const std::size_t Unit, s
 bool FFoliageGridBuild::IsBelowInputCaps(const FFoliageSnapshotInput& I, const FFoliageGridConfig& C) noexcept
 {
 	return I.Profiles.size() <= C.MaxProfiles && I.Placements.size() <= C.MaxInstances && I.Tiles.size() <= C.MaxTiles
-		&& I.Environment.SmokeAndGas.size() <= C.MaxMedia;
+		&& I.Tiles.size() <= std::numeric_limits<std::uint32_t>::max() && I.Environment.SmokeAndGas.size() <= C.MaxMedia;
 }
 
 bool FFoliageGridBuild::HasBaselineBytes(const FFoliageSnapshotInput& I, const FFoliageGridConfig& C) noexcept
@@ -56,7 +56,7 @@ bool FFoliageGridBuild::HasBaselineBytes(const FFoliageSnapshotInput& I, const F
 	return Debit(1, sizeof(FFoliageSnapshotStorage) + sizeof(FFoliageSnapshot), Remaining)
 		&& Debit(I.Profiles.size(), sizeof(FFoliageProfile), Remaining)
 		&& Debit(I.Placements.size(), sizeof(FFoliagePlacement) + sizeof(std::size_t), Remaining)
-		&& Debit(I.Tiles.size(), sizeof(FFoliageTile), Remaining)
+		&& Debit(I.Tiles.size(), sizeof(FFoliageTile) + sizeof(FFoliageTileCellRange), Remaining)
 		&& Debit(I.Environment.SmokeAndGas.size(), sizeof(FFoliageMedium), Remaining);
 }
 
@@ -75,6 +75,7 @@ void FFoliageGridBuild::CopyInput(
 	S.Scene.Profiles.assign(I.Profiles.begin(), I.Profiles.end());
 	S.Scene.Placements.assign(I.Placements.begin(), I.Placements.end());
 	S.Scene.Tiles.assign(I.Tiles.begin(), I.Tiles.end());
+	S.TileCellRanges.resize(I.Tiles.size());
 	S.Media.assign(I.Environment.SmokeAndGas.begin(), I.Environment.SmokeAndGas.end());
 	S.ProfileIndices.resize(S.Scene.Placements.size());
 	FFoliageCookRecords::Sort(S.Scene);
@@ -105,6 +106,7 @@ bool FFoliageGridBuild::SetStats(const FFoliageGridConfig& C, FFoliageSnapshotSt
 		|| !Debit(S.Scene.Placements.capacity(), sizeof(FFoliagePlacement), Remaining)
 		|| !Debit(S.ProfileIndices.capacity(), sizeof(std::size_t), Remaining)
 		|| !Debit(S.Scene.Tiles.capacity(), sizeof(FFoliageTile), Remaining)
+		|| !Debit(S.TileCellRanges.capacity(), sizeof(FFoliageTileCellRange), Remaining)
 		|| !Debit(S.Media.capacity(), sizeof(FFoliageMedium), Remaining)
 		|| !Debit(S.References.capacity(), sizeof(FFoliageCellReference), Remaining)
 		|| !Debit(S.Cells.capacity(), sizeof(FFoliageCell), Remaining))

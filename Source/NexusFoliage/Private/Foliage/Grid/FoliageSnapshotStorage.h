@@ -5,6 +5,7 @@
 #include "Foliage/Data/Structs/FoliageSnapshotStats.h"
 #include "Grid/FoliageCell.h"
 #include "Grid/FoliageCellReference.h"
+#include "Grid/FoliageTileCellRange.h"
 
 namespace Nexus::Foliage
 {
@@ -24,6 +25,7 @@ public:
 	std::vector<std::size_t> ProfileIndices{};
 	std::vector<FFoliageCellReference> References{};
 	std::vector<FFoliageCell> Cells{};
+	std::vector<FFoliageTileCellRange> TileCellRanges{};
 	FFoliageSnapshotStats Stats{};
 };
 }
