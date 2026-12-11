@@ -32,6 +32,7 @@ public class NexusAITests : ModuleRules
         if (Target.bBuildEditor)
         {
             PrivateDependencyModuleNames.Add("NexusAIEditor");
+            PrivateDependencyModuleNames.Add("UnrealEd");
         }
         PrivateDependencyModuleNames.Add("NexusBeliefs");
         PrivateDependencyModuleNames.Add("NavigationSystem");

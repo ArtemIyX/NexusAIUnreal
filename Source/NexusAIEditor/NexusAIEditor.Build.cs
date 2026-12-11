@@ -21,6 +21,7 @@ public class NexusAIEditor : ModuleRules
             new string[]
             {
                 "AssetRegistry",
+                "UnrealEd",
                 "Slate",
                 "SlateCore",
                 "NexusFoliage",
