@@ -11,7 +11,7 @@
 #include "Perception/Beliefs/BeliefHostSettings.h"
 #include "Perception/Beliefs/BeliefRecastRequest.h"
 #include "Perception/Beliefs/BeliefSearchSample.h"
-#include "Perception/Beliefs/NexusBeliefCoverage.h"
+#include "Perception/Beliefs/NexusBeliefCoveragePhase.h"
 #include "Perception/Beliefs/NexusBeliefsHost.h"
 #include "Perception/Beliefs/RecastBeliefNavigation.h"
 #include "Engine/World.h"
@@ -98,6 +98,19 @@ bool FBeliefsCoverageAutomation::RunTest(const FString& /*Parameters*/)
 		{Searched.PositionM, Searched.Node, Searched.Region}, FVector(40, 40, 120), false};
 	TestTrue(TEXT("A clear ray without explicit absence is observation only"),
 		FNexusBeliefCoverage::Capture(Search, Clear.get()).Kind == EBeliefCoverageKind::Observed);
+	FNexusBeliefCoveragePhase Phase(*Fixture.Get(), Search.SampleUs, Search.NavigationRevision, Clear.get());
+	const FBeliefCoverageSample Observed = Phase.Capture(Search);
+	FBeliefSearchSample Second = Search;
+	++Second.Audience;
+	++Second.Key.Sequence;
+	Second.bHasConfirmedAbsence = true;
+	const FBeliefCoverageSample Reused = Phase.Capture(Second);
+	TestTrue(TEXT("A reused physical solve preserves the receiving audience, cue key and absence authority"),
+		Observed.Kind == EBeliefCoverageKind::Observed && Reused.Kind == EBeliefCoverageKind::ConfirmedEmpty
+			&& Reused.Audience == Second.Audience && Reused.Key == Second.Key && Phase.GetReusedProbes() == 1);
+	++Second.SampleUs;
+	TestTrue(TEXT("A different sample time misses the phase cache"),
+		Phase.Capture(Second).Kind == EBeliefCoverageKind::ConfirmedEmpty && Phase.GetReusedProbes() == 1);
 	Search.bHasConfirmedAbsence = true;
 	Search.FoliageRevision = 2;
 	TestTrue(TEXT("A native clear solid ray through opaque media remains unknown"),

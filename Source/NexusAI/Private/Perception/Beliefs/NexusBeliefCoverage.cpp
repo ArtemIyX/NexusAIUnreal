@@ -5,6 +5,7 @@
 #include "Foliage/FoliageGridMarcher.h"
 #include "Foliage/FoliageSnapshot.h"
 #include "Perception/Beliefs/BeliefSearchSample.h"
+#include "Perception/Beliefs/NexusBeliefCoveragePhase.h"
 #include "CollisionQueryParams.h"
 #include "CoreGlobals.h"
 #include "Engine/World.h"
@@ -13,6 +14,12 @@ namespace Nexus::Perception
 {
 Beliefs::FBeliefCoverageSample FNexusBeliefCoverage::Capture(
 	const FBeliefSearchSample& Search, const Foliage::FFoliageSnapshot* const FoliageSnapshot) noexcept
+{
+	return CaptureInternal(Search, FoliageSnapshot, nullptr);
+}
+
+Beliefs::FBeliefCoverageSample FNexusBeliefCoverage::CaptureInternal(const FBeliefSearchSample& Search,
+	const Foliage::FFoliageSnapshot* const FoliageSnapshot, FNexusBeliefCoveragePhase* const Phase) noexcept
 {
 	NEXUS_BELIEFS_HOST_SCOPE(NexusBeliefsHost_CaptureCoverage);
 	using Beliefs::EBeliefCoverageKind;
@@ -29,7 +36,6 @@ Beliefs::FBeliefCoverageSample FNexusBeliefCoverage::Capture(
 	}
 
 	constexpr double CentimetresPerMetre = 100.0;
-	constexpr double MetresPerCentimetre = 0.01;
 	constexpr double BodyProbeHeightCm = 80.0;
 	const Beliefs::FBeliefVector& Point = Search.SearchedPoint.PositionM;
 	const FVector Origin = Search.ObserverEyeCm;
@@ -38,6 +44,34 @@ Beliefs::FBeliefCoverageSample FNexusBeliefCoverage::Capture(
 	{
 		return Output;
 	}
+	FBeliefCoverageProbe* const Cached = Phase != nullptr ? Phase->GetSlot(Search, Origin, End) : nullptr;
+	FBeliefCoverageProbe Probe;
+	if (Cached != nullptr && Cached->bIsPopulated && Cached->Origin == Origin && Cached->End == End)
+	{
+		++Phase->ReusedProbes;
+		Probe = *Cached;
+	}
+	else
+	{
+		Probe = Trace(Search, FoliageSnapshot, Origin, End);
+		if (Cached != nullptr)
+		{
+			*Cached = Probe;
+		}
+	}
+	Output.Kind = Probe.Kind == EBeliefCoverageKind::Observed && Search.bHasConfirmedAbsence
+					? EBeliefCoverageKind::ConfirmedEmpty
+					: Probe.Kind;
+	Output.Strength = Probe.Strength;
+	return Output;
+}
+
+FBeliefCoverageProbe FNexusBeliefCoverage::Trace(const FBeliefSearchSample& Search,
+	const Foliage::FFoliageSnapshot* const FoliageSnapshot, const FVector& Origin, const FVector& End) noexcept
+{
+	using Beliefs::EBeliefCoverageKind;
+	FBeliefCoverageProbe Output{Origin, End, 0.0, EBeliefCoverageKind::Unknown, true};
+	constexpr double MetresPerCentimetre = 0.01;
 	const FCollisionQueryParams Parameters(SCENE_QUERY_STAT(NexusBeliefCoverage), false);
 	if (Search.World->LineTraceTestByChannel(Origin, End, ECC_Visibility, Parameters))
 	{
@@ -60,7 +94,7 @@ Beliefs::FBeliefCoverageSample FNexusBeliefCoverage::Capture(
 	{
 		return Output;
 	}
-	Output.Kind = Search.bHasConfirmedAbsence ? EBeliefCoverageKind::ConfirmedEmpty : EBeliefCoverageKind::Observed;
+	Output.Kind = EBeliefCoverageKind::Observed;
 	Output.Strength = Result.Transmittance;
 	return Output;
 }

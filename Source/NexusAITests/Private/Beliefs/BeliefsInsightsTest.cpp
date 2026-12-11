@@ -12,10 +12,11 @@
 #include "Perception/Beliefs/BeliefHostSettings.h"
 #include "Perception/Beliefs/BeliefRecastRequest.h"
 #include "Perception/Beliefs/BeliefSearchSample.h"
-#include "Perception/Beliefs/NexusBeliefCoverage.h"
+#include "Perception/Beliefs/NexusBeliefCoveragePhase.h"
 #include "Perception/Beliefs/NexusBeliefsHost.h"
 #include "Perception/Beliefs/RecastBeliefNavigation.h"
 #include "Vision/Data/Structs/VisionObservation.h"
+#include "HAL/PlatformMisc.h"
 
 #if NEXUSBELIEFS_INSIGHTS
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -42,6 +43,7 @@ private:
 	static constexpr std::size_t NearCount = 100;
 	static constexpr std::size_t FarCount = 500;
 	static constexpr std::size_t Frames = 120;
+	static constexpr std::size_t RefreshFrames = 4;
 	static constexpr Beliefs::FBeliefTimeUs StepUs = 100'000;
 	static constexpr double NsPerUs = 1000.0;
 	using FClock = std::chrono::steady_clock;
@@ -145,6 +147,11 @@ bool FBeliefLiveBenchmark::Run(FAutomationTestBase& Test)
 	std::size_t NavCalls = 0;
 	std::size_t Checked = 0;
 	std::size_t Qualified = 0;
+	std::size_t Reused = 0;
+	const bool bUseUniqueOrigins =
+		FPlatformMisc::GetEnvironmentVariable(TEXT("NEXUSBELIEFS_BENCH_UNIQUE_ORIGINS")) == TEXT("1");
+	const bool bDisableReuse =
+		FPlatformMisc::GetEnvironmentVariable(TEXT("NEXUSBELIEFS_BENCH_DISABLE_REUSE")) == TEXT("1");
 	const std::size_t AllocationsBefore = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
 	for (std::size_t Frame = 0; Frame < Frames; ++Frame)
 	{
@@ -159,13 +166,13 @@ bool FBeliefLiveBenchmark::Run(FAutomationTestBase& Test)
 			return Test.TestTrue(TEXT("Recast lease stays available during measurement"), false);
 		}
 		const FBeliefTimeUs Now = Frame * StepUs;
+		FNexusBeliefCoveragePhase CoveragePhase(*Fixture.Get(), Now, Nav->Revision(), Foliage.get());
 		for (std::size_t Index = 0; Index < Hosts.size(); ++Index)
 		{
 			const bool bIsNear = Index < NearCount;
 			const FBeliefAudienceId Audience = Index + 1;
 			const Vision::FVisionObservation Observation{1, Audience, Vision::EVisionStage::Glimpse, Now, true,
 				Vision::FVisionPositionEstimate{{2.5, 2.5, 0.0}, Frame + 1, Now, Now + StepUs}};
-			constexpr std::size_t RefreshFrames = 4;
 			const bool bHasVision = Frame % RefreshFrames == 0;
 			const std::span<const Vision::FVisionObservation> Sightings =
 				bHasVision ? std::span<const Vision::FVisionObservation>{&Observation, 1}
@@ -176,8 +183,10 @@ bool FBeliefLiveBenchmark::Run(FAutomationTestBase& Test)
 			{
 				const FClock::time_point ProbeStart = FClock::now();
 				const FBeliefSearchSample Search{Fixture.Get(), Audience, {3, 1, Frame}, Nav->Revision(),
-					Foliage->GetRevision(), Now, SearchPoint, FVector(40, 40, 120), true};
-				Observed = FNexusBeliefCoverage::Capture(Search, Foliage.get());
+					Foliage->GetRevision(), Now, SearchPoint,
+					FVector(bUseUniqueOrigins ? 40.0 + static_cast<double>(Index) : 40.0, 40.0, 120.0), true};
+				Observed = bDisableReuse ? FNexusBeliefCoverage::Capture(Search, Foliage.get())
+										 : CoveragePhase.Capture(Search);
 				Probe[Frame] += Elapsed(ProbeStart);
 				Qualified += Observed.Kind == EBeliefCoverageKind::ConfirmedEmpty ? 1 : 0;
 			}
@@ -202,19 +211,26 @@ bool FBeliefLiveBenchmark::Run(FAutomationTestBase& Test)
 			NavCalls += Work.NavQueries;
 			Checked += Work.CoverageChecks;
 		}
+		Reused += CoveragePhase.GetReusedProbes();
 		Whole[Frame] = Elapsed(Start);
 	}
 	const std::size_t Allocations = RuntimeSupport::FFallibleAllocation::AllocationAttempts() - AllocationsBefore;
 	Test.AddInfo(FString::Printf(
 		TEXT("NexusBeliefsPerf live: near=%llu far=%llu frames=%llu prepared_bytes=%llu "
 			 "world_setup_us=%.3f recast_extract_us=%.3f association_visits=%llu nav_queries=%llu coverage_checks=%llu "
-			 "confirmed_probes=%llu runtime_allocations=%llu"),
+			 "confirmed_probes=%llu runtime_allocations=%llu reused_probes=%llu"),
 		static_cast<unsigned long long>(NearCount), static_cast<unsigned long long>(FarCount),
 		static_cast<unsigned long long>(Frames), static_cast<unsigned long long>(PreparedBytes),
 		static_cast<double>(WorldSetup) / NsPerUs, static_cast<double>(Extraction) / NsPerUs,
 		static_cast<unsigned long long>(Visits), static_cast<unsigned long long>(NavCalls),
 		static_cast<unsigned long long>(Checked), static_cast<unsigned long long>(Qualified),
-		static_cast<unsigned long long>(Allocations)));
+		static_cast<unsigned long long>(Allocations), static_cast<unsigned long long>(Reused)));
+	const std::size_t ExpectedReuse =
+		bUseUniqueOrigins || bDisableReuse ? 0 : (Frames - Frames / RefreshFrames) * (NearCount - 1);
+	if (!Test.TestEqual(TEXT("Only exact phase-local duplicate probes are reused"), Reused, ExpectedReuse))
+	{
+		return false;
+	}
 	Print(Test, TEXT("whole"), Whole);
 	Print(Test, TEXT("recast acquire"), Acquisition);
 	Print(Test, TEXT("solid and foliage"), Probe);
