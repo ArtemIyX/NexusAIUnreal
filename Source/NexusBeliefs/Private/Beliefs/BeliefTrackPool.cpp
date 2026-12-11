@@ -10,7 +10,7 @@
 
 namespace Nexus::Beliefs
 {
-EBeliefStatus FBeliefStorage::AddTrack(FBeliefState& Candidate, const FBeliefEvidence& Evidence) const noexcept
+EBeliefStatus FBeliefStorage::AddTrack(FBeliefState& Candidate, const FBeliefEvidence& Evidence) noexcept
 {
 	NEXUS_BELIEFS_SCOPE(NexusBeliefs_CreateTrack);
 	const FBeliefTimer Gaussian(Candidate.bMeasuresTiming ? &Candidate.Timing.GaussianNs : nullptr);
@@ -43,6 +43,7 @@ EBeliefStatus FBeliefStorage::AddTrack(FBeliefState& Candidate, const FBeliefEvi
 	Record.FilterUs = Evidence.SampleUs;
 	Emit(Candidate, {Track.Handle, EBeliefTrackState::None, State, EBeliefTransitionReason::Created, Candidate.NowUs});
 	ApplyVisual(Candidate, Record, Evidence);
+	IndexAssociationTrack(Record);
 	return EBeliefStatus::Ok;
 }
 

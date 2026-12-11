@@ -4,6 +4,8 @@
 
 #include "Beliefs/BeliefSettings.h"
 
+#include <algorithm>
+
 namespace Nexus::Beliefs
 {
 bool FBeliefState::TryPrepare(const FBeliefSettings& Settings) noexcept
@@ -31,14 +33,25 @@ bool FBeliefState::Stage(const FBeliefState& Active) noexcept
 		|| !Seen.TryCopy(Active.Seen) || Active.Particles.size() > Particles.capacity()
 		|| Active.BlockOwners.size() > BlockOwners.capacity() || Active.SeenCoverage.size() > SeenCoverage.capacity()
 		|| (!Active.SeenCoverage.empty() && !SeenCoverage.TryCopy(Active.SeenCoverage))
-		|| (!Active.Particles.empty()
-			&& (!Particles.TryCopy(Active.Particles) || !BlockOwners.TryCopy(Active.BlockOwners))))
+		|| (!Active.BlockOwners.empty() && !BlockOwners.TryCopy(Active.BlockOwners)))
 	{
 		return false;
 	}
 	if (Active.SeenCoverage.empty())
 	{
 		SeenCoverage.clear();
+	}
+	if (!BlockOwners.empty())
+	{
+		const std::size_t BlockSize = Active.Particles.size() / BlockOwners.size();
+		for (std::size_t Block = 0; Block < BlockOwners.size(); ++Block)
+		{
+			if (BlockOwners[Block] != Slots.size())
+			{
+				const std::size_t Offset = Block * BlockSize;
+				std::copy_n(Active.Particles.data() + Offset, BlockSize, Particles.data() + Offset);
+			}
+		}
 	}
 	for (FBeliefTrackRecord& Record : Slots)
 	{
@@ -51,6 +64,7 @@ bool FBeliefState::Stage(const FBeliefState& Active) noexcept
 	Counters.TrackHighWater = Active.Counters.TrackHighWater;
 	Counters.DedupHighWater = Active.Counters.DedupHighWater;
 	LastGeneration = Active.LastGeneration;
+	OldestEvidenceUs = Active.OldestEvidenceUs;
 	NavigationRevision = Active.NavigationRevision;
 	return true;
 }

@@ -24,7 +24,7 @@ bool FBeliefStorage::ValidateParticles(const FBeliefParticleSettings& Limits) no
 		&& Limits.StayProbability <= 1.0 && Limits.ResampleFraction > 0.0 && Limits.ResampleFraction <= 1.0;
 }
 
-void FBeliefStorage::BeginParticles(FBeliefState& Candidate, const IBeliefNavigation* const Navigation) const noexcept
+void FBeliefStorage::BeginParticles(FBeliefState& Candidate, const IBeliefNavigation* const Navigation) noexcept
 {
 	NEXUS_BELIEFS_SCOPE(NexusBeliefs_ParticlePrediction);
 	const FBeliefTimer Prediction(Candidate.bMeasuresTiming ? &Candidate.Timing.PredictionNs : nullptr);
@@ -38,17 +38,28 @@ void FBeliefStorage::BeginParticles(FBeliefState& Candidate, const IBeliefNaviga
 	{
 		return;
 	}
-	for (FBeliefTrackRecord& Record : Candidate.Slots)
+	ParticlePriority.clear();
+	for (const std::size_t Owner : Candidate.BlockOwners)
 	{
-		if (!Record.ParticleBlock)
+		if (Owner == Candidate.Slots.size())
 		{
 			continue;
 		}
+		FBeliefTrackRecord& Record = Candidate.Slots[Owner];
 		if (Record.Filtered.State != EBeliefTrackState::Lost)
 		{
 			ReleaseParticles(Candidate, Record);
 		}
-		else if (!PredictParticles(Candidate, Record, *Navigation))
+		else if (Candidate.NowUs - Record.ParticleTimeUs >= Settings.Particles.IntervalUs)
+		{
+			ParticlePriority.push_back({Owner, 0.0});
+		}
+	}
+	std::sort(ParticlePriority.begin(), ParticlePriority.end(), LessParticleAdmission);
+	for (const FBeliefParticleAdmission& Due : ParticlePriority)
+	{
+		FBeliefTrackRecord& Record = Candidate.Slots[Due.TrackSlot];
+		if (!PredictParticles(Candidate, Record, *Navigation))
 		{
 			Record.NavMissRevision = Revision;
 			ReleaseParticles(Candidate, Record);
@@ -145,6 +156,8 @@ void FBeliefStorage::SeedParticles(FBeliefState& Candidate, FBeliefTrackRecord& 
 
 	*Owner = Record.Filtered.Handle.Slot;
 	Record.ParticleBlock = Block;
+	Record.bAreParticleModesDirty = true;
+	Record.bIsCoverageMembershipDirty = true;
 	Record.ParticleTimeUs = Candidate.NowUs;
 }
 
@@ -159,9 +172,12 @@ void FBeliefStorage::ReleaseParticles(FBeliefState& Candidate, FBeliefTrackRecor
 
 void FBeliefStorage::ReleaseAllParticles(FBeliefState& Candidate) const noexcept
 {
-	for (FBeliefTrackRecord& Record : Candidate.Slots)
+	for (const std::size_t Owner : Candidate.BlockOwners)
 	{
-		ReleaseParticles(Candidate, Record);
+		if (Owner != Candidate.Slots.size())
+		{
+			ReleaseParticles(Candidate, Candidate.Slots[Owner]);
+		}
 	}
 }
 

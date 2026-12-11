@@ -90,7 +90,7 @@ std::span<const FBeliefReappearance> FBeliefs::GetReappearance(const FBeliefTrac
 	}
 	const FBeliefState& State = Storage->GetActive();
 	const FBeliefTrackRecord& Record = State.Slots[Handle.Slot];
-	if (Record.Filtered.Handle != Handle)
+	if (!State.bPublishesReappearance || Record.Filtered.Handle != Handle)
 	{
 		return {};
 	}

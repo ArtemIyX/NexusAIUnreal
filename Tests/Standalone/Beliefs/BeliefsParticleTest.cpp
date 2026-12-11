@@ -210,6 +210,12 @@ bool FBeliefsParticleTest::VerifyPrediction() noexcept
 	{
 		return false;
 	}
+	const std::array<FBeliefMode, 2> Cached{Initial[0], Initial[1]};
+	if (First.Update({IntervalUs / 2, {}, &Graph}) != EBeliefStatus::Ok || First.GetCounters().ModeGroupingVisits != 0
+		|| !std::equal(Cached.begin(), Cached.end(), First.GetModes(Handle).begin(), First.GetModes(Handle).end()))
+	{
+		return false;
+	}
 	const std::size_t AllocCount = FAttentionAllocationProbe::GetCount();
 	const std::size_t FallibleCount = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
 	if (First.Update({IntervalUs, {}, &Graph}) != EBeliefStatus::Ok

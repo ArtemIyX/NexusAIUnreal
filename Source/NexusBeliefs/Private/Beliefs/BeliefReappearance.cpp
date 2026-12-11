@@ -13,16 +13,50 @@ void FBeliefStorage::PublishReappearance(
 {
 	NEXUS_BELIEFS_SCOPE(NexusBeliefs_Reappearance);
 	const FBeliefTimer Coverage(Candidate.bMeasuresTiming ? &Candidate.Timing.CoverageNs : nullptr);
+	Candidate.bPublishesReappearance =
+		Navigation != nullptr && Candidate.NavigationRevision != 0 && HasEligibleCoverageView(Candidate);
+	if (!Candidate.bPublishesReappearance)
+	{
+		return;
+	}
 	for (FBeliefTrackRecord& Record : Candidate.Slots)
 	{
 		Record.ReappearanceCount = 0;
-		if (Navigation != nullptr && Candidate.NavigationRevision != 0 && !CoverageInput.empty() && Record.ParticleBlock
-			&& Record.Filtered.State == EBeliefTrackState::Lost
+		if (Record.ParticleBlock && Record.Filtered.State == EBeliefTrackState::Lost
 			&& Candidate.NowUs - Record.ParticleTimeUs < Settings.Particles.IntervalUs)
 		{
 			CollectReappearance(Candidate, Record, *Navigation);
 		}
 	}
+}
+
+bool FBeliefStorage::HasEligibleCoverageView(const FBeliefState& Candidate) const noexcept
+{
+	FBeliefEvidenceKey View{};
+	bool bHasOccluded = false;
+	bool bHasObserved = false;
+	for (const FBeliefCoverageSample& Sample : CoverageInput)
+	{
+		if (!IsCurrentCoverage(Candidate, Sample))
+		{
+			continue;
+		}
+		if (Sample.Key.Stream != View.Stream || Sample.Key.Epoch != View.Epoch)
+		{
+			View = Sample.Key;
+			bHasOccluded = false;
+			bHasObserved = false;
+		}
+		bHasOccluded |= Sample.Kind == EBeliefCoverageKind::Occluded;
+		bHasObserved |=
+			Sample.Strength > 0.0
+			&& (Sample.Kind == EBeliefCoverageKind::Observed || Sample.Kind == EBeliefCoverageKind::ConfirmedEmpty);
+		if (bHasOccluded && bHasObserved)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void FBeliefStorage::CollectReappearance(

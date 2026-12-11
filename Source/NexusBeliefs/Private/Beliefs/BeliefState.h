@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BeliefParticle.h"
+#include "BeliefRetainedEvidence.h"
 #include "BeliefTrackRecord.h"
 #include "Beliefs/BeliefCounters.h"
 #include "Beliefs/BeliefCoverageSample.h"
@@ -27,13 +28,15 @@ struct FBeliefState
 	std::uint64_t NavigationRevision = 0;
 	RuntimeSupport::FBuffer<FBeliefTrackRecord> Slots;
 	RuntimeSupport::FBuffer<FBeliefTrack> Published;
-	RuntimeSupport::FBuffer<FBeliefEvidence> Seen;
+	RuntimeSupport::FBuffer<FBeliefRetainedEvidence> Seen;
+	FBeliefTimeUs OldestEvidenceUs = 0;
 	RuntimeSupport::FBuffer<FBeliefTransition> Transitions;
 	FBeliefCounters Counters{};
 	FBeliefGeneration LastGeneration = 0;
 	FBeliefTimeUs NowUs = 0;
 	bool bHasUpdated = false;
 	bool bMeasuresTiming = false;
+	bool bPublishesReappearance = false;
 	FBeliefTiming Timing{};
 
 	[[nodiscard]] bool TryPrepare(const FBeliefSettings& Settings) noexcept;

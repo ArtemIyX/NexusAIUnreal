@@ -52,33 +52,19 @@ bool FBeliefStorage::StepParticle(FBeliefState& Candidate, FBeliefTrackRecord& R
 	}
 	std::array<FBeliefNavLocation, MaxNavNeighbours> Adjacent{};
 	++Candidate.Counters.NavQueries;
-	const FBeliefNavNeighbours Neighbours = Navigation.Neighbours(Particle.Location, Adjacent);
-	if ((Neighbours.Status != EBeliefNavigationStatus::Available
-			&& Neighbours.Status != EBeliefNavigationStatus::Blocked)
-		|| Neighbours.Count > Adjacent.size())
+	std::span<const FBeliefNavLocation> Locations;
+	if (!Navigation.TryGetOrderedNeighbours(Particle.Location, Locations)
+		&& !ReadNeighbours(Navigation, Particle.Location, Adjacent, Locations))
 	{
 		return false;
 	}
-	if (Neighbours.Status == EBeliefNavigationStatus::Blocked || Neighbours.Count == 0)
+	if (Locations.empty())
 	{
 		return true;
 	}
-	const std::span<FBeliefNavLocation> Locations(Adjacent.data(), Neighbours.Count);
-	for (const FBeliefNavLocation& Location : Locations)
+	if (Locations.size() > MaxNavNeighbours)
 	{
-		if (!IsNavLocationValid(Location) || Location.Region != Particle.Location.Region || Location.Destination != 0
-			|| (Particle.Location.Destination != 0 && Location.Node != Particle.Location.Destination))
-		{
-			return false;
-		}
-	}
-	std::sort(Locations.begin(), Locations.end(), LessNavNode);
-	for (std::size_t Index = 1; Index < Locations.size(); ++Index)
-	{
-		if (Locations[Index - 1].Node == Locations[Index].Node)
-		{
-			return false;
-		}
+		return false;
 	}
 	const FBeliefNavLocation Target = ChooseNeighbour(Record, Locations, RandomUnit(Record), Particle.Location);
 	const double Distance = Settings.Filter.MaxSpeedMps * Seconds(Settings.Particles.IntervalUs);
@@ -99,7 +85,45 @@ bool FBeliefStorage::StepParticle(FBeliefState& Candidate, FBeliefTrackRecord& R
 	{
 		return false;
 	}
+	Record.bAreParticleModesDirty = true;
+	Record.bIsCoverageMembershipDirty |= Stepped.Node != Particle.Location.Node;
 	Particle.Location = Stepped;
+	return true;
+}
+
+bool FBeliefStorage::ReadNeighbours(const IBeliefNavigation& Navigation, const FBeliefNavLocation& From,
+	const std::span<FBeliefNavLocation> Buffer, std::span<const FBeliefNavLocation>& Out) noexcept
+{
+	const FBeliefNavNeighbours Neighbours = Navigation.Neighbours(From, Buffer);
+	if ((Neighbours.Status != EBeliefNavigationStatus::Available
+			&& Neighbours.Status != EBeliefNavigationStatus::Blocked)
+		|| Neighbours.Count > Buffer.size())
+	{
+		return false;
+	}
+	if (Neighbours.Status == EBeliefNavigationStatus::Blocked)
+	{
+		Out = {};
+		return true;
+	}
+	const std::span<FBeliefNavLocation> Locations = Buffer.first(Neighbours.Count);
+	for (const FBeliefNavLocation& Location : Locations)
+	{
+		if (!IsNavLocationValid(Location) || Location.Region != From.Region || Location.Destination != 0
+			|| (From.Destination != 0 && Location.Node != From.Destination))
+		{
+			return false;
+		}
+	}
+	std::sort(Locations.begin(), Locations.end(), LessNavNode);
+	for (std::size_t Index = 1; Index < Locations.size(); ++Index)
+	{
+		if (Locations[Index - 1].Node == Locations[Index].Node)
+		{
+			return false;
+		}
+	}
+	Out = Locations;
 	return true;
 }
 

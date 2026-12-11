@@ -6,11 +6,35 @@
 #include "Beliefs/BeliefUpdate.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <tuple>
 
 namespace Nexus::Beliefs
 {
+std::uint64_t FBeliefCoverageMembership::Bit(const std::uint64_t Key) noexcept
+{
+	constexpr std::uint64_t Multiplier = 0x9e3779b97f4a7c15ULL;
+	constexpr int BucketBits = 6;
+	return std::uint64_t{1} << (((Key ^ (Key >> 32)) * Multiplier) >> (64 - BucketBits));
+}
+
+std::uint64_t FBeliefCoverageMembership::PairKey(const std::uint64_t Node, const std::uint64_t Region) noexcept
+{
+	return Node ^ std::rotl(Region, 17);
+}
+
+void FBeliefCoverageMembership::Add(const std::uint64_t Node, const std::uint64_t Region) noexcept
+{
+	Bits |= Bit(Node) | Bit(~Region) | Bit(PairKey(Node, Region));
+}
+
+bool FBeliefCoverageMembership::MayContain(const std::uint64_t Node, const std::uint64_t Region) const noexcept
+{
+	return (Node == 0 || (Bits & Bit(Node)) != 0) && (Region == 0 || (Bits & Bit(~Region)) != 0)
+		&& (Node == 0 || Region == 0 || (Bits & Bit(PairKey(Node, Region))) != 0);
+}
+
 bool FBeliefStorage::ValidateCoverageLimits(const FBeliefCoverageSettings& Limits) noexcept
 {
 	constexpr std::size_t MaxBatch = 4096;
@@ -151,11 +175,31 @@ bool FBeliefStorage::ApplyCoverageToTrack(FBeliefState& Candidate, FBeliefTrackR
 		return false;
 	}
 	Candidate.Counters.CoverageChecks += Particles.size();
+	if (Sample.Strength == 0.0)
+	{
+		return true;
+	}
+	if (Sample.NavNode != 0 || Sample.NavRegion != 0)
+	{
+		if (Record.bIsCoverageMembershipDirty)
+		{
+			Record.CoverageMembership = {};
+			for (const FBeliefParticle& Particle : Particles)
+			{
+				Record.CoverageMembership.Add(Particle.Location.Node, Particle.Location.Region);
+			}
+			Record.bIsCoverageMembershipDirty = false;
+		}
+		if (!Record.CoverageMembership.MayContain(Sample.NavNode, Sample.NavRegion))
+		{
+			return true;
+		}
+	}
 	double Remaining = 0.0;
 	bool bIsDiscounted = false;
 	for (FBeliefParticle& Particle : Particles)
 	{
-		if (Covers(Sample, Particle.Location) && Particle.Weight > 0.0 && Sample.Strength > 0.0)
+		if (Covers(Sample, Particle.Location) && Particle.Weight > 0.0)
 		{
 			Particle.Weight *= 1.0 - Sample.Strength;
 			bIsDiscounted = true;
@@ -166,6 +210,7 @@ bool FBeliefStorage::ApplyCoverageToTrack(FBeliefState& Candidate, FBeliefTrackR
 	{
 		return true;
 	}
+	Record.bAreParticleModesDirty = true;
 	if (Remaining < Limits.CollapseThreshold)
 	{
 		ReinjectOrExhaust(Candidate, Record, Navigation);
