@@ -44,6 +44,8 @@ public class NexusAI : ModuleRules
 			{
 				"NexusBlackboard",
 				"NexusConditionVM",
+				"NexusHFSM",
+				"NexusScheduler",
 				"Slate",
 				"SlateCore",
 				// ... add private dependencies that you statically link with here ...	
@@ -57,6 +59,10 @@ public class NexusAI : ModuleRules
 		bool EnableBeliefInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
 			&& System.Environment.GetEnvironmentVariable("NEXUSBELIEFS_INSIGHTS") == "1";
 		PrivateDefinitions.Add("NEXUSBELIEFS_INSIGHTS=" + (EnableBeliefInsights ? "1" : "0"));
+
+		bool EnableUtilityInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
+			&& System.Environment.GetEnvironmentVariable("NEXUSUTILITY_INSIGHTS") == "1";
+		PrivateDefinitions.Add("NEXUSUTILITY_INSIGHTS=" + (EnableUtilityInsights ? "1" : "0"));
 
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]

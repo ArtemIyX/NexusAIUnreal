@@ -79,8 +79,14 @@ FUtilityProfileError FUtilityRuntimeProfile::Finish(FWritableLease&& Candidate, 
 	{
 		return Error;
 	}
+	Candidate->Bindings->PrepareStaticEvaluator(*Candidate->Cooked);
 	OutProfile = std::move(Candidate);
 	return {};
+}
+
+const FUtilityPreparedProfile* FUtilityRuntimeProfile::GetStaticEvaluator() const noexcept
+{
+	return Bindings->GetStaticEvaluator();
 }
 
 FUtilityProfileError FUtilityRuntimeProfile::PrepareFacts(
@@ -133,5 +139,20 @@ FUtilityProfileError FUtilityRuntimeProfile::EvaluateGate(
 	}
 	const FUtilityIndex Index = static_cast<FUtilityIndex>(Option - Cooked->GetOptions().data());
 	return Bindings->EvaluateGate(Index, *Cooked, Facts, bOutEligible);
+}
+
+FUtilityProfileError FUtilityRuntimeProfile::EvaluateGates(const FUtilityFactSnapshot& Agent,
+	const FUtilityFactSnapshot* Target, std::span<std::uint8_t> OutEligibility) const noexcept
+{
+	const std::uint64_t Schema = Cooked->GetSchemaFingerprint();
+	if (Agent.GetSchemaFingerprint() != Schema || (Target && Target->GetSchemaFingerprint() != Schema))
+	{
+		return {EUtilityProfileStatus::InvalidLayout};
+	}
+	if (OutEligibility.size() < Cooked->GetOptions().size())
+	{
+		return {EUtilityProfileStatus::CountLimit};
+	}
+	return Bindings->EvaluateGates(*Cooked, Agent, Target, OutEligibility);
 }
 }
