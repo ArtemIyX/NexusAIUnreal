@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <fstream>
 #include <numeric>
+#include <string_view>
 
 namespace Nexus::Foliage::Tests
 {
@@ -21,7 +22,8 @@ using Nexus::Attention::Tests::FAttentionAllocationProbe;
 class FFoliageBenchmark
 {
 public:
-	[[nodiscard]] static bool Run(const FFoliageBenchmarkScenario& Scenario, FFoliageBenchmarkReplay* Replay)
+	[[nodiscard]] static bool Run(
+		const FFoliageBenchmarkScenario& Scenario, FFoliageBenchmarkReplay* Replay, const bool bHasBatchReuse)
 	{
 		Vision::Tests::FVisionFixture Fixture(Scenario.Near + Scenario.Far, TargetCount);
 		Configure(Fixture, Scenario);
@@ -30,6 +32,7 @@ public:
 		FVisionTransmittancePort Port;
 		std::shared_ptr<const FFoliageSnapshot> Snapshot;
 		FGridTransmittanceConfig Provider;
+		Provider.bHasBatchReuse = bHasBatchReuse;
 		Provider.MaxOutstandingBatches = Fixture.Profile.Limits.MaxOutstandingBatches;
 		Provider.MaxQueriesPerBatch = Fixture.Profile.Limits.MaxRaysPerFrame;
 		if (Scenario.bIsSaturated)
@@ -97,13 +100,14 @@ public:
 		std::printf(
 			"work,%s,cells,%llu,intersections,%llu,fields,%llu,fallback,%llu,budget,%llu,stale,%zu,failed,%zu,"
 			"allocations,%zu,peak_revisions,%zu,tiles,%zu,snapshot_bytes,%zu,build_scratch_bytes,%zu,provider_bytes,%zu,"
-			"join_bytes,%zu,amortized_bytes_per_tile,%.1f,backpressure,%zu,missed_engaged,%zu\n",
+			"join_bytes,%zu,amortized_bytes_per_tile,%.1f,backpressure,%zu,missed_engaged,%zu,reused,%llu\n",
 			Scenario.Name, static_cast<unsigned long long>(Work.Work.Cells),
 			static_cast<unsigned long long>(Work.Work.Intersections),
 			static_cast<unsigned long long>(Work.Work.FieldSamples), static_cast<unsigned long long>(Work.Fallback),
 			static_cast<unsigned long long>(Work.BudgetExhausted), Stale, Failed, Allocations,
 			Work.PeakRetainedRevisions, Storage.Tiles, Storage.ReservedBytes, Storage.BuildScratchBytes,
-			Work.ReservedBytes, Join.ReservedBytes, PerTile, Backpressure, Missed);
+			Work.ReservedBytes, Join.ReservedBytes, PerTile, Backpressure, Missed,
+			static_cast<unsigned long long>(Work.ReusedQueries));
 		Report(Scenario.Name, Values);
 		return Allocations == 0;
 	}
@@ -131,7 +135,10 @@ private:
 		{
 			FVisionObserver& Observer = F.Observers[I];
 			Observer.Tier = I < S.Near ? EVisionTier::Near : EVisionTier::Far;
-			Observer.Eye.Y = static_cast<double>(I % 8) * 0.125;
+			constexpr double OriginSpanMetres = 0.875;
+			Observer.Eye.Y = S.bHasUniqueOrigins
+				? static_cast<double>(I) * OriginSpanMetres / static_cast<double>(F.Observers.size())
+				: static_cast<double>(I % 8) * 0.125;
 			if (S.DelayPolls > 0 && I < S.Near)
 			{
 				Observer.Engaged = std::span(F.References).first(1);
@@ -218,8 +225,10 @@ int main(const int Argc, const char* const* const Argv)
 	{
 		return 1;
 	}
+	const bool bHasBatchReuse = Argc == 1 || std::string_view(Argv[1]) != "--no-batch-reuse";
+	const bool bHasReplay = Argc == 2 && bHasBatchReuse;
 	std::ofstream ReplayFile;
-	if (Argc == 2)
+	if (bHasReplay)
 	{
 		ReplayFile.open(Argv[1], std::ios::binary);
 		if (!ReplayFile)
@@ -235,16 +244,17 @@ int main(const int Argc, const char* const* const Argv)
 		{"far_only", 0, 500, 48, 4}};
 	for (const FFoliageBenchmarkScenario& S : Scenarios)
 	{
-		if (!FFoliageBenchmark::Run(S, Argc == 2 ? &Replay : nullptr))
+		if (!FFoliageBenchmark::Run(S, bHasReplay ? &Replay : nullptr, bHasBatchReuse))
 		{
 			std::fprintf(stderr, "Benchmark failed: %s\n", S.Name);
 			return 1;
 		}
 	}
-	if (Argc == 2)
+	if (bHasReplay)
 	{
 		ReplayFile.close();
 		return ReplayFile ? 0 : 1;
 	}
-	return 0;
+	constexpr FFoliageBenchmarkScenario Unique{"unique_100_near_500_far", 100, 500, 48, 4, false, false, 0, true};
+	return FFoliageBenchmark::Run(Unique, nullptr, bHasBatchReuse) ? 0 : 1;
 }

@@ -2,6 +2,7 @@
 
 #include "Foliage/GridTransmittancePort.h"
 #include "Providers/GridTransmittanceBatch.h"
+#include <array>
 #include <vector>
 
 namespace Nexus::Foliage
@@ -28,5 +29,10 @@ private:
 	[[nodiscard]] static FFoliageWork ClampBudget(const FFoliageWork& Query, const FFoliageWork& Remaining) noexcept;
 	static void ConsumeBudget(FFoliageWork& Budget, const FFoliageWork& Completed) noexcept;
 	void Record(const FTransmittanceResult& Result) noexcept;
+	[[nodiscard]] static std::size_t GetReuseSlot(const FTransmittanceQuery& Query) noexcept;
+	[[nodiscard]] static bool MatchesQuery(const FTransmittanceQuery& A, const FTransmittanceQuery& B) noexcept;
+	[[nodiscard]] static bool FitsBudget(const FFoliageWork& Work, const FFoliageWork& Budget) noexcept;
+	static constexpr std::size_t ReuseSlots = 512;
+	std::array<std::size_t, ReuseSlots> ReuseIndices;
 };
 }

@@ -18,5 +18,6 @@ struct FGridTransmittanceStats
 	std::size_t Outstanding = 0;
 	std::size_t PeakRetainedRevisions = 0;
 	std::size_t ReservedBytes = 0;
+	std::uint64_t ReusedQueries = 0;
 };
 }
