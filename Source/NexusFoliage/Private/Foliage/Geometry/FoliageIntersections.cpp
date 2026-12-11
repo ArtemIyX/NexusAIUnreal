@@ -1,6 +1,8 @@
 #include "Geometry/FoliageIntersections.h"
 #include "Foliage/Data/Structs/FoliageMedium.h"
 #include "Geometry/FoliageGeometry.h"
+#include "Geometry/FoliageRayChord.h"
+#include "Profiling/FoliageInsights.h"
 #include <algorithm>
 #include <cmath>
 
@@ -38,30 +40,52 @@ bool FFoliageIntersections::ClipUnitSphere(const FFoliageSegment& Unit, FFoliage
 	return Interval.First < Interval.Last;
 }
 
-double FFoliageIntersections::GetLowFraction(
-	const FFoliageSegment& Local, const FFoliageInterval& Interval, const double SplitHeight) noexcept
+double FFoliageIntersections::GetLowFraction(const FFoliageRayChord& Chord, const FFoliageInterval& Interval) noexcept
 {
-	if (Local.Delta.Z == 0.0)
+	if (Chord.HeightDirection == 0)
 	{
-		return Local.From.Z < SplitHeight ? Interval.Last - Interval.First : 0.0;
+		return Chord.bIsBelowSplit ? Interval.Last - Interval.First : 0.0;
 	}
-	const double Split = std::clamp((SplitHeight - Local.From.Z) / Local.Delta.Z, Interval.First, Interval.Last);
-	return Local.Delta.Z > 0.0 ? Split - Interval.First : Interval.Last - Split;
+	const double Split = std::clamp(Chord.Split, Interval.First, Interval.Last);
+	return Chord.HeightDirection > 0 ? Split - Interval.First : Interval.Last - Split;
 }
 
-double FFoliageIntersections::InstanceDepth(const FFoliagePlacement& Placement, const FFoliageProfile& Profile,
-	const FFoliageSegment& Segment, FFoliageInterval Interval) noexcept
+FFoliageRayChord FFoliageIntersections::PrepareChord(
+	const FFoliagePlacement& Placement, const FFoliageProfile& Profile, const FFoliageSegment& Segment) noexcept
 {
+	NEXUS_FOLIAGE_DETAIL(NexusFoliage_EllipsoidSolve);
 	const FFoliageSegment Local{
 		FFoliageGeometry::ToLocal(Placement, FFoliageGeometry::Subtract(Segment.From, Placement.CentreMetres)),
 		FFoliageGeometry::ToLocal(Placement, Segment.Delta)};
-	if (!ClipUnitSphere(NormalizeEllipsoid(Local, Profile), Interval))
+	FFoliageInterval Interval;
+	FFoliageRayChord Chord{};
+	Chord.bHasHit = ClipUnitSphere(NormalizeEllipsoid(Local, Profile), Interval);
+	Chord.First = Interval.First;
+	Chord.Last = Interval.Last;
+	if (Chord.bHasHit)
+	{
+		Chord.HeightDirection = (Local.Delta.Z > 0.0) - (Local.Delta.Z < 0.0);
+		Chord.bIsBelowSplit = Local.From.Z < Profile.SplitHeightMetres;
+		if (Chord.HeightDirection != 0)
+		{
+			Chord.Split = (Profile.SplitHeightMetres - Local.From.Z) / Local.Delta.Z;
+		}
+	}
+	return Chord;
+}
+
+double FFoliageIntersections::ChordDepth(
+	const FFoliageRayChord& Chord, const FFoliageProfile& Profile, const FFoliageInterval& Interval) noexcept
+{
+	const FFoliageInterval Clipped{
+		std::max(Interval.First, Chord.First), std::min(Interval.Last, Chord.Last)};
+	if (!(Clipped.First < Clipped.Last))
 	{
 		return 0.0;
 	}
-	const double Low = GetLowFraction(Local, Interval, Profile.SplitHeightMetres);
-	const double High = (Interval.Last - Interval.First) - Low;
-	return (Low * Profile.SigmaLow + High * Profile.SigmaHigh) * Segment.Length * Placement.DensityMultiplier;
+	const double Low = GetLowFraction(Chord, Clipped);
+	const double High = (Clipped.Last - Clipped.First) - Low;
+	return Low * Profile.SigmaLow + High * Profile.SigmaHigh;
 }
 
 bool FFoliageIntersections::ClipSlab(FFoliageInterval& I, const double P, const double D,
