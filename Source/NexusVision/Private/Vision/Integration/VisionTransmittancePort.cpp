@@ -1,0 +1,154 @@
+#include "Vision/Integration/VisionTransmittancePort.h"
+#include "Integration/VisionTransmittanceState.h"
+#include <cassert>
+#include <new>
+#include <stdexcept>
+#include <utility>
+
+namespace Nexus::Vision
+{
+FVisionTransmittancePort::FVisionTransmittancePort() noexcept = default;
+FVisionTransmittancePort::~FVisionTransmittancePort()
+{
+	assert(!State || State->Stats.Outstanding == 0);
+}
+
+EVisionStatus FVisionTransmittancePort::Prepare(const FVisionTransmittanceLimits& Limits) noexcept
+{
+	if (State && State->Stats.Outstanding != 0)
+	{
+		return EVisionStatus::Pending;
+	}
+	if (Limits.MaxOutstandingBatches == 0 || Limits.MaxRaysPerBatch == 0)
+	{
+		return EVisionStatus::InvalidInput;
+	}
+	try
+	{
+		std::unique_ptr<FVisionTransmittanceState> Next = std::make_unique<FVisionTransmittanceState>();
+		if (!Next->Resize(Limits))
+		{
+			return EVisionStatus::CapacityExceeded;
+		}
+		State = std::move(Next);
+	}
+	catch (const std::bad_alloc&)
+	{
+		return EVisionStatus::AllocationFailure;
+	}
+	catch (const std::length_error&)
+	{
+		return EVisionStatus::CapacityExceeded;
+	}
+	return EVisionStatus::Ok;
+}
+
+EVisionStatus FVisionTransmittancePort::BindProviders(IVisionRayPort& Solid, Foliage::ITransmittancePort& Media) noexcept
+{
+	if (!State)
+	{
+		return EVisionStatus::NotPrepared;
+	}
+	if (State->Stats.Outstanding != 0)
+	{
+		return EVisionStatus::Pending;
+	}
+	if (&Solid == this)
+	{
+		return EVisionStatus::InvalidInput;
+	}
+	State->Solid = &Solid;
+	State->Media = &Media;
+	State->Admission = {};
+	return EVisionStatus::Ok;
+}
+
+void FVisionTransmittancePort::SetAdmission(const FVisionTransmittanceAdmission& Admission) noexcept
+{
+	if (State)
+	{
+		State->Admission = Admission;
+	}
+}
+
+FVisionTransmittanceStats FVisionTransmittancePort::GetStats() const noexcept
+{
+	return State ? State->Stats : FVisionTransmittanceStats{};
+}
+
+EVisionSubmitStatus FVisionTransmittancePort::Submit(
+	const FVisionSequence Ticket, const std::span<const FVisionRayRequest> Requests) noexcept
+{
+	if (!State || !State->Solid || !State->Media || Ticket == 0 || Requests.empty()
+		|| State->Find(Ticket) != State->Batches.size())
+	{
+		return EVisionSubmitStatus::Unavailable;
+	}
+	const std::size_t Slot = State->Find(0);
+	if (Slot == State->Batches.size() || Requests.size() > State->Limits.MaxRaysPerBatch)
+	{
+		return EVisionSubmitStatus::Backpressure;
+	}
+	if (!State->CopySequences(Slot, Requests))
+	{
+		return EVisionSubmitStatus::Unavailable;
+	}
+	const EVisionSubmitStatus Accepted = State->Solid->Submit(Ticket, Requests);
+	if (Accepted != EVisionSubmitStatus::Accepted)
+	{
+		return Accepted;
+	}
+	FVisionTransmittanceBatch& Batch = State->Batches[Slot];
+	Batch = {};
+	Batch.Ticket = Ticket;
+	Batch.Revision = State->Admission.SceneRevision;
+	Batch.Count = Requests.size();
+	Batch.bIsSolidPending = true;
+	++State->Stats.Outstanding;
+	State->SubmitMedia(Slot, Requests);
+	return EVisionSubmitStatus::Accepted;
+}
+
+FVisionPoll FVisionTransmittancePort::Poll(
+	const FVisionSequence Ticket, const std::span<FVisionRayResult> Results) noexcept
+{
+	if (!State || Ticket == 0)
+	{
+		return {};
+	}
+	const std::size_t Slot = State->Find(Ticket);
+	if (Slot == State->Batches.size())
+	{
+		return {};
+	}
+	State->PollChildren(Slot);
+	FVisionTransmittanceBatch& Batch = State->Batches[Slot];
+	if (Batch.bIsSolidPending || Batch.bIsMediaPending || (!Batch.bIsCancelling && Results.size() < Batch.Count))
+	{
+		return {};
+	}
+	FVisionPoll Completed{EVisionPollStatus::Cancelled};
+	if (!Batch.bIsCancelling)
+	{
+		State->Join(Slot, Results.first(Batch.Count));
+		Completed = {EVisionPollStatus::Complete, Batch.Count};
+	}
+	Batch = {};
+	--State->Stats.Outstanding;
+	return Completed;
+}
+
+void FVisionTransmittancePort::RequestCancel(const FVisionSequence Ticket) noexcept
+{
+	if (State && Ticket != 0)
+	{
+		const std::size_t Slot = State->Find(Ticket);
+		if (Slot != State->Batches.size())
+		{
+			FVisionTransmittanceBatch& Batch = State->Batches[Slot];
+			Batch.bIsCancelling = true;
+			State->CancelChildren(Batch);
+		}
+	}
+}
+}

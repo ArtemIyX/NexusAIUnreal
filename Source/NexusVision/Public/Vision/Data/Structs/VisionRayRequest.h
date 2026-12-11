@@ -2,6 +2,7 @@
 
 #include "Vision/Data/Structs/VisionEntity.h"
 #include "Vision/Data/Enums/VisionPoint.h"
+#include "Vision/Data/Enums/VisionTier.h"
 #include "Vision/Data/Structs/VisionVector.h"
 #include "Vision/VisionTypes.h"
 #include <cstddef>
@@ -22,5 +23,6 @@ struct FVisionRayRequest
 	FVisionSequence Sequence = 0;
 	FVisionSequence PairGeneration = 0;
 	std::size_t PairSlot = 0;
+	EVisionTier Tier = EVisionTier::Near;
 };
 }
