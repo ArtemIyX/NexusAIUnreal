@@ -17,6 +17,8 @@ struct FSpatialWorldProbe
 	void (*OnNavCreate)(void*) noexcept = nullptr;
 	void* CallbackContext = nullptr;
 	std::size_t Admissions = 0;
+	std::size_t Projections = 0;
+	std::size_t PhysicsRevisionUpdates = 0;
 	std::uint32_t PhysicsCreations = 0;
 	std::uint32_t CapacityRejections = 0;
 	std::uint32_t Pumps = 0;

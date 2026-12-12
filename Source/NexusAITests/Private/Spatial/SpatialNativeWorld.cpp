@@ -19,7 +19,7 @@ FSpatialNativeWorld::~FSpatialNativeWorld()
 	Stop();
 }
 
-bool FSpatialNativeWorld::Start()
+bool FSpatialNativeWorld::Start(double WallHeightCm)
 {
 	if (!GEngine || World)
 	{
@@ -34,7 +34,7 @@ bool FSpatialNativeWorld::Start()
 		return false;
 	}
 	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-	if (!BuildNavigation())
+	if (!BuildNavigation(WallHeightCm))
 	{
 		return false;
 	}
@@ -45,7 +45,7 @@ bool FSpatialNativeWorld::Start()
 	return Host != nullptr;
 }
 
-bool FSpatialNativeWorld::BuildNavigation()
+bool FSpatialNativeWorld::BuildNavigation(double WallHeightCm)
 {
 	// Bootstrap transient geometry using the editor build path without changing the project's runtime generation policy.
 	const TGuardValue<decltype(World->WorldType), EWorldType::Type> Building(World->WorldType, EWorldType::Editor);
@@ -59,8 +59,9 @@ bool FSpatialNativeWorld::BuildNavigation()
 	{
 		return false;
 	}
+	const double WallHalfHeight = WallHeightCm * 0.5;
 	if (!AddBox(*Floor, FVector(0, 0, -20), FVector(900, 900, 20), true)
-		|| !AddBox(*Wall, FVector(0, 0, 110), FVector(15, 350, 110), true)
+		|| !AddBox(*Wall, FVector(0, 0, WallHalfHeight), FVector(15, 350, WallHalfHeight), true)
 		|| !AddBox(*Island, FVector(1350, 0, -20), FVector(160, 160, 20), true)
 		|| !AddBox(*Volume, FVector(0), FVector(1600, 1000, 280), false))
 	{

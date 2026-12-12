@@ -23,7 +23,10 @@ public:
 	[[nodiscard]] ESpatialStatus Prepare(INavQuery& Nav, IPhysicsQuery& Physics) noexcept;
 	// Null retires a tile. The owner keeps the underlying provider's revision state in sync.
 	// Superseded or retired tickets return StaleRevision without publishing rows.
+	[[nodiscard]] ESpatialStatus CanSetTileRevision(const FSpatialTileKey& Key, const FSpatialRevision* Current) const noexcept;
 	[[nodiscard]] ESpatialStatus SetTileRevision(const FSpatialTileKey& Key, const FSpatialRevision* Current) noexcept;
+	// Preflight without an origin polygon or fallback nav lease. Submit still validates the resolved context.
+	[[nodiscard]] ESpatialStatus CanSubmit(const FSpatialQueryServiceRequest& Request) const noexcept;
 	// Higher priority first, then ascending requester and sequence. A retained request owns its identity until Poll.
 	[[nodiscard]] ESpatialStatus Submit(const FSpatialQueryServiceRequest& Request, FSpatialQueryServiceTicket& Out) noexcept;
 	[[nodiscard]] ESpatialStatus RequestCancel(FSpatialQueryServiceTicket Ticket) noexcept;

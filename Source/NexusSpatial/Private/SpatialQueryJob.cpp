@@ -45,18 +45,14 @@ FSpatialQueryStats FSpatialQueryJob::GetStats() const noexcept
 	return Data ? Data->Stats : FSpatialQueryStats{};
 }
 
-ESpatialStatus FSpatialQueryJobData::Begin(INavQuery& Nav, IPhysicsQuery& QueryPhysics, const FSpatialQueryRequest& Input) noexcept
+ESpatialStatus FSpatialQueryJobData::ValidateInput(const FSpatialQueryRequest& Input, bool bNeedsResolvedContext) noexcept
 {
-	if (Stage != ESpatialQueryStage::Idle)
-	{
-		return ESpatialStatus::Capacity;
-	}
-	if (!Input.Definition.IsValid() || !Input.Revision.IsValid() || Input.Origin.Polygon == 0
+	if (!Input.Definition.IsValid() || !Input.Revision.IsValid() || (bNeedsResolvedContext && Input.Origin.Polygon == 0)
 		|| !IsPositionValid(Input.Origin.Position) || !IsPositionValid(Input.Target))
 	{
 		return ESpatialStatus::InvalidInput;
 	}
-	if (Input.ExcludedCover.size() > Excluded.size())
+	if (Input.ExcludedCover.size() > FSpatialQueryLimits::MaxExcluded)
 	{
 		return ESpatialStatus::Capacity;
 	}
@@ -72,9 +68,23 @@ ESpatialStatus FSpatialQueryJobData::Begin(INavQuery& Nav, IPhysicsQuery& QueryP
 	{
 		return ESpatialStatus::StaleRevision;
 	}
-	if (!Input.Cover && (!Input.Definition.bAllowsNavFallback || !Input.Navigation))
+	if (!Input.Cover && (!Input.Definition.bAllowsNavFallback || (bNeedsResolvedContext && !Input.Navigation)))
 	{
 		return ESpatialStatus::Unavailable;
+	}
+	return ESpatialStatus::Ready;
+}
+
+ESpatialStatus FSpatialQueryJobData::Begin(INavQuery& Nav, IPhysicsQuery& QueryPhysics, const FSpatialQueryRequest& Input) noexcept
+{
+	if (Stage != ESpatialQueryStage::Idle)
+	{
+		return ESpatialStatus::Capacity;
+	}
+	const ESpatialStatus Valid = ValidateInput(Input, true);
+	if (Valid != ESpatialStatus::Ready)
+	{
+		return Valid;
 	}
 
 	Request = Input;

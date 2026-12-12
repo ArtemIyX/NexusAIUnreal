@@ -3,6 +3,7 @@
 #include "SpatialWorldTile.h"
 #include "Spatial/NexusSpatialPhysicsFactory.h"
 #include "Spatial/NexusSpatialNavFactory.h"
+#include "Spatial/SpatialQueryService.h"
 
 class UNexusSpatialWorldSubsystem;
 
@@ -27,7 +28,9 @@ public:
 	RuntimeSupport::TShared<INavQuery> Navigation;
 	RuntimeSupport::TShared<INexusSpatialPhysicsProvider> Physics;
 	std::array<FSpatialWorldTile, MaxTiles> Tiles;
+	RuntimeSupport::TUnique<FSpatialQueryService> Queries;
 	std::size_t AdmissionCursor = 0;
+	std::uint64_t QueryGeneration = 0;
 	bool bIsDraining = false;
 
 private:

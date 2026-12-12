@@ -25,6 +25,16 @@ ESpatialStatus FSpatialQueryService::Prepare(INavQuery& Nav, IPhysicsQuery& Phys
 	return Status;
 }
 
+ESpatialStatus FSpatialQueryService::CanSetTileRevision(const FSpatialTileKey& Key, const FSpatialRevision* Current) const noexcept
+{
+	return State ? State->CanSetTileRevision(Key, Current) : ESpatialStatus::Unavailable;
+}
+
+ESpatialStatus FSpatialQueryService::CanSubmit(const FSpatialQueryServiceRequest& Request) const noexcept
+{
+	return State ? State->CanSubmit(Request) : ESpatialStatus::Unavailable;
+}
+
 ESpatialStatus FSpatialQueryService::SetTileRevision(const FSpatialTileKey& Key, const FSpatialRevision* Current) noexcept
 {
 	return State ? State->SetTileRevision(Key, Current) : ESpatialStatus::Unavailable;

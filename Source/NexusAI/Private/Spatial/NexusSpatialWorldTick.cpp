@@ -21,6 +21,10 @@ void UNexusSpatialWorldSubsystem::Tick(float DeltaTime)
 		}
 		if (CanContinueProviderCalls())
 		{
+			TickQueries();
+		}
+		if (CanContinueProviderCalls())
+		{
 			AdmitJobs();
 		}
 	}

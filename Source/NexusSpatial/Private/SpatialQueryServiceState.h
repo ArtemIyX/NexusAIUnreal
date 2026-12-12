@@ -13,7 +13,9 @@ class FSpatialQueryServiceState
 public:
 	FSpatialQueryServiceState(INavQuery& InNav, IPhysicsQuery& InPhysics) noexcept : Nav(InNav), Physics(InPhysics) {}
 	[[nodiscard]] ESpatialStatus PrepareJobs() noexcept;
+	[[nodiscard]] ESpatialStatus CanSetTileRevision(const FSpatialTileKey& Key, const FSpatialRevision* Current) const noexcept;
 	[[nodiscard]] ESpatialStatus SetTileRevision(const FSpatialTileKey& Key, const FSpatialRevision* Current) noexcept;
+	[[nodiscard]] ESpatialStatus CanSubmit(const FSpatialQueryServiceRequest& Request) const noexcept;
 	[[nodiscard]] ESpatialStatus Submit(const FSpatialQueryServiceRequest& Request, FSpatialQueryServiceTicket& Out) noexcept;
 	[[nodiscard]] ESpatialStatus RequestCancel(FSpatialQueryServiceTicket Ticket) noexcept;
 	[[nodiscard]] ESpatialStatus Poll(FSpatialQueryServiceTicket Ticket, FSpatialQueryResult& Out) noexcept;
@@ -26,6 +28,9 @@ public:
 
 private:
 	[[nodiscard]] bool HasRevision(const FSpatialRevision& Revision) const noexcept;
+	[[nodiscard]] ESpatialStatus FindRevisionSlot(const FSpatialTileKey& Key, const FSpatialRevision* Current,
+		std::size_t& Out) const noexcept;
+	[[nodiscard]] ESpatialStatus FindSubmissionSlot(const FSpatialQueryServiceRequest& Request, std::size_t& Out) const noexcept;
 	void Fence(const FSpatialTileKey& Key, const FSpatialRevision* Current) noexcept;
 	[[nodiscard]] FSpatialQueryServiceSlot* Find(FSpatialQueryServiceTicket Ticket) noexcept;
 	void OrderActive() noexcept;

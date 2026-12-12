@@ -21,6 +21,7 @@ public:
 
 private:
 	friend class FSpatialQueryServiceState;
+	[[nodiscard]] static ESpatialStatus ValidateInput(const FSpatialQueryRequest& Input, bool bNeedsResolvedContext) noexcept;
 	[[nodiscard]] FSpatialReachabilityRequest BuildNavigationRequest() noexcept;
 	[[nodiscard]] ESpatialStatus AcceptNavigation(ESpatialStatus Status, std::span<const FSpatialPathResult> Results) noexcept;
 	[[nodiscard]] ESpatialStatus Generate() noexcept;
