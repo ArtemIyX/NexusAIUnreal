@@ -27,7 +27,16 @@ enum class ETransportStatus : std::uint8_t
 	InvalidConfiguration,
 	CapacityExceeded,
 	AllocationFailure,
-	UnsupportedPlatform
+	UnsupportedPlatform,
+	DuplicateId,
+	DuplicatePair,
+	StaleEndpoint,
+	StalePair,
+	EndpointCapacity,
+	PairCapacity,
+	RetirementCapacity,
+	IdentityExhausted,
+	Busy
 };
 
 struct FChannelConfig
@@ -143,6 +152,18 @@ public:
 	}
 
 	void Close() noexcept { WriteState.fetch_or(ClosedBit, std::memory_order_acq_rel); }
+
+	// All producer, consumer and control operations must be quiescent; retained storage/configuration are reused.
+	[[nodiscard]] ETransportStatus ResetQuiescent() noexcept
+	{
+		if (!bPrepared)
+		{
+			return ETransportStatus::NotPrepared;
+		}
+		ReadCursor.store(0, std::memory_order_relaxed);
+		WriteState.store(0, std::memory_order_relaxed);
+		return ETransportStatus::Success;
+	}
 
 private:
 	friend struct Tests::FChannelTestAccess;

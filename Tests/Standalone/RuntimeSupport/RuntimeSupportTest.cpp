@@ -70,14 +70,22 @@ public:
 			}
 		}
 		TShared<FSharedProbe> First = TryMakeShared<FSharedProbe>(Destructions);
+		if (!First.IsUnique() || TShared<FSharedProbe>{}.IsUnique())
+		{
+			return false;
+		}
 		TShared<const FSharedProbe> Retained = First;
+		if (First.IsUnique() || Retained.IsUnique())
+		{
+			return false;
+		}
 		TUnique<FSharedProbe> Unique = TryMakeUnique<FSharedProbe>(Destructions);
 		if (!First || !Unique || Retained.get() != First.get())
 		{
 			return false;
 		}
 		First.reset();
-		if (Destructions != 0)
+		if (Destructions != 0 || !Retained.IsUnique())
 		{
 			return false;
 		}

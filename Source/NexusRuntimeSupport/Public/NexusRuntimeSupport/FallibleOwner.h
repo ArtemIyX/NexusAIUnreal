@@ -122,6 +122,11 @@ public:
 
 	[[nodiscard]] T* get() const noexcept { return Pointer; }
 	[[nodiscard]] explicit operator bool() const noexcept { return Pointer != nullptr; }
+	// Reclamation additionally requires that no new references can be minted after this observation.
+	[[nodiscard]] bool IsUnique() const noexcept
+	{
+		return Control != nullptr && Control->References.load(std::memory_order_acquire) == 1;
+	}
 
 	[[nodiscard]] T* operator->() const noexcept
 	{

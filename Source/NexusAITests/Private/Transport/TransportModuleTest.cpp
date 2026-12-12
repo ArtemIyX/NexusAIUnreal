@@ -1,4 +1,5 @@
 #include "AITransport/SpscChannel.h"
+#include "AITransport/EndpointRegistry.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -34,6 +35,41 @@ bool FTransportModuleTest::RunTest(const FString&)
 		&& Output.Header.Id == 42 && Output.PayloadBytes == 1 && Output.Payload[0] == std::byte{7});
 	return TestTrue(TEXT("Closed channel cannot publish or dequeue additional values"), Channel.TryPush(Message) == ETransportStatus::Closed
 		&& Channel.TryPop(Output) == ETransportStatus::Closed);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTransportEndpointModuleTest, "NexusAI.Transport.Endpoint",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTransportEndpointModuleTest::RunTest(const FString&)
+{
+	FEndpointRegistry Registry;
+	FEndpointRegistryConfig Config;
+	Config.MaxEndpoints = 2;
+	Config.MaxActivePairs = 1;
+	Config.PairStorageSlots = 1;
+	Config.Channel = {1, 4, 16384};
+	FEndpointHandle A;
+	FEndpointHandle B;
+	FPairHandle Pair;
+	FDuplexPort First;
+	FDuplexPort Second;
+	if (!TestTrue(TEXT("Portable registry connects arbitrary external endpoints"), Registry.Prepare(Config) == ETransportStatus::Success
+		&& Registry.RegisterEndpoint(11, A) == ETransportStatus::Success && Registry.RegisterEndpoint(22, B) == ETransportStatus::Success
+		&& Registry.Connect(A, B, Pair, First, Second) == ETransportStatus::Success))
+	{
+		return false;
+	}
+	const std::byte Payload{7};
+	FWireMessage Output;
+	TestTrue(TEXT("Endpoint ports stamp bound routing without engine roles"), First.Send.TrySend(91, std::span{&Payload, 1}) == ETransportStatus::Success
+		&& Second.Receive.TryReceive(Output) == ETransportStatus::Success && Output.Header.Source == A && Output.Header.Destination == B
+		&& Output.Header.Schema == 91 && Output.PayloadBytes == 1 && Output.Payload[0] == Payload);
+	Registry.Shutdown();
+	TestTrue(TEXT("Endpoint shutdown needs no client acknowledgment"), First.Send.TrySend(91, {}) == ETransportStatus::Closed
+		&& Second.Receive.TryReceive(Output) == ETransportStatus::Closed);
+	First = {};
+	Second = {};
+	return TestEqual(TEXT("Quiescent endpoint storage is reclaimed"), Registry.ReclaimRetired(), 1U);
 }
 }
 #endif
