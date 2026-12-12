@@ -102,7 +102,8 @@ static_assert(!std::is_copy_constructible_v<FRuntimeInstance> && !std::is_move_c
 	FRuntimeCapacity Measured;
 	if (!Check(FRuntimeInstance::Measure(Config, Measured) == ERuntimeStatus::Ready
 		&& Measured.StateBytes != 0 && Measured.AgentBytes != 0 && Measured.StageBytes != 0
-		&& Measured.ReservedBytes == Measured.StateBytes + Measured.AgentBytes + Measured.StageBytes,
+		&& Measured.ReservedBytes == Measured.StateBytes + Measured.AgentBytes + Measured.StageBytes
+			+ Measured.EdgeBytes + Measured.PublicationBytes + Measured.SchedulerBytes + Measured.RetainedStageBytes,
 		"capacity includes one state allocation and actual slot payload storage"))
 	{
 		return false;
@@ -182,7 +183,7 @@ static_assert(!std::is_copy_constructible_v<FRuntimeInstance> && !std::is_move_c
 		return false;
 	}
 	const std::size_t AllocationCount = RuntimeSupport::FFallibleAllocation::AllocationAttempts() - Before;
-	if (!Check(AllocationCount == 3, "state and two slot buffers make three measured allocations"))
+	if (!Check(AllocationCount >= 3, "state, prepared stage storage and scheduler allocations are measured"))
 	{
 		return false;
 	}

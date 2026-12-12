@@ -51,41 +51,14 @@ private:
 FRuntimeInstance::FRuntimeInstance() noexcept : Identity(AcquireInstanceIdentity()) {}
 FRuntimeInstance::~FRuntimeInstance() noexcept = default;
 
-ERuntimeStatus FRuntimeInstance::Measure(const FRuntimeConfig& Config, FRuntimeCapacity& Out) noexcept
+ERuntimeStatus FRuntimeInstance::Measure(const FRuntimeConfig& Config, FRuntimeCapacity& Out,
+	std::span<const FStageRegistration> Stages, std::span<const FStageEdge> Edges) noexcept
 {
-	if (Config.MaxStages == 0 || FRuntimeClock::ValidateConfiguration(Config.RateNumerator, Config.RateDenominator,
-		Config.MaxCatchUpSteps) != ERuntimeStatus::Ready)
-	{
-		return ERuntimeStatus::InvalidConfiguration;
-	}
-	constexpr std::uint64_t MaxCount = std::numeric_limits<std::uint32_t>::max();
-	constexpr std::uint64_t MaxBytes = std::numeric_limits<std::ptrdiff_t>::max();
-	if (Config.MaxAgents > MaxCount || Config.MaxStages > MaxCount
-		|| Config.MaxAgents > MaxBytes / sizeof(FInstanceAgentSlot)
-		|| Config.MaxStages > MaxBytes / sizeof(FInstanceStageSlot))
-	{
-		return ERuntimeStatus::CapacityExceeded;
-	}
-	FRuntimeCapacity Candidate;
-	Candidate.StateBytes = sizeof(FInstanceState);
-	const std::uint64_t Budget = (std::min)(Config.MaxReservedBytes, MaxBytes);
-	if (Candidate.StateBytes > Budget || Config.MaxAgents > (Budget - Candidate.StateBytes) / sizeof(FInstanceAgentSlot))
-	{
-		return ERuntimeStatus::CapacityExceeded;
-	}
-	Candidate.AgentBytes = Config.MaxAgents * sizeof(FInstanceAgentSlot);
-	const std::uint64_t Remaining = Budget - Candidate.StateBytes - Candidate.AgentBytes;
-	if (Config.MaxStages > Remaining / sizeof(FInstanceStageSlot))
-	{
-		return ERuntimeStatus::CapacityExceeded;
-	}
-	Candidate.StageBytes = Config.MaxStages * sizeof(FInstanceStageSlot);
-	Candidate.ReservedBytes = Candidate.StateBytes + Candidate.AgentBytes + Candidate.StageBytes;
-	Out = Candidate;
-	return ERuntimeStatus::Ready;
+	return FInstanceState::Measure(Config, Out, Stages, Edges);
 }
 
-ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config) noexcept
+ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config, std::span<const FStageRegistration> Stages,
+	std::span<const FStageEdge> Edges) noexcept
 {
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired())
@@ -101,7 +74,7 @@ ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config) noexcept
 		return ERuntimeStatus::GenerationExhausted;
 	}
 	FRuntimeCapacity Capacity;
-	const ERuntimeStatus Measured = Measure(Config, Capacity);
+	const ERuntimeStatus Measured = Measure(Config, Capacity, Stages, Edges);
 	if (Measured != ERuntimeStatus::Ready)
 	{
 		return Measured;
@@ -118,12 +91,26 @@ ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config) noexcept
 	{
 		return ClockReady;
 	}
-	if ((Config.MaxAgents != 0 && !Candidate->Agents.TryResize(static_cast<std::size_t>(Config.MaxAgents)))
-		|| !Candidate->Stages.TryResize(static_cast<std::size_t>(Config.MaxStages)))
+	if (Config.MaxAgents != 0 && !Candidate->Agents.TryResize(static_cast<std::size_t>(Config.MaxAgents)))
 	{
 		return ERuntimeStatus::AllocationFailure;
 	}
+	const ERuntimeStatus StagesReady = Candidate->PrepareStages(Stages, Edges);
+	if (StagesReady != ERuntimeStatus::Ready)
+	{
+		return StagesReady;
+	}
+	const ERuntimeStatus Claimed = Candidate->ClaimStages(Identity, State.get());
+	if (Claimed != ERuntimeStatus::Ready)
+	{
+		return Claimed;
+	}
+	Candidate->TransferClaims(State.get());
 	State.swap(Candidate);
+	for (std::size_t Index = 0; Index < State->StageCount; ++Index)
+	{
+		State->Stages[Index].Stage->ResetForInstance();
+	}
 	Lifecycle = ERuntimeLifecycle::Prepared;
 	return ERuntimeStatus::Ready;
 }
@@ -175,7 +162,18 @@ ERuntimeStatus FRuntimeInstance::Advance(FRuntimeOwner Owner, double DeltaSecond
 	{
 		return ERuntimeStatus::Busy;
 	}
-	return HasOwner(Owner) ? State->Clock.Advance(DeltaSeconds, Out) : ERuntimeStatus::StaleOwner;
+	if (!HasOwner(Owner))
+	{
+		return ERuntimeStatus::StaleOwner;
+	}
+	FRuntimeAdvanceResult Result;
+	const ERuntimeStatus Status = State->Clock.Advance(DeltaSeconds, Result);
+	if (Status == ERuntimeStatus::Ready)
+	{
+		State->RunTicks(Result);
+		Out = Result;
+	}
+	return Status;
 }
 
 ERuntimeStatus FRuntimeInstance::StepTicks(FRuntimeOwner Owner, std::uint64_t Count, FRuntimeAdvanceResult& Out) noexcept
@@ -185,7 +183,105 @@ ERuntimeStatus FRuntimeInstance::StepTicks(FRuntimeOwner Owner, std::uint64_t Co
 	{
 		return ERuntimeStatus::Busy;
 	}
-	return HasOwner(Owner) ? State->Clock.StepTicks(Count, Out) : ERuntimeStatus::StaleOwner;
+	if (!HasOwner(Owner))
+	{
+		return ERuntimeStatus::StaleOwner;
+	}
+	FRuntimeAdvanceResult Result;
+	const ERuntimeStatus Status = State->Clock.StepTicks(Count, Result);
+	if (Status == ERuntimeStatus::Ready)
+	{
+		State->RunTicks(Result);
+		Out = Result;
+	}
+	return Status;
+}
+
+ERuntimeStatus FRuntimeInstance::WakeStage(FRuntimeOwner Owner, std::uint64_t Id) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired())
+	{
+		return ERuntimeStatus::Busy;
+	}
+	if (!HasOwner(Owner))
+	{
+		return ERuntimeStatus::StaleOwner;
+	}
+	const std::size_t Index = State->FindStage(Id);
+	if (Index == State->StageCount)
+	{
+		return ERuntimeStatus::UnknownStage;
+	}
+	State->Stages[Index].Observation.bWakePending = true;
+	return ERuntimeStatus::Ready;
+}
+
+ERuntimeStatus FRuntimeInstance::SetStageBudget(FRuntimeOwner Owner, std::uint32_t Budget) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired())
+	{
+		return ERuntimeStatus::Busy;
+	}
+	if (!HasOwner(Owner))
+	{
+		return ERuntimeStatus::StaleOwner;
+	}
+	State->Config.StageBudget = Budget;
+	return ERuntimeStatus::Ready;
+}
+
+ERuntimeStatus FRuntimeInstance::ReadStageObservation(FRuntimeOwner Owner, std::uint64_t Id, FStageObservation& Out) const noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired())
+	{
+		return ERuntimeStatus::Busy;
+	}
+	if (!HasOwner(Owner))
+	{
+		return ERuntimeStatus::StaleOwner;
+	}
+	const std::size_t Index = State->FindStage(Id);
+	if (Index == State->StageCount)
+	{
+		return ERuntimeStatus::UnknownStage;
+	}
+	Out = State->Stages[Index].Observation;
+	return ERuntimeStatus::Ready;
+}
+
+ERuntimeStatus FRuntimeInstance::CopyStagePublication(FRuntimeOwner Owner, std::uint64_t Id,
+	std::span<std::byte> Bytes, FStagePublication& Out) const noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired())
+	{
+		return ERuntimeStatus::Busy;
+	}
+	if (!HasOwner(Owner))
+	{
+		return ERuntimeStatus::StaleOwner;
+	}
+	const std::size_t Index = State->FindStage(Id);
+	if (Index == State->StageCount)
+	{
+		return ERuntimeStatus::UnknownStage;
+	}
+	const FInstanceStageSlot& Slot = State->Stages[Index];
+	const FStagePublication Publication = Slot.Observation.Publication;
+	if (Bytes.size() < Publication.ByteCount)
+	{
+		return ERuntimeStatus::CapacityExceeded;
+	}
+	if (Publication.ByteCount != 0)
+	{
+		const std::span<const std::byte> Source = State->PublicationBuffer(Index, Slot.Active).first(Publication.ByteCount);
+		std::copy(Source.begin(), Source.end(), Bytes.begin());
+	}
+	Out = Publication;
+	return ERuntimeStatus::Ready;
 }
 
 ERuntimeStatus FRuntimeInstance::Pause(FRuntimeOwner Owner) noexcept

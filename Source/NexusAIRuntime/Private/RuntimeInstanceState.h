@@ -1,7 +1,15 @@
 #pragma once
 
 #include "AIRuntime/RuntimeConfig.h"
+#include "AIRuntime/RuntimeStage.h"
 #include "NexusRuntimeSupport/FallibleBuffer.h"
+#include "Scheduler/Scheduler.h"
+#include "Scheduler/Data/Structs/FSchedulerConfigView.h"
+#include "Scheduler/Data/Structs/FSchedulerTickInput.h"
+#include "Scheduler/Data/Structs/FSchedulerTickOutput.h"
+
+#include <array>
+#include <optional>
 
 namespace Nexus::AIRuntime
 {
@@ -13,16 +21,48 @@ struct FInstanceAgentSlot
 
 struct FInstanceStageSlot
 {
-	std::uint32_t Id = 0;
-	std::uint64_t Generation = 1;
+	FStageDefinition Definition;
+	RuntimeSupport::TShared<IRuntimeStage> Stage;
+	FStageObservation Observation;
+	std::array<FStagePublication, 2> Publications;
+	std::optional<std::uint64_t> FirstEligible;
+	std::uint8_t Active = 0;
+	std::uint8_t Entry = 0;
+	std::size_t PendingBytes = 0;
+	ERuntimeStatus PublishStatus = ERuntimeStatus::Ready;
+	bool bPublished = false;
+	bool bOwnsClaim = false;
 };
 
 struct FInstanceState
 {
+	static constexpr std::size_t MaxStages = 256;
+	~FInstanceState() noexcept;
+	[[nodiscard]] static ERuntimeStatus Measure(const FRuntimeConfig& Config, FRuntimeCapacity& Out,
+		std::span<const FStageRegistration> Registrations, std::span<const FStageEdge> Edges) noexcept;
+	[[nodiscard]] ERuntimeStatus PrepareStages(std::span<const FStageRegistration> Registrations,
+		std::span<const FStageEdge> Dependencies) noexcept;
+	[[nodiscard]] ERuntimeStatus ClaimStages(std::uint64_t Identity, FInstanceState* Previous) noexcept;
+	void TransferClaims(FInstanceState* Previous) noexcept;
+	void RunTicks(FRuntimeAdvanceResult& Result) noexcept;
+	[[nodiscard]] std::size_t FindStage(std::uint64_t Id) const noexcept;
+	[[nodiscard]] std::span<std::byte> PublicationBuffer(std::size_t Index, std::uint8_t Buffer) noexcept;
+	[[nodiscard]] std::span<const std::byte> PublicationBuffer(std::size_t Index, std::uint8_t Buffer) const noexcept;
+
 	FRuntimeConfig Config;
 	FRuntimeCapacity Capacity;
 	FRuntimeClock Clock;
 	RuntimeSupport::FBuffer<FInstanceAgentSlot> Agents;
 	RuntimeSupport::FBuffer<FInstanceStageSlot> Stages;
+	RuntimeSupport::FBuffer<FStageEdge> Edges;
+	RuntimeSupport::FBuffer<std::byte> Publications;
+	RuntimeSupport::FBuffer<Scheduler::FSchedulerRequest> Requests;
+	RuntimeSupport::FBuffer<Scheduler::FSchedulerDecision> Decisions;
+	RuntimeSupport::FBuffer<Scheduler::FSchedulerSliceSummary> Summaries;
+	RuntimeSupport::FBuffer<Scheduler::FSchedulerSliceBudget> Budgets;
+	Scheduler::FScheduler Planner;
+	std::array<std::size_t, MaxStages> Order{};
+	std::size_t StageCount = 0;
+	std::uint64_t OwnerIdentity = 0;
 };
 }

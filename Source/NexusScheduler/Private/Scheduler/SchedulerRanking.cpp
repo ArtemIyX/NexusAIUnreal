@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 namespace Nexus::Scheduler
 {
@@ -20,7 +20,7 @@ std::uint64_t FSchedulerOrdering::ClassRankKey(const FSchedulerCandidate& Item) 
 }
 
 FSchedulerOrdering::FGroupSizes FSchedulerOrdering::SeparateCanonicalGroups(
-	std::vector<FSchedulerCandidate>& Candidates, std::vector<FSchedulerCandidate>& Scratch)
+	RuntimeSupport::FBuffer<FSchedulerCandidate>& Candidates, RuntimeSupport::FBuffer<FSchedulerCandidate>& Scratch)
 {
 	FGroupSizes Sizes{};
 	for (const FSchedulerCandidate& Candidate : Candidates)

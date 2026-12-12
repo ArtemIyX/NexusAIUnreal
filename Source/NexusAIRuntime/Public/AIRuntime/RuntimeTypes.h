@@ -18,7 +18,9 @@ enum class ERuntimeStatus : std::uint8_t
 	GenerationExhausted,
 	InvalidDelta,
 	TickOverflow,
-	CounterOverflow
+	CounterOverflow,
+	UnknownStage,
+	SchedulerFailure
 };
 
 enum class ERuntimeLifecycle : std::uint8_t

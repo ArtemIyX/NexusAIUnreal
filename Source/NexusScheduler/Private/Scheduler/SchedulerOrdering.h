@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 namespace Nexus::Scheduler
 {
@@ -19,13 +19,13 @@ public:
 	static constexpr std::size_t CanonicalSortMinimum = 256;
 
 	static void SortIds(
-		std::span<FSchedulerIdOrder> Order, std::vector<FSchedulerIdOrder>& Scratch, ESchedulerBackend Backend);
-	static void SortCandidates(std::span<FSchedulerCandidate> Candidates, std::vector<FSchedulerCandidate>& Scratch,
+		std::span<FSchedulerIdOrder> Order, RuntimeSupport::FBuffer<FSchedulerIdOrder>& Scratch, ESchedulerBackend Backend);
+	static void SortCandidates(std::span<FSchedulerCandidate> Candidates, RuntimeSupport::FBuffer<FSchedulerCandidate>& Scratch,
 		ESchedulerBackend Backend);
 
 	// Groups and ranks arrive in ascending work-ID order. RankGroup preserves that last tie-break.
 	[[nodiscard]] static FGroupSizes SeparateCanonicalGroups(
-		std::vector<FSchedulerCandidate>& Candidates, std::vector<FSchedulerCandidate>& Scratch);
+		RuntimeSupport::FBuffer<FSchedulerCandidate>& Candidates, RuntimeSupport::FBuffer<FSchedulerCandidate>& Scratch);
 	static void RankGroup(std::span<FSchedulerCandidate> Group, std::span<FSchedulerCandidate> Scratch, bool bHasAge);
 
 private:

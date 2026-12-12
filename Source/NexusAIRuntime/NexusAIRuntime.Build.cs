@@ -7,6 +7,7 @@ public class NexusAIRuntime : ModuleRules
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         CppStandard = CppStandardVersion.Cpp20;
         PrivateDependencyModuleNames.Add("Core");
+        PrivateDependencyModuleNames.Add("NexusScheduler");
         PublicDependencyModuleNames.Add("NexusRuntimeSupport");
     }
 }

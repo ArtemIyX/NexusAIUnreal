@@ -26,6 +26,9 @@ struct FRuntimeAdvanceResult
 	double DiscardedSeconds = 0.0;
 	double CarrySeconds = 0.0;
 	bool bPaused = false;
+	std::uint32_t StageFailures = 0;
+	std::uint32_t SchedulerFailures = 0;
+	ERuntimeStatus FirstFailure = ERuntimeStatus::Ready;
 
 	bool operator==(const FRuntimeAdvanceResult&) const = default;
 };

@@ -23,5 +23,7 @@ enum class ESchedulerStatus : std::uint8_t
 	InsufficientOutput,
 	OverlappingStorage,
 	UnsupportedBackend,
+	AllocationFailure,
+	CapacityExceeded,
 };
 }

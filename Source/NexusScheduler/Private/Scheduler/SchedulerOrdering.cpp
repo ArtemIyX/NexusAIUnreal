@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <iterator>
-#include <vector>
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 namespace Nexus::Scheduler
 {
@@ -62,7 +62,7 @@ std::uint64_t FSchedulerOrdering::MedianKey(
 }
 
 void FSchedulerOrdering::SortIds(
-	const std::span<FSchedulerIdOrder> Order, std::vector<FSchedulerIdOrder>& Scratch, const ESchedulerBackend Backend)
+	const std::span<FSchedulerIdOrder> Order, RuntimeSupport::FBuffer<FSchedulerIdOrder>& Scratch, const ESchedulerBackend Backend)
 {
 	if (Order.size() < SimdSortMin || Backend == ESchedulerBackend::ScalarFast)
 	{
@@ -75,7 +75,7 @@ void FSchedulerOrdering::SortIds(
 }
 
 void FSchedulerOrdering::SortCandidates(const std::span<FSchedulerCandidate> Candidates,
-	std::vector<FSchedulerCandidate>& Scratch, const ESchedulerBackend Backend)
+	RuntimeSupport::FBuffer<FSchedulerCandidate>& Scratch, const ESchedulerBackend Backend)
 {
 	if (Candidates.size() < SimdSortMin || Backend == ESchedulerBackend::ScalarFast)
 	{

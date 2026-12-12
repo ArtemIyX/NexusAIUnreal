@@ -7,6 +7,12 @@
 #include "Scheduler/Data/Structs/FSchedulerState.h"
 #include "Scheduler/Data/Structs/FSchedulerTickResult.h"
 #include "Scheduler/SchedulerApi.h"
+#include "Scheduler/Data/Structs/FSchedulerConfigView.h"
+#include "Scheduler/Data/Structs/FSchedulerPreparation.h"
+#include "NexusRuntimeSupport/FallibleBuffer.h"
+#include "NexusRuntimeSupport/FallibleOwner.h"
+#include "Scheduler/SchedulerLimits.h"
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <span>
@@ -36,10 +42,14 @@ public:
 	FScheduler(FScheduler&& Other) noexcept;
 	FScheduler& operator=(FScheduler&& Other) noexcept;
 
-	// Successful initialization copies configuration, resets tick history, and releases retained scratch.
+	// Successful initialization copies configuration, resets tick history, and prepares all scratch.
 	// Empty slice tables and zero request limits are valid for empty ticks.
 	// Failed initialization preserves the previously committed configuration and state.
 	[[nodiscard]] ESchedulerStatus Initialize(const FSchedulerConfig& Config);
+	[[nodiscard]] static ESchedulerStatus MeasureView(const FSchedulerConfigView& Config, FSchedulerPreparation& Out) noexcept;
+	[[nodiscard]] ESchedulerStatus InitializeView(const FSchedulerConfigView& Config) noexcept;
+	[[nodiscard]] ESchedulerStatus TryClone(FScheduler& Out) const noexcept;
+	[[nodiscard]] FSchedulerPreparation ReadPreparation() const noexcept { return Preparation; }
 
 	// Tick zero is valid. Each successful tick must be greater than the previous one.
 	// Outputs must be disjoint from all input storage and from each other.
@@ -59,11 +69,6 @@ public:
 	[[nodiscard]] static bool IsBackendAvailable(ESchedulerBackend Candidate) noexcept;
 
 private:
-	[[nodiscard]] static ESchedulerStatus ValidateConfig(const FSchedulerConfig& Config) noexcept;
-	[[nodiscard]] static bool SortBySliceId(
-		const FSchedulerSliceDefinition& First, const FSchedulerSliceDefinition& Second) noexcept;
-	[[nodiscard]] static bool IsPolicyValid(
-		const FSchedulerSliceDefinition& Slice, FSchedulerLevel LevelCount) noexcept;
 	[[nodiscard]] static bool IsRequestValid(const FSchedulerRequest& Request, FSchedulerTick Tick) noexcept;
 	[[nodiscard]] static bool HasOutputOverlap(
 		const FSchedulerTickInput& Input, const FSchedulerTickOutput& Output) noexcept;
@@ -106,8 +111,16 @@ private:
 	static void PublishDecisions(const FSchedulerTickPlan& Plan, const FSchedulerTickOutput& Output);
 	[[nodiscard]] FSchedulerState EvaluateNextState(const FSchedulerTickInput& Input) const noexcept;
 
-	std::vector<FSchedulerSliceDefinition> Slices;
-	std::unique_ptr<FSchedulerTickPlan> TickScratch;
+	struct FStoredSchedulerSlice
+	{
+		FSchedulerSliceId SliceId = 0;
+		FSchedulerTick BasePeriodTicks = 1;
+		bool bIsProtected = false;
+		std::array<FSchedulerOptionalPolicy, FSchedulerLimits::MaxLevels> OptionalPolicies{};
+	};
+	RuntimeSupport::FBuffer<FStoredSchedulerSlice> Slices;
+	RuntimeSupport::TUnique<FSchedulerTickPlan> TickScratch;
+	FSchedulerPreparation Preparation{};
 	ESchedulerBackend Backend = ESchedulerBackend::ScalarFast;
 	bool bUseSimdIdSort = false;
 	bool bUseSimdCandidateSort = false;

@@ -71,8 +71,6 @@ FSchedulerEligibility FScheduler::Classify(const FSchedulerRequest& Request, con
 
 void FScheduler::PrepareCandidates(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const
 {
-	Plan.Decisions.reserve(Input.Requests.size());
-	Plan.Candidates.reserve(Input.Requests.size());
 	Plan.bAreDecisionsCanonical = bIsAutomaticSort && Input.Requests.size() >= FSchedulerOrdering::CanonicalSortMinimum;
 	if (Plan.bAreDecisionsCanonical)
 	{

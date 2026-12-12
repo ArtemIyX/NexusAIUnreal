@@ -2,6 +2,7 @@
 
 #include "AIRuntime/RuntimeApi.h"
 #include "AIRuntime/RuntimeConfig.h"
+#include "AIRuntime/RuntimeStage.h"
 #include "NexusRuntimeSupport/FallibleOwner.h"
 
 #include <atomic>
@@ -22,12 +23,20 @@ public:
 	FRuntimeInstance(FRuntimeInstance&&) = delete;
 	FRuntimeInstance& operator=(FRuntimeInstance&&) = delete;
 
-	[[nodiscard]] static ERuntimeStatus Measure(const FRuntimeConfig& Config, FRuntimeCapacity& Out) noexcept;
-	[[nodiscard]] ERuntimeStatus Prepare(const FRuntimeConfig& Config) noexcept;
+	[[nodiscard]] static ERuntimeStatus Measure(const FRuntimeConfig& Config, FRuntimeCapacity& Out,
+		std::span<const FStageRegistration> Stages = {}, std::span<const FStageEdge> Edges = {}) noexcept;
+	[[nodiscard]] ERuntimeStatus Prepare(const FRuntimeConfig& Config, std::span<const FStageRegistration> Stages = {},
+		std::span<const FStageEdge> Edges = {}) noexcept;
 	[[nodiscard]] ERuntimeStatus Start(FRuntimeOwner& Out) noexcept;
 	[[nodiscard]] ERuntimeStatus ValidateOwner(FRuntimeOwner Owner) const noexcept;
 	[[nodiscard]] ERuntimeStatus Advance(FRuntimeOwner Owner, double DeltaSeconds, FRuntimeAdvanceResult& Out) noexcept;
 	[[nodiscard]] ERuntimeStatus StepTicks(FRuntimeOwner Owner, std::uint64_t Count, FRuntimeAdvanceResult& Out) noexcept;
+	// Ready means accepted advancement. Stage and scheduler failures are reported in Out without undoing completed ticks.
+	[[nodiscard]] ERuntimeStatus WakeStage(FRuntimeOwner Owner, std::uint64_t Id) noexcept;
+	[[nodiscard]] ERuntimeStatus SetStageBudget(FRuntimeOwner Owner, std::uint32_t Budget) noexcept;
+	[[nodiscard]] ERuntimeStatus ReadStageObservation(FRuntimeOwner Owner, std::uint64_t Id, FStageObservation& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopyStagePublication(FRuntimeOwner Owner, std::uint64_t Id,
+		std::span<std::byte> Bytes, FStagePublication& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus Pause(FRuntimeOwner Owner) noexcept;
 	[[nodiscard]] ERuntimeStatus Resume(FRuntimeOwner Owner) noexcept;
 	[[nodiscard]] ERuntimeStatus Stop() noexcept;

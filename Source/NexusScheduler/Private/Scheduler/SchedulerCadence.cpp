@@ -17,8 +17,7 @@ void FScheduler::PrepareSliceFacts(FSchedulerTickPlan& Plan) const
 	// Mix the slice into the owner key with unsigned 64-bit wrap, then reduce modulo the period.
 	// Reducing the tick separately preserves cadence near the maximum logical tick.
 	constexpr FSchedulerOwnerId SliceMultiplier = 0x9E3779B97F4A7C15ULL;
-	Plan.SliceFacts.reserve(Slices.size());
-	for (const FSchedulerSliceDefinition& Slice : Slices)
+	for (const FStoredSchedulerSlice& Slice : Slices)
 	{
 		const FSchedulerOptionalPolicy& Policy = Slice.OptionalPolicies[Plan.Result.AppliedLevel];
 		const FSchedulerCadenceParams Base = FScheduler::PrepareCadence(Plan.Tick, Slice.BasePeriodTicks);

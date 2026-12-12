@@ -14,17 +14,26 @@ struct FRuntimeConfig
 	std::uint32_t RateNumerator = 70;
 	std::uint32_t RateDenominator = 1;
 	std::uint32_t MaxCatchUpSteps = 8;
+	std::uint64_t MaxStageDependencies = 256;
+	// Zero permits stages that publish no bytes; nonempty publications then return CapacityExceeded.
+	std::uint64_t MaxStageOutputBytes = 256;
+	std::uint32_t StageBudget = 64;
 
 	bool operator==(const FRuntimeConfig&) const = default;
 };
 
-// Payload reservations include the state and exact slot storage; allocator metadata and the caller-owned instance are excluded.
+// Payload reservations include state, prepared buffers, scheduler and stage-reported storage.
+// Allocator/shared-control metadata and the caller-owned instance are excluded.
 struct FRuntimeCapacity
 {
 	std::uint64_t StateBytes = 0;
 	std::uint64_t AgentBytes = 0;
 	std::uint64_t StageBytes = 0;
 	std::uint64_t ReservedBytes = 0;
+	std::uint64_t EdgeBytes = 0;
+	std::uint64_t PublicationBytes = 0;
+	std::uint64_t SchedulerBytes = 0;
+	std::uint64_t RetainedStageBytes = 0;
 
 	bool operator==(const FRuntimeCapacity&) const = default;
 };

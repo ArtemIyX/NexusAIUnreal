@@ -1,0 +1,317 @@
+#include "RuntimeInstanceState.h"
+
+#include <algorithm>
+#include <limits>
+
+namespace Nexus::AIRuntime
+{
+namespace
+{
+struct FPreparedGraph
+{
+	std::array<const FStageRegistration*, FInstanceState::MaxStages> Sorted{};
+	std::array<std::size_t, FInstanceState::MaxStages> Order{};
+};
+
+[[nodiscard]] std::size_t Find(std::span<const FStageRegistration* const> Stages, std::uint64_t Id) noexcept
+{
+	for (std::size_t Index = 0; Index < Stages.size(); ++Index)
+	{
+		if (Stages[Index]->Definition.Id == Id)
+		{
+			return Index;
+		}
+	}
+	return Stages.size();
+}
+
+[[nodiscard]] ERuntimeStatus Graph(const FRuntimeConfig& Config, std::span<const FStageRegistration> Registrations,
+	std::span<const FStageEdge> Edges, FPreparedGraph& Out) noexcept
+{
+	if (Config.MaxStages == 0 || Config.MaxStages > FInstanceState::MaxStages
+		|| Config.MaxStageDependencies > FInstanceState::MaxStages * FInstanceState::MaxStages
+		|| Registrations.size() > Config.MaxStages || Edges.size() > Config.MaxStageDependencies)
+	{
+		return Config.MaxStages == 0 ? ERuntimeStatus::InvalidConfiguration : ERuntimeStatus::CapacityExceeded;
+	}
+	for (std::size_t Index = 0; Index < Registrations.size(); ++Index)
+	{
+		const FStageRegistration& Entry = Registrations[Index];
+		if (!Entry.Stage || Entry.Definition.Id == 0 || Entry.Definition.PeriodTicks == 0 || Entry.Definition.Cost == 0
+			|| Entry.Definition.WorkClass > EStageWorkClass::Background)
+		{
+			return ERuntimeStatus::InvalidConfiguration;
+		}
+		for (std::size_t Prior = 0; Prior < Index; ++Prior)
+		{
+			if (Entry.Stage.get() == Registrations[Prior].Stage.get())
+			{
+				return ERuntimeStatus::OwnerConflict;
+			}
+		}
+		Out.Sorted[Index] = &Entry;
+	}
+	std::sort(Out.Sorted.begin(), Out.Sorted.begin() + Registrations.size(), [](const auto* Left, const auto* Right)
+	{
+		return Left->Definition.Id < Right->Definition.Id;
+	});
+	for (std::size_t Index = 1; Index < Registrations.size(); ++Index)
+	{
+		if (Out.Sorted[Index - 1]->Definition.Id == Out.Sorted[Index]->Definition.Id)
+		{
+			return ERuntimeStatus::InvalidConfiguration;
+		}
+	}
+	constexpr std::size_t MatrixBits = FInstanceState::MaxStages * FInstanceState::MaxStages;
+	std::array<std::uint64_t, MatrixBits / 64> Seen{};
+	std::array<std::uint32_t, FInstanceState::MaxStages> Degrees{};
+	const std::span<const FStageRegistration* const> Sorted{Out.Sorted.data(), Registrations.size()};
+	for (const FStageEdge& Edge : Edges)
+	{
+		const std::size_t Producer = Find(Sorted, Edge.Producer);
+		const std::size_t Consumer = Find(Sorted, Edge.Consumer);
+		if (Producer == Sorted.size() || Consumer == Sorted.size() || Edge.Visibility > EStageVisibility::PriorTickFeedback)
+		{
+			return ERuntimeStatus::InvalidConfiguration;
+		}
+		const std::size_t Bit = Producer * FInstanceState::MaxStages + Consumer;
+		const std::uint64_t Mask = std::uint64_t{1} << (Bit % 64);
+		if ((Seen[Bit / 64] & Mask) != 0)
+		{
+			return ERuntimeStatus::InvalidConfiguration;
+		}
+		Seen[Bit / 64] |= Mask;
+		if (Edge.Visibility == EStageVisibility::SameTick)
+		{
+			++Degrees[Consumer];
+		}
+	}
+	std::array<bool, FInstanceState::MaxStages> Placed{};
+	for (std::size_t Position = 0; Position < Sorted.size(); ++Position)
+	{
+		std::size_t Chosen = Sorted.size();
+		for (std::size_t Index = 0; Index < Sorted.size(); ++Index)
+		{
+			if (!Placed[Index] && Degrees[Index] == 0)
+			{
+				Chosen = Index;
+				break;
+			}
+		}
+		if (Chosen == Sorted.size())
+		{
+			return ERuntimeStatus::InvalidConfiguration;
+		}
+		Placed[Chosen] = true;
+		Out.Order[Position] = Chosen;
+		for (const FStageEdge& Edge : Edges)
+		{
+			if (Edge.Producer == Sorted[Chosen]->Definition.Id && Edge.Visibility == EStageVisibility::SameTick)
+			{
+				--Degrees[Find(Sorted, Edge.Consumer)];
+			}
+		}
+	}
+	return ERuntimeStatus::Ready;
+}
+
+void SchedulerView(const FPreparedGraph& Graph, std::size_t Count,
+	std::span<Scheduler::FSchedulerOptionalPolicy> Policies, std::span<Scheduler::FSchedulerSliceView> Slices) noexcept
+{
+	for (std::size_t Index = 0; Index < Count; ++Index)
+	{
+		Policies[Index] = {true, Graph.Sorted[Index]->Definition.PeriodTicks};
+		Slices[Index] = {static_cast<std::uint32_t>(Index + 1), Policies[Index].PeriodTicks, false, Policies.subspan(Index, 1)};
+	}
+}
+
+[[nodiscard]] ERuntimeStatus SchedulerStatus(Scheduler::ESchedulerStatus Status) noexcept
+{
+	if (Status == Scheduler::ESchedulerStatus::Success)
+	{
+		return ERuntimeStatus::Ready;
+	}
+	if (Status == Scheduler::ESchedulerStatus::AllocationFailure)
+	{
+		return ERuntimeStatus::AllocationFailure;
+	}
+	return Status == Scheduler::ESchedulerStatus::CapacityExceeded ? ERuntimeStatus::CapacityExceeded : ERuntimeStatus::InvalidConfiguration;
+}
+}
+
+ERuntimeStatus FInstanceState::Measure(const FRuntimeConfig& Config, FRuntimeCapacity& Out,
+	std::span<const FStageRegistration> Registrations, std::span<const FStageEdge> Dependencies) noexcept
+{
+	if (FRuntimeClock::ValidateConfiguration(Config.RateNumerator, Config.RateDenominator, Config.MaxCatchUpSteps) != ERuntimeStatus::Ready)
+	{
+		return ERuntimeStatus::InvalidConfiguration;
+	}
+	FPreparedGraph Prepared;
+	const ERuntimeStatus Valid = Graph(Config, Registrations, Dependencies, Prepared);
+	if (Valid != ERuntimeStatus::Ready)
+	{
+		return Valid;
+	}
+	constexpr std::uint64_t MaxBytes = std::numeric_limits<std::ptrdiff_t>::max();
+	if (Config.MaxAgents > std::numeric_limits<std::uint32_t>::max())
+	{
+		return ERuntimeStatus::CapacityExceeded;
+	}
+	const std::uint64_t Budget = (std::min)(Config.MaxReservedBytes, MaxBytes);
+	FRuntimeCapacity Candidate;
+	Candidate.StateBytes = sizeof(FInstanceState);
+	std::uint64_t Total = Candidate.StateBytes;
+	if (Total > Budget)
+	{
+		return ERuntimeStatus::CapacityExceeded;
+	}
+	auto Add = [&Total, Budget](std::uint64_t Count, std::uint64_t Size, std::uint64_t& Category)
+	{
+		if (Size != 0 && Count > (Budget - Total) / Size)
+		{
+			return false;
+		}
+		const std::uint64_t Bytes = Count * Size;
+		Category += Bytes;
+		Total += Bytes;
+		return true;
+	};
+	if (!Add(Config.MaxAgents, sizeof(FInstanceAgentSlot), Candidate.AgentBytes)
+		|| !Add(Config.MaxStages, sizeof(FInstanceStageSlot) + sizeof(Scheduler::FSchedulerRequest)
+			+ sizeof(Scheduler::FSchedulerDecision) + sizeof(Scheduler::FSchedulerSliceSummary)
+			+ sizeof(Scheduler::FSchedulerSliceBudget), Candidate.StageBytes)
+		|| !Add(Config.MaxStageDependencies, sizeof(FStageEdge), Candidate.EdgeBytes)
+		|| !Add(Config.MaxStageOutputBytes, 2 * Config.MaxStages, Candidate.PublicationBytes))
+	{
+		return ERuntimeStatus::CapacityExceeded;
+	}
+	for (const FStageRegistration& Registration : Registrations)
+	{
+		const std::uint64_t Bytes = Registration.Stage->RetainedBytes();
+		if (Bytes < sizeof(IRuntimeStage))
+		{
+			return ERuntimeStatus::InvalidConfiguration;
+		}
+		if (!Add(1, Bytes, Candidate.RetainedStageBytes))
+		{
+			return ERuntimeStatus::CapacityExceeded;
+		}
+	}
+	std::array<Scheduler::FSchedulerOptionalPolicy, MaxStages> Policies;
+	std::array<Scheduler::FSchedulerSliceView, MaxStages> Slices;
+	SchedulerView(Prepared, Registrations.size(), Policies, Slices);
+	const Scheduler::FSchedulerConfigView View{.Slices = std::span{Slices}.first(Registrations.size()),
+		.MaxRequests = static_cast<std::uint32_t>(Config.MaxStages), .Backend = Scheduler::ESchedulerBackend::ScalarFast,
+		.MaxReservedBytes = static_cast<std::size_t>(Budget - Total)};
+	Scheduler::FSchedulerPreparation SchedulerCapacity;
+	const ERuntimeStatus Measured = SchedulerStatus(Scheduler::FScheduler::MeasureView(View, SchedulerCapacity));
+	if (Measured != ERuntimeStatus::Ready)
+	{
+		return Measured;
+	}
+	Candidate.SchedulerBytes = SchedulerCapacity.ReservedBytes;
+	Candidate.ReservedBytes = Total + Candidate.SchedulerBytes;
+	Out = Candidate;
+	return ERuntimeStatus::Ready;
+}
+
+ERuntimeStatus FInstanceState::PrepareStages(std::span<const FStageRegistration> Registrations,
+	std::span<const FStageEdge> Dependencies) noexcept
+{
+	FPreparedGraph Prepared;
+	const ERuntimeStatus Valid = Graph(Config, Registrations, Dependencies, Prepared);
+	if (Valid != ERuntimeStatus::Ready)
+	{
+		return Valid;
+	}
+	const std::size_t Count = static_cast<std::size_t>(Config.MaxStages);
+	if (!Stages.TryResize(Count) || !Requests.TryResize(Count) || !Decisions.TryResize(Count)
+		|| !Summaries.TryResize(Count) || !Budgets.TryResize(Count)
+		|| (Config.MaxStageDependencies != 0 && !Edges.TryReserve(static_cast<std::size_t>(Config.MaxStageDependencies)))
+		|| (Capacity.PublicationBytes != 0 && !Publications.TryResize(static_cast<std::size_t>(Capacity.PublicationBytes))))
+	{
+		return ERuntimeStatus::AllocationFailure;
+	}
+	StageCount = Registrations.size();
+	for (std::size_t Index = 0; Index < StageCount; ++Index)
+	{
+		Stages[Index].Definition = Prepared.Sorted[Index]->Definition;
+		Stages[Index].Stage = Prepared.Sorted[Index]->Stage;
+		Stages[Index].Observation.Id = Stages[Index].Definition.Id;
+		Order[Index] = Prepared.Order[Index];
+	}
+	if (!Dependencies.empty())
+	{
+		Edges.resize(Dependencies.size());
+		std::copy(Dependencies.begin(), Dependencies.end(), Edges.begin());
+	}
+	std::array<Scheduler::FSchedulerOptionalPolicy, MaxStages> Policies;
+	std::array<Scheduler::FSchedulerSliceView, MaxStages> Slices;
+	SchedulerView(Prepared, StageCount, Policies, Slices);
+	const Scheduler::FSchedulerConfigView View{.Slices = std::span{Slices}.first(StageCount),
+		.MaxRequests = static_cast<std::uint32_t>(Config.MaxStages), .Backend = Scheduler::ESchedulerBackend::ScalarFast,
+		.MaxReservedBytes = static_cast<std::size_t>(Capacity.SchedulerBytes)};
+	return SchedulerStatus(Planner.InitializeView(View));
+}
+
+FInstanceState::~FInstanceState() noexcept
+{
+	for (std::size_t Index = 0; Index < StageCount; ++Index)
+	{
+		if (Stages[Index].bOwnsClaim)
+		{
+			std::uint64_t Expected = OwnerIdentity;
+			Stages[Index].Stage->OwnerIdentity.compare_exchange_strong(Expected, 0, std::memory_order_release);
+		}
+	}
+}
+
+ERuntimeStatus FInstanceState::ClaimStages(std::uint64_t Identity, FInstanceState* Previous) noexcept
+{
+	OwnerIdentity = Identity;
+	for (std::size_t Index = 0; Index < StageCount; ++Index)
+	{
+		FInstanceStageSlot& Slot = Stages[Index];
+		std::uint64_t Expected = 0;
+		if (Slot.Stage->OwnerIdentity.compare_exchange_strong(Expected, Identity, std::memory_order_acq_rel))
+		{
+			Slot.bOwnsClaim = true;
+			continue;
+		}
+		bool bRetained = false;
+		if (Expected == Identity && Previous)
+		{
+			for (std::size_t Prior = 0; Prior < Previous->StageCount; ++Prior)
+			{
+				bRetained |= Previous->Stages[Prior].Stage.get() == Slot.Stage.get() && Previous->Stages[Prior].bOwnsClaim;
+			}
+		}
+		if (!bRetained)
+		{
+			return ERuntimeStatus::OwnerConflict;
+		}
+	}
+	return ERuntimeStatus::Ready;
+}
+
+void FInstanceState::TransferClaims(FInstanceState* Previous) noexcept
+{
+	for (std::size_t Index = 0; Previous && Index < StageCount; ++Index)
+	{
+		FInstanceStageSlot& Slot = Stages[Index];
+		if (Slot.bOwnsClaim)
+		{
+			continue;
+		}
+		for (std::size_t Prior = 0; Prior < Previous->StageCount; ++Prior)
+		{
+			if (Previous->Stages[Prior].Stage.get() == Slot.Stage.get())
+			{
+				Previous->Stages[Prior].bOwnsClaim = false;
+				Slot.bOwnsClaim = true;
+				break;
+			}
+		}
+	}
+}
+}
