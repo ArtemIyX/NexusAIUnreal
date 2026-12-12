@@ -1,4 +1,5 @@
 #include "Spatial/SpatialCoverGenerator.h"
+#include "SpatialDirections.h"
 #include "Spatial/SpatialCoverPeek.h"
 #include <algorithm>
 #include <cmath>
@@ -62,16 +63,7 @@ void FSpatialCoverProbes::Build(const FSpatialCoverSample& Sample, std::span<FSp
 	constexpr double CrouchedHeight = 0.65;
 	constexpr double OverHeight = 1.25;
 	constexpr double FanDistance = 5.0;
-	constexpr double Sin22 = 0.3826834323650898;
-	constexpr double Cos22 = 0.9238795325112867;
-	constexpr double Diagonal = 0.7071067811865476;
-	constexpr FSpatialPoint Directions[]
-	{
-		{1, 0, 0}, {Cos22, Sin22, 0}, {Diagonal, Diagonal, 0}, {Sin22, Cos22, 0},
-		{0, 1, 0}, {-Sin22, Cos22, 0}, {-Diagonal, Diagonal, 0}, {-Cos22, Sin22, 0},
-		{-1, 0, 0}, {-Cos22, -Sin22, 0}, {-Diagonal, -Diagonal, 0}, {-Sin22, -Cos22, 0},
-		{0, -1, 0}, {Sin22, -Cos22, 0}, {Diagonal, -Diagonal, 0}, {Cos22, -Sin22, 0},
-	};
+	const std::array<FSpatialPoint, FSpatialCoverLimits::Directions>& Directions = FSpatialDirections::Planar;
 
 	const FSpatialPoint Position = Sample.Location.Position;
 	const FSpatialPoint IntoWall{-Sample.Normal.X, -Sample.Normal.Y, 0.0};
