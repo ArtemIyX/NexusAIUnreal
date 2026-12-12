@@ -1,8 +1,6 @@
 #include "Spatial/NexusSpatialQueryPreview.h"
 #include "Spatial/NexusSpatialPreviewScene.h"
-#include "Spatial/NexusSpatialQuery.h"
 #include "Spatial/NexusSpatialWorldSubsystem.h"
-#include "Spatial/SpatialUnrealCoordinates.h"
 #include "Engine/World.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/StrongObjectPtr.h"
@@ -15,6 +13,7 @@ ANexusSpatialQueryPreview::ANexusSpatialQueryPreview()
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 	bAllowTickBeforeBeginPlay = true;
+	ObservationSamples.AddDefaulted();
 }
 
 bool ANexusSpatialQueryPreview::IsEditorOnly() const
@@ -40,34 +39,16 @@ void ANexusSpatialQueryPreview::RunPreview()
 		return;
 	}
 	UWorld* World = GetWorld();
-	if (!IsValid(Query) || !IsValid(World) || World->WorldType != EWorldType::Editor || World->bIsTearingDown)
+	if (!IsValid(World) || World->WorldType != EWorldType::Editor || World->bIsTearingDown)
 	{
 		FinishPreview(ESpatialStatus::Unavailable);
 		return;
 	}
-	constexpr double Scale = FSpatialUnrealCoordinates::CentimetersPerMetre;
 	const FTransform Transform = GetActorTransform();
-	const FVector Location = Transform.GetLocation();
-	const FSpatialPoint Origin{Location.X / Scale, Location.Y / Scale, Location.Z / Scale};
-	const FSpatialPoint Offset{TargetOffset.X / Scale, TargetOffset.Y / Scale, TargetOffset.Z / Scale};
-	if (Transform.ContainsNaN() || !Transform.GetRotation().IsNormalized()
-		|| !FSpatialUnrealCoordinates::Fits(Origin) || !FSpatialUnrealCoordinates::Fits(Offset))
+	const ESpatialStatus Prepared = PrepareContext(Transform);
+	if (Prepared != ESpatialStatus::Ready)
 	{
-		FinishPreview(ESpatialStatus::InvalidInput);
-		return;
-	}
-	const FVector WorldTarget = Transform.TransformPositionNoScale(TargetOffset);
-	const FSpatialPoint Target{WorldTarget.X / Scale, WorldTarget.Y / Scale, WorldTarget.Z / Scale};
-	if (!FSpatialUnrealCoordinates::Fits(Target))
-	{
-		FinishPreview(ESpatialStatus::InvalidInput);
-		return;
-	}
-	FSpatialCookedQueryLease Definition;
-	const ESpatialStatus Cooked = Query->CookAuthoring(Definition);
-	if (Cooked != ESpatialStatus::Ready)
-	{
-		FinishPreview(Cooked);
+		FinishPreview(Prepared);
 		return;
 	}
 	UNexusSpatialWorldSubsystem* Host = World->GetSubsystem<UNexusSpatialWorldSubsystem>();
@@ -78,10 +59,7 @@ void ANexusSpatialQueryPreview::RunPreview()
 		return;
 	}
 	PreviewHost = Host;
-	Context = {};
-	Context.Origin = Origin;
-	Context.Target = Target;
-	WaitingDefinition = MoveTemp(Definition);
+	bIsWaitingForTile = true;
 	WaitingForTileTicks = 0;
 	PreviewStatus = TEXT("Waiting for preview tile");
 	SetActorTickEnabled(true);
@@ -94,7 +72,7 @@ void ANexusSpatialQueryPreview::CancelPreview()
 	{
 		return;
 	}
-	if (WaitingDefinition)
+	if (bIsWaitingForTile)
 	{
 		FinishPreview(ESpatialStatus::Cancelled);
 	}
@@ -225,17 +203,19 @@ void ANexusSpatialQueryPreview::AdvancePreviewInternal()
 	{
 		return;
 	}
-	if (Observation.Status != ESpatialStatus::Ready && Observation.Status != ESpatialStatus::Empty
-		&& !WaitingDefinition->GetDefinition().bAllowsNavFallback)
+	const bool bAllowsCoverFailure = Context.Overwatch || WaitingDefinition->GetDefinition().bAllowsNavFallback;
+	if (Observation.Status != ESpatialStatus::Ready && Observation.Status != ESpatialStatus::Empty && !bAllowsCoverFailure)
 	{
 		FinishPreview(Observation.Status);
 		return;
 	}
-	const ESpatialStatus Status = Preview.Begin(*Host, WaitingDefinition, Context);
+	const ESpatialStatus Status = Context.Overwatch
+		? Preview.BeginOverwatch(*Host, Context) : Preview.Begin(*Host, WaitingDefinition, Context);
 	if (Epoch != PreviewEpoch || !IsValid(this))
 	{
 		return;
 	}
+	bIsWaitingForTile = false;
 	WaitingDefinition.reset();
 	if (Status == ESpatialStatus::Pending)
 	{
@@ -269,7 +249,9 @@ void ANexusSpatialQueryPreview::ReleasePreview()
 {
 	++PreviewEpoch;
 	Preview.Abandon();
+	bIsWaitingForTile = false;
 	WaitingDefinition.reset();
+	Context = {};
 	if (UNexusSpatialWorldSubsystem* Host = PreviewHost.Get(); Host && TileLease.Generation != 0)
 	{
 		const ESpatialStatus Status = Host->ReleaseEditorPreviewTile(TileLease);
@@ -285,9 +267,24 @@ void ANexusSpatialQueryPreview::ReleasePreview()
 
 void ANexusSpatialQueryPreview::FinishPreview(ESpatialStatus Status, bool bPublished)
 {
+	const bool bIsOverwatch = Context.Overwatch.has_value() || Mode == ESpatialPreviewMode::Overwatch;
 	ReleasePreview();
 	const FSpatialQueryResult& Result = Preview.GetResult();
-	if (bPublished)
+	if (bPublished && Preview.IsPublishedOverwatch())
+	{
+		const FString Terrain = Result.TerrainRevision.IsValid()
+			? FString::Printf(TEXT("%llu/%llu/%llu"), static_cast<uint64>(Result.TerrainRevision.Tile),
+				static_cast<uint64>(Result.TerrainRevision.Navigation), static_cast<uint64>(Result.TerrainRevision.Collision))
+			: TEXT("none");
+		const FString Exposure = Result.ExposureRevision.IsValid()
+			? FString::Printf(TEXT("%llu/%llu/%llu"), static_cast<uint64>(Result.ExposureRevision.Tile),
+				static_cast<uint64>(Result.ExposureRevision.Navigation), static_cast<uint64>(Result.ExposureRevision.Collision))
+			: TEXT("static");
+		PreviewStatus = FString::Printf(TEXT("Overwatch | Nav %llu | Terrain %s | Exposure %s | %llu candidates, %llu rays, %llu selected"),
+			static_cast<uint64>(Result.Revision.Navigation), *Terrain, *Exposure, static_cast<uint64>(Result.Stats.Generated),
+			static_cast<uint64>(Result.Stats.RaysSubmitted), static_cast<uint64>(Result.Count));
+	}
+	else if (bPublished)
 	{
 		PreviewStatus = FString::Printf(TEXT("Revision %llu | Tile %llu/%llu/%llu | %llu candidates, %llu nav, %llu rays, %llu selected"),
 			static_cast<uint64>(Preview.GetDefinitionRevision()), static_cast<uint64>(Result.Revision.Tile),
@@ -297,7 +294,9 @@ void ANexusSpatialQueryPreview::FinishPreview(ESpatialStatus Status, bool bPubli
 	}
 	else if (Status == ESpatialStatus::Unavailable)
 	{
-		PreviewStatus = TEXT("Preview needs a query asset, loaded navigation and both spatial providers");
+		PreviewStatus = bIsOverwatch
+			? TEXT("Overwatch needs current terrain or cover, loaded navigation and both spatial providers")
+			: TEXT("Preview needs a query asset, loaded navigation and both spatial providers");
 	}
 	else if (Status == ESpatialStatus::InvalidInput)
 	{
@@ -314,6 +313,10 @@ void ANexusSpatialQueryPreview::FinishPreview(ESpatialStatus Status, bool bPubli
 	else if (Status == ESpatialStatus::Capacity)
 	{
 		PreviewStatus = TEXT("Preview tile or query slots are full");
+	}
+	else if (Status == ESpatialStatus::RayBudgetExhausted)
+	{
+		PreviewStatus = TEXT("Preview visibility ray budget was exhausted");
 	}
 	else if (Status == ESpatialStatus::Empty)
 	{

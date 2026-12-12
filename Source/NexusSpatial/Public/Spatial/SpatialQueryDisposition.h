@@ -22,5 +22,6 @@ enum class ESpatialQueryDisposition : std::uint8_t
 	BoundPruned,
 	Ranked,
 	Selected,
+	BelowVisibility,
 };
 }

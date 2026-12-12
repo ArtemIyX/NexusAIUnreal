@@ -47,8 +47,13 @@ FSpatialQueryStats FSpatialQueryJob::GetStats() const noexcept
 
 ESpatialStatus FSpatialQueryJobData::ValidateInput(const FSpatialQueryRequest& Input, bool bNeedsResolvedContext) noexcept
 {
-	if (!Input.Definition.IsValid() || !Input.Revision.IsValid() || (bNeedsResolvedContext && Input.Origin.Polygon == 0)
-		|| !IsPositionValid(Input.Origin.Position) || !IsPositionValid(Input.Target))
+	if (!Input.Revision.IsValid() || (bNeedsResolvedContext && Input.Origin.Polygon == 0)
+		|| !IsPositionValid(Input.Origin.Position))
+	{
+		return ESpatialStatus::InvalidInput;
+	}
+	if (Input.Overwatch ? (!Input.Overwatch->Definition.IsValid() || Input.Overwatch->GetWeightSum() <= 0.0)
+		: (!Input.Definition.IsValid() || !IsPositionValid(Input.Target)))
 	{
 		return ESpatialStatus::InvalidInput;
 	}
@@ -69,9 +74,15 @@ ESpatialStatus FSpatialQueryJobData::ValidateInput(const FSpatialQueryRequest& I
 		}
 	}
 	if ((Input.Cover && Input.Cover->GetRevision() != Input.Revision)
-		|| (Input.Navigation && Input.Navigation->GetRevision() != Input.Revision))
+		|| (Input.Navigation && Input.Navigation->GetRevision() != Input.Revision)
+		|| (Input.Overwatch && Input.Overwatch->Terrain && Input.Overwatch->Terrain->GetSource() != Input.Revision))
 	{
 		return ESpatialStatus::StaleRevision;
+	}
+	if (Input.Overwatch)
+	{
+		return (Input.Cover || Input.Overwatch->Terrain) && (!bNeedsResolvedContext || Input.Navigation)
+			? ESpatialStatus::Ready : ESpatialStatus::Unavailable;
 	}
 	if (!Input.Cover && (!Input.Definition.bAllowsNavFallback || (bNeedsResolvedContext && !Input.Navigation)))
 	{
@@ -113,9 +124,16 @@ ESpatialStatus FSpatialQueryJobData::Begin(INavQuery& Nav, IPhysicsQuery& QueryP
 	CandidateCount = 0;
 	Cursor = 0;
 	StopReason = ESpatialStatus::Pending;
-	const FSpatialQueryWeights& Weights = Request.Definition.Weights;
-	WeightTotal = Request.Definition.Kind == ESpatialQueryKind::FindCover
-		? Weights.Coverage + Weights.Protection + Weights.Proximity + Weights.Path : Weights.Sum();
+	if (Request.Overwatch)
+	{
+		ConfigureOverwatch();
+	}
+	else
+	{
+		const FSpatialQueryWeights& Weights = Request.Definition.Weights;
+		WeightTotal = Request.Definition.Kind == ESpatialQueryKind::FindCover
+			? Weights.Coverage + Weights.Protection + Weights.Proximity + Weights.Path : Weights.Sum();
+	}
 	Stage = ESpatialQueryStage::Generate;
 	return ESpatialStatus::Pending;
 }
@@ -180,6 +198,14 @@ ESpatialStatus FSpatialQueryJobData::Finish(ESpatialStatus Status, FSpatialQuery
 	{
 		Result.DefinitionId = Request.Definition.Id;
 		Result.Revision = Request.Revision;
+		if (Request.Overwatch && Request.Overwatch->Terrain)
+		{
+			Result.TerrainRevision = Request.Overwatch->Terrain->GetSource();
+		}
+		if (Request.Path.Exposure)
+		{
+			Result.ExposureRevision = Request.Path.Exposure->GetSource();
+		}
 		Result.Stats = Stats;
 		PublishDiagnostics();
 		Out = Result;

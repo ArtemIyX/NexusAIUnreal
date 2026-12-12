@@ -22,7 +22,30 @@ FSpatialEditorPreviewSession::~FSpatialEditorPreviewSession()
 ESpatialStatus FSpatialEditorPreviewSession::Begin(UNexusSpatialWorldSubsystem& Host,
 	const FSpatialCookedQueryLease& Definition, const FSpatialWorldQueryRequest& Context)
 {
-	if (!IsInGameThread() || !IsValid(&Host) || !Definition)
+	if (!IsInGameThread() || !Definition || Context.Overwatch)
+	{
+		return ESpatialStatus::InvalidInput;
+	}
+	FSpatialWorldQueryRequest Request = Context;
+	Request.Definition = Definition->GetDefinition();
+	return Submit(Host, Request, Definition);
+}
+
+ESpatialStatus FSpatialEditorPreviewSession::BeginOverwatch(UNexusSpatialWorldSubsystem& Host,
+	const FSpatialWorldQueryRequest& Context)
+{
+	if (!IsInGameThread() || !Context.Overwatch || Context.Overwatch->Samples.empty()
+		|| Context.Overwatch->Samples.size() > ObservationAims.size())
+	{
+		return ESpatialStatus::InvalidInput;
+	}
+	return Submit(Host, Context, {});
+}
+
+ESpatialStatus FSpatialEditorPreviewSession::Submit(UNexusSpatialWorldSubsystem& Host,
+	const FSpatialWorldQueryRequest& Context, FSpatialCookedQueryLease Definition)
+{
+	if (!IsInGameThread() || !IsValid(&Host))
 	{
 		return ESpatialStatus::InvalidInput;
 	}
@@ -32,10 +55,17 @@ ESpatialStatus FSpatialEditorPreviewSession::Begin(UNexusSpatialWorldSubsystem& 
 	}
 	const TGuardValue<bool> Submitting(bIsSubmitting, true);
 	bWasAbandoned = false;
-	FSpatialCookedQueryLease PinnedDefinition = Definition;
 	FSpatialWorldQueryRequest Request = Context;
-	Request.Definition = PinnedDefinition->GetDefinition();
 	Request.bCollectDiagnostics = true;
+	std::array<FSpatialPoint, FSpatialOverwatchDefinition::MaxSamples> CandidateAims;
+	std::size_t CandidateAimCount = 0;
+	if (Request.Overwatch)
+	{
+		for (const FSpatialObservationSample& Sample : Request.Overwatch->Samples)
+		{
+			CandidateAims[CandidateAimCount++] = Sample.Aim;
+		}
+	}
 	const TWeakObjectPtr<UNexusSpatialWorldSubsystem> CandidateOwner(&Host);
 	FSpatialWorldQueryTicket Candidate;
 	const ESpatialStatus Submitted = Host.SubmitQuery(Request, Candidate);
@@ -54,9 +84,11 @@ ESpatialStatus FSpatialEditorPreviewSession::Begin(UNexusSpatialWorldSubsystem& 
 	{
 		Active = Candidate;
 		Owner = CandidateOwner;
-		ActiveDefinition = MoveTemp(PinnedDefinition);
+		ActiveDefinition = MoveTemp(Definition);
 		Origin = Request.Origin;
 		Target = Request.Target;
+		ObservationAims = CandidateAims;
+		ObservationAimCount = CandidateAimCount;
 	}
 	return Status;
 }
@@ -79,7 +111,8 @@ ESpatialStatus FSpatialEditorPreviewSession::Advance()
 		if (Status == ESpatialStatus::Ready || Status == ESpatialStatus::Empty)
 		{
 			Published = MoveTemp(Candidate);
-			PublishedRevision = ActiveDefinition->GetRevision();
+			bIsPublishedOverwatch = ObservationAimCount != 0;
+			PublishedRevision = ActiveDefinition ? ActiveDefinition->GetRevision() : 0;
 			BuildDrawRecords();
 			BuildLabels();
 		}
@@ -140,7 +173,17 @@ void FSpatialEditorPreviewSession::BuildDrawRecords()
 	using FCoordinates = FSpatialPreviewCoordinates;
 	DrawCount = 0;
 	DrawRecords[DrawCount++] = {FCoordinates::ToCentimeters(Origin), FVector::ZeroVector, ESpatialPreviewDrawKind::Origin};
-	DrawRecords[DrawCount++] = {FCoordinates::ToCentimeters(Target), FVector::ZeroVector, ESpatialPreviewDrawKind::Target};
+	if (bIsPublishedOverwatch)
+	{
+		for (const FSpatialPoint& Aim : std::span{ObservationAims}.first(ObservationAimCount))
+		{
+			DrawRecords[DrawCount++] = {FCoordinates::ToCentimeters(Aim), FVector::ZeroVector, ESpatialPreviewDrawKind::Target};
+		}
+	}
+	else
+	{
+		DrawRecords[DrawCount++] = {FCoordinates::ToCentimeters(Target), FVector::ZeroVector, ESpatialPreviewDrawKind::Target};
+	}
 	if (Published.Diagnostics)
 	{
 		for (const FSpatialQueryCandidateDiagnostic& Candidate : Published.Diagnostics->GetCandidates())
@@ -150,7 +193,8 @@ void FSpatialEditorPreviewSession::BuildDrawRecords()
 				continue;
 			}
 			DrawRecords[DrawCount++] = {FCoordinates::ToCentimeters(Candidate.Location.Position), FVector::ZeroVector,
-				ESpatialPreviewDrawKind::Candidate, Candidate.Disposition, Candidate.Key, Candidate.Score};
+				ESpatialPreviewDrawKind::Candidate, Candidate.Disposition, Candidate.Key,
+				bIsPublishedOverwatch ? Candidate.VisibleFraction : Candidate.Score, Candidate.PathCost};
 		}
 		for (const FSpatialQueryRayDiagnostic& Ray : Published.Diagnostics->GetRays())
 		{

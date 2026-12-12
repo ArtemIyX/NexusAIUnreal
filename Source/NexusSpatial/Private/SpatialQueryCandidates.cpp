@@ -44,7 +44,8 @@ public:
 ESpatialStatus FSpatialQueryJobData::Generate() noexcept
 {
 	NEXUS_SPATIAL_SCOPE(NexusSpatial_QueryCandidates);
-	const ESpatialStatus Status = Request.Cover ? CollectCover() : CollectRing();
+	const ESpatialStatus Status = Request.Overwatch ? CollectOverwatch()
+		: (Request.Cover ? CollectCover() : CollectRing());
 	if (Status != ESpatialStatus::Ready)
 	{
 		return Status;

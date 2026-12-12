@@ -18,5 +18,6 @@ struct FSpatialQueryRow
 	double PathDistance = 0.0;
 	double PathExposure = 0.0;
 	ESpatialExposureCoverage PathExposureCoverage = ESpatialExposureCoverage::StaticFallback;
+	double VisibleFraction = 0.0;
 };
 }

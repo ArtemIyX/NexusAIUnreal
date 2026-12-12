@@ -21,6 +21,17 @@ FSpatialNativeWorld::~FSpatialNativeWorld()
 
 bool FSpatialNativeWorld::Start(double WallHeightCm, EWorldType::Type Type)
 {
+	return StartWorld(WallHeightCm, Type, false);
+}
+
+bool FSpatialNativeWorld::StartOverwatch(EWorldType::Type Type)
+{
+	constexpr double LowWallHeightCm = 90.0;
+	return StartWorld(LowWallHeightCm, Type, true);
+}
+
+bool FSpatialNativeWorld::StartWorld(double WallHeightCm, EWorldType::Type Type, bool bHasRidge)
+{
 	if (!GEngine || World)
 	{
 		return false;
@@ -34,7 +45,7 @@ bool FSpatialNativeWorld::Start(double WallHeightCm, EWorldType::Type Type)
 		return false;
 	}
 	GEngine->CreateNewWorldContext(Type).SetCurrentWorld(World);
-	if (!BuildNavigation(WallHeightCm))
+	if (!BuildNavigation(WallHeightCm, bHasRidge))
 	{
 		return false;
 	}
@@ -48,7 +59,7 @@ bool FSpatialNativeWorld::Start(double WallHeightCm, EWorldType::Type Type)
 	return Host != nullptr;
 }
 
-bool FSpatialNativeWorld::BuildNavigation(double WallHeightCm)
+bool FSpatialNativeWorld::BuildNavigation(double WallHeightCm, bool bHasRidge)
 {
 	// Bootstrap transient geometry using the editor build path without changing the project's runtime generation policy.
 	const TGuardValue<decltype(World->WorldType), EWorldType::Type> Building(World->WorldType, EWorldType::Editor);
@@ -66,7 +77,8 @@ bool FSpatialNativeWorld::BuildNavigation(double WallHeightCm)
 	if (!AddBox(*Floor, FVector(0, 0, -20), FVector(900, 900, 20), true)
 		|| !AddBox(*Wall, FVector(0, 0, WallHalfHeight), FVector(15, 350, WallHalfHeight), true)
 		|| !AddBox(*Island, FVector(1350, 0, -20), FVector(160, 160, 20), true)
-		|| !AddBox(*Volume, FVector(0), FVector(1600, 1000, 280), false))
+		|| !AddBox(*Volume, FVector(0), FVector(1600, 1000, 280), false)
+		|| (bHasRidge && !AddRidge()))
 	{
 		return false;
 	}
@@ -95,7 +107,33 @@ bool FSpatialNativeWorld::ReplaceNavigation()
 	return IsValid(Mesh) && Mesh->GetNavMeshTilesCount() != 0;
 }
 
-bool FSpatialNativeWorld::AddBox(AActor& Actor, const FVector& Position, const FVector& Extent, bool bIsObstacle)
+bool FSpatialNativeWorld::AddRidge()
+{
+	constexpr double CrestXCm = -400.0;
+	constexpr double CrestHeightCm = 60.0;
+	constexpr double RunCm = 250.0;
+	constexpr double RidgeHalfWidthCm = 260.0;
+	constexpr double RampHalfThicknessCm = 8.0;
+	constexpr double SeamOverlapCm = 2.0;
+	const double Pitch = FMath::RadiansToDegrees(FMath::Atan2(CrestHeightCm, RunCm));
+	const double RampHalfLength = FMath::Sqrt(RunCm * RunCm + CrestHeightCm * CrestHeightCm) * 0.5;
+	const FVector Extent(RampHalfLength + SeamOverlapCm, RidgeHalfWidthCm, RampHalfThicknessCm);
+	for (const double Face : {-1.0, 1.0})
+	{
+		AActor* Ramp = World->SpawnActor<AActor>();
+		const FRotator Rotation(-Face * Pitch, 0.0, 0.0);
+		const FVector Top(CrestXCm + Face * RunCm * 0.5, 0.0, CrestHeightCm * 0.5);
+		const FVector Centre = Top - Rotation.RotateVector(FVector(0.0, 0.0, RampHalfThicknessCm));
+		if (!Ramp || !AddBox(*Ramp, Centre, Extent, true, Rotation))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool FSpatialNativeWorld::AddBox(AActor& Actor, const FVector& Position, const FVector& Extent, bool bIsObstacle,
+	const FRotator& Rotation)
 {
 	UBoxComponent* Box = NewObject<UBoxComponent>(&Actor);
 	if (!Box)
@@ -110,7 +148,7 @@ bool FSpatialNativeWorld::AddBox(AActor& Actor, const FVector& Position, const F
 	if (bIsObstacle)
 	{
 		Actor.SetRootComponent(Box);
-		Box->SetWorldLocation(Position);
+		Box->SetWorldLocationAndRotation(Position, Rotation);
 	}
 	else
 	{

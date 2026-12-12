@@ -3,14 +3,19 @@
 #include "AttentionAllocationProbe.h"
 #include "NexusRuntimeSupport/FallibleAllocation.h"
 #include <array>
+#include <utility>
 
 namespace Nexus::Spatial::Tests
 {
-bool FSpatialQueryTestScene::Build() noexcept
+bool FSpatialQueryTestScene::Build(bool bIsCoverInputReversed) noexcept
 {
-	constexpr std::array<FSpatialBoundary, 2> Edges{{
+	std::array<FSpatialBoundary, 2> Edges{{
 		{South.Edge, 2, {0, -1, 0}, {0, 0, 0}, ESpatialBoundaryKind::Obstacle},
 		{North.Edge, 2, {0, 0, 0}, {0, 1, 0}, ESpatialBoundaryKind::Obstacle}}};
+	if (bIsCoverInputReversed)
+	{
+		std::swap(Edges[0], Edges[1]);
+	}
 	Physics.Publish(Initial);
 	Physics.EnableCoverScene();
 	return Nav.Publish(Initial, {}) == ESpatialStatus::Ready && Generate(EmptyCover, ESpatialStatus::Empty)

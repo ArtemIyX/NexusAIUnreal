@@ -18,6 +18,8 @@ struct FSpatialQueryResult
 	FSpatialQueryDiagnosticsLease Diagnostics;
 	std::array<FSpatialQueryRow, FSpatialQueryLimits::MaxResults> Rows;
 	std::size_t Count = 0;
+	FSpatialRevision TerrainRevision;
+	FSpatialRevision ExposureRevision;
 
 	[[nodiscard]] std::span<const FSpatialQueryRow> GetRows() const noexcept { return std::span{Rows}.first(Count); }
 };

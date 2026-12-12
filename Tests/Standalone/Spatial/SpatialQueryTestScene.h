@@ -9,7 +9,7 @@ namespace Nexus::Spatial::Tests
 class FSpatialQueryTestScene
 {
 public:
-	[[nodiscard]] bool Build() noexcept;
+	[[nodiscard]] bool Build(bool bIsCoverInputReversed = false) noexcept;
 	[[nodiscard]] bool RebuildSparseFan(FSpatialCoverLease& Out) noexcept;
 	[[nodiscard]] FSpatialQueryRequest Input() const noexcept;
 	[[nodiscard]] static ESpatialStatus Complete(FSpatialQueryJob& Job, FSpatialFakePhysics& Provider,

@@ -1,11 +1,13 @@
 #pragma once
 
+#include "Spatial/SpatialOverwatchRequest.h"
 #include "Spatial/SpatialPathContext.h"
 #include "Spatial/SpatialQueryDefinition.h"
 #include "Spatial/SpatialRevision.h"
 #include "Spatial/SpatialTileHandle.h"
 #include "Spatial/SpatialCoverKey.h"
 #include "Spatial/SpatialPoint.h"
+#include <optional>
 #include <span>
 
 namespace Nexus::Spatial
@@ -24,9 +26,9 @@ struct FSpatialWorldQueryRequest
 	std::uint64_t Requester = 0;
 	std::uint64_t Sequence = 0;
 	std::uint8_t Priority = 0;
-#if WITH_EDITOR
 	bool bCollectDiagnostics = false;
-#endif
 	FSpatialPathContext Path;
+	// The world pins the currently published terrain when the caller leaves its lease empty.
+	std::optional<FSpatialOverwatchRequest> Overwatch;
 };
 }

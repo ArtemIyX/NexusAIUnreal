@@ -37,7 +37,7 @@ void FSpatialQueryJobData::RecordNavigation(const FSpatialQueryCandidate& Candid
 }
 
 void FSpatialQueryJobData::RecordBlock(const FSpatialQueryRayBlock& Block, std::span<const FSpatialRayHit> Results,
-	ESpatialQueryDisposition Disposition, double Score) noexcept
+	ESpatialQueryDisposition Disposition, const FSpatialQueryRow& Row) noexcept
 {
 	if (!Diagnostics)
 	{
@@ -47,15 +47,29 @@ void FSpatialQueryJobData::RecordBlock(const FSpatialQueryRayBlock& Block, std::
 	RecordDisposition(Candidate.Diagnostic, Disposition);
 	if (Candidate.Diagnostic < Diagnostics->CandidateCount)
 	{
-		Diagnostics->Candidates[Candidate.Diagnostic].Score = Score;
+		FSpatialQueryCandidateDiagnostic& Diagnostic = Diagnostics->Candidates[Candidate.Diagnostic];
+		Diagnostic.Score = Row.Score;
+		Diagnostic.VisibleFraction = Row.VisibleFraction;
+		Diagnostic.CoincidentSampleMask = Block.CoincidentSampleMask;
 	}
+	std::size_t SampleIndex = 0;
 	for (std::size_t Index = 0; Index < Results.size(); ++Index)
 	{
 		if (Diagnostics->RayCount == Diagnostics->Rays.size())
 		{
 			break;
 		}
-		Diagnostics->Rays[Diagnostics->RayCount++] = {Candidate.Row.Key, Block.Rays[Index], Results[Index]};
+		FSpatialQueryRayDiagnostic& Diagnostic = Diagnostics->Rays[Diagnostics->RayCount++];
+		Diagnostic = {Candidate.Row.Key, Block.Rays[Index], Results[Index]};
+		if (Request.Overwatch)
+		{
+			while ((Block.CoincidentSampleMask & (1U << SampleIndex)) != 0)
+			{
+				++SampleIndex;
+			}
+			Diagnostic.SampleIndex = SampleIndex;
+			++SampleIndex;
+		}
 	}
 }
 

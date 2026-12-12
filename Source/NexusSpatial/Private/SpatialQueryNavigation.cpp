@@ -59,18 +59,18 @@ ESpatialStatus FSpatialQueryJobData::AcceptNavigation(ESpatialStatus Status, std
 			RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::PathLimit);
 			continue;
 		}
-		const FSpatialQueryWeights& Weights = Definition.Weights;
-		const double PathScore = Definition.MaxPathCost == 0.0 ? 1.0 : 1.0 - Path.Cost / Definition.MaxPathCost;
 		Candidate.Row.PathCost = Path.Cost;
 		Candidate.Row.PathDistance = Path.Distance;
 		Candidate.Row.PathExposure = Path.IntegratedExposure;
 		Candidate.Row.PathExposureCoverage = Path.ExposureCoverage;
-		Candidate.Known = Weights.Coverage * Candidate.Coverage + Weights.Protection * Candidate.Protection
-			+ Weights.Proximity * Candidate.Proximity + Weights.Path * PathScore;
-		const bool bIsFiring = Definition.Kind == ESpatialQueryKind::FindFiringPosition;
-		const bool bCanGainCoverage = Candidate.Row.Key.Source == ESpatialQuerySource::NavRing;
-		const double Additional = (bCanGainCoverage ? Weights.Coverage : 0.0) + (bIsFiring ? Weights.FiringPose : 0.0);
-		Candidate.Upper = std::clamp((Candidate.Known + Additional) / WeightTotal, 0.0, 1.0);
+		if (Request.Overwatch)
+		{
+			Candidate.Upper = 1.0;
+		}
+		else
+		{
+			ScoreNavigation(Candidate);
+		}
 		RecordNavigation(Candidate);
 		Candidates[Accepted++] = Candidate;
 	}
@@ -80,8 +80,24 @@ ESpatialStatus FSpatialQueryJobData::AcceptNavigation(ESpatialStatus Status, std
 	{
 		return ESpatialStatus::Empty;
 	}
-	std::ranges::sort(std::span{Candidates}.first(CandidateCount), &OrderCandidates);
+	if (!Request.Overwatch)
+	{
+		std::ranges::sort(std::span{Candidates}.first(CandidateCount), &OrderCandidates);
+	}
 	Stage = ESpatialQueryStage::Rays;
 	return ESpatialStatus::Pending;
+}
+
+void FSpatialQueryJobData::ScoreNavigation(FSpatialQueryCandidate& Candidate) const noexcept
+{
+	const FSpatialQueryDefinition& Definition = Request.Definition;
+	const FSpatialQueryWeights& Weights = Definition.Weights;
+	const double PathScore = Definition.MaxPathCost == 0.0 ? 1.0 : 1.0 - Candidate.Row.PathCost / Definition.MaxPathCost;
+	Candidate.Known = Weights.Coverage * Candidate.Coverage + Weights.Protection * Candidate.Protection
+		+ Weights.Proximity * Candidate.Proximity + Weights.Path * PathScore;
+	const bool bIsFiring = Definition.Kind == ESpatialQueryKind::FindFiringPosition;
+	const bool bCanGainCoverage = Candidate.Row.Key.Source == ESpatialQuerySource::NavRing;
+	const double Additional = (bCanGainCoverage ? Weights.Coverage : 0.0) + (bIsFiring ? Weights.FiringPose : 0.0);
+	Candidate.Upper = std::clamp((Candidate.Known + Additional) / WeightTotal, 0.0, 1.0);
 }
 }

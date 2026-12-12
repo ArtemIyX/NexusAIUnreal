@@ -24,6 +24,7 @@ add_library(NexusSpatial STATIC
     "${spatial}/Private/SpatialQueryGeometry.cpp"
     "${spatial}/Private/SpatialQueryJob.cpp"
     "${spatial}/Private/SpatialQueryNavigation.cpp"
+    "${spatial}/Private/SpatialQueryOverwatch.cpp"
     "${spatial}/Private/SpatialQueryRanking.cpp"
     "${spatial}/Private/SpatialQueryRayResolve.cpp"
     "${spatial}/Private/SpatialQueryRays.cpp"
@@ -68,7 +69,9 @@ nexus_compile_without_exceptions(SpatialQueryTest)
 add_test(NAME SpatialQueryTest COMMAND SpatialQueryTest)
 
 add_executable(SpatialQueryServiceTest SpatialQueryServiceTest.cpp SpatialQueryServiceBudgetTest.cpp
-    SpatialQueryServiceOrderTest.cpp SpatialQueryServicePathTest.cpp SpatialQueryTestScene.cpp SpatialFakeNav.cpp SpatialFakePhysics.cpp "${allocation_probe}/AttentionAllocationProbe.cpp")
+    SpatialQueryServiceOrderTest.cpp SpatialQueryServicePathTest.cpp SpatialQueryServiceOverwatchTest.cpp
+    SpatialOverwatchTestScene.cpp SpatialQueryTestScene.cpp SpatialFakeNav.cpp SpatialFakePhysics.cpp
+    "${allocation_probe}/AttentionAllocationProbe.cpp")
 target_include_directories(SpatialQueryServiceTest PRIVATE "${allocation_probe}")
 target_link_libraries(SpatialQueryServiceTest PRIVATE NexusSpatial)
 nexus_compile_without_exceptions(SpatialQueryServiceTest)
@@ -90,3 +93,10 @@ add_executable(SpatialPathProfileTest SpatialPathProfileTest.cpp)
 target_link_libraries(SpatialPathProfileTest PRIVATE NexusSpatial)
 nexus_compile_without_exceptions(SpatialPathProfileTest)
 add_test(NAME SpatialPathProfileTest COMMAND SpatialPathProfileTest)
+
+add_executable(SpatialOverwatchTest SpatialOverwatchTest.cpp SpatialOverwatchTestScene.cpp
+    SpatialQueryTestScene.cpp SpatialFakeNav.cpp SpatialFakePhysics.cpp "${allocation_probe}/AttentionAllocationProbe.cpp")
+target_include_directories(SpatialOverwatchTest PRIVATE "${allocation_probe}")
+target_link_libraries(SpatialOverwatchTest PRIVATE NexusSpatial)
+nexus_compile_without_exceptions(SpatialOverwatchTest)
+add_test(NAME SpatialOverwatchTest COMMAND SpatialOverwatchTest)
