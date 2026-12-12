@@ -11,6 +11,11 @@ ESpatialStatus FSpatialFakeNav::Publish(const FSpatialRevision& Revision) noexce
 		{2, NearPolygon, {-4, -4, 0}, {-2.5, -4, 0}, ESpatialBoundaryKind::DropOff},
 		{1, WallPolygon, {0, -1, 0}, {0, 1, 0}, ESpatialBoundaryKind::Obstacle},
 	};
+	return Publish(Revision, Edges);
+}
+
+ESpatialStatus FSpatialFakeNav::Publish(const FSpatialRevision& Revision, std::span<const FSpatialBoundary> Edges) noexcept
+{
 	return FSpatialNavSnapshot::Create(Revision, Edges, Active);
 }
 
@@ -56,7 +61,10 @@ ESpatialStatus FSpatialFakeNav::Project(const FSpatialRevision& Revision, const 
 	}
 	if (Point.X >= -4.0 && Point.X < 0.0)
 	{
-		Out = {{Point.X, Point.Y, 0.0}, Point.X <= -2.5 ? NearPolygon : WallPolygon};
+		constexpr double NorthStrip = 0.8;
+		const std::uint64_t Connected = Point.X <= -2.5 ? NearPolygon : WallPolygon;
+		const std::uint64_t Polygon = bSeparatesNorthStrip && Point.Y >= NorthStrip ? IslandPolygon : Connected;
+		Out = {{Point.X + ProjectionOffset, Point.Y, 0.0}, Polygon};
 		return ESpatialStatus::Ready;
 	}
 	if (Point.X >= 3.0 && Point.X <= 5.0)

@@ -7,6 +7,12 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 get_filename_component(spatial "../../../Source/NexusSpatial" ABSOLUTE)
 add_library(NexusSpatial STATIC
+    "${spatial}/Private/SpatialCoverGenerator.cpp"
+    "${spatial}/Private/SpatialCoverMerge.cpp"
+    "${spatial}/Private/SpatialCoverProbes.cpp"
+    "${spatial}/Private/SpatialCoverSampling.cpp"
+    "${spatial}/Private/SpatialCoverTile.cpp"
+    "${spatial}/Private/SpatialCoverWire.cpp"
     "${spatial}/Private/SpatialNavSnapshot.cpp"
     "${spatial}/Private/SpatialReachabilityRequest.cpp")
 target_compile_features(NexusSpatial PUBLIC cxx_std_20)
@@ -19,3 +25,11 @@ add_executable(SpatialProviderTest SpatialProviderTest.cpp SpatialFakeNav.cpp Sp
 target_link_libraries(SpatialProviderTest PRIVATE NexusSpatial)
 nexus_compile_without_exceptions(SpatialProviderTest)
 add_test(NAME SpatialProviderTest COMMAND SpatialProviderTest)
+
+set(allocation_probe "${CMAKE_CURRENT_SOURCE_DIR}/../Attention/Fixtures")
+add_executable(SpatialCoverTest SpatialCoverTest.cpp SpatialFakeNav.cpp SpatialFakePhysics.cpp
+    "${allocation_probe}/AttentionAllocationProbe.cpp")
+target_include_directories(SpatialCoverTest PRIVATE "${allocation_probe}")
+target_link_libraries(SpatialCoverTest PRIVATE NexusSpatial)
+nexus_compile_without_exceptions(SpatialCoverTest)
+add_test(NAME SpatialCoverTest COMMAND SpatialCoverTest)
