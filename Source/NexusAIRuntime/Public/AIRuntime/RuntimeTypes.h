@@ -25,7 +25,12 @@ enum class ERuntimeStatus : std::uint8_t
 	UnknownRequest,
 	AdmissionFailure,
 	InvalidReplay,
-	StageShutdownFailure
+	StageShutdownFailure,
+	DuplicateAgent,
+	StaleAgent,
+	AgentCapacity,
+	UtilityDisabled,
+	UtilityFailure
 };
 
 struct FRuntimeStopDiagnostics

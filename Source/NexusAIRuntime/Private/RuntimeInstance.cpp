@@ -71,7 +71,7 @@ ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config, std::span
 	{
 		return ERuntimeStatus::InvalidTransition;
 	}
-	if (Identity == 0)
+	if (Identity == 0 || DirectoryEpoch == std::numeric_limits<std::uint64_t>::max())
 	{
 		return ERuntimeStatus::GenerationExhausted;
 	}
@@ -88,6 +88,8 @@ ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config, std::span
 	}
 	Candidate->Config = Config;
 	Candidate->Capacity = Capacity;
+	Candidate->DirectoryEpoch = DirectoryEpoch + 1;
+	Candidate->NextAgentOrdinal = State ? State->NextAgentOrdinal : SavedNextAgentOrdinal;
 	const ERuntimeStatus ClockReady = Candidate->Clock.Prepare(Config.RateNumerator, Config.RateDenominator, Config.MaxCatchUpSteps);
 	if (ClockReady != ERuntimeStatus::Ready)
 	{
@@ -111,6 +113,7 @@ ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config, std::span
 	}
 	Candidate->TransferClaims(State.get());
 	State.swap(Candidate);
+	DirectoryEpoch = State->DirectoryEpoch;
 	for (std::size_t Index = 0; Index < State->StageCount; ++Index)
 	{
 		State->Stages[Index].Stage->ResetForInstance();
@@ -313,6 +316,7 @@ ERuntimeStatus FRuntimeInstance::SetStageBudget(FRuntimeOwner Owner, std::uint32
 	{
 		return ERuntimeStatus::StaleOwner;
 	}
+	if (State->Config.Utility.bEnabled && Budget == std::numeric_limits<std::uint32_t>::max()) { return ERuntimeStatus::CapacityExceeded; }
 	const ERuntimeStatus Recorded = State->Admission.RecordBudget(Budget, State->Clock.Observe().Tick);
 	if (Recorded != ERuntimeStatus::Ready) { return Recorded; }
 	State->Config.StageBudget = Budget;
@@ -376,6 +380,193 @@ ERuntimeStatus FRuntimeInstance::CopyPublicationOwned(FRuntimeOwner Owner, std::
 		std::copy(Source.begin(), Source.end(), Bytes.begin());
 	}
 	Out = Publication;
+	return ERuntimeStatus::Ready;
+}
+
+
+ERuntimeStatus FRuntimeInstance::RegisterAgent(FRuntimeOwner Owner, FAgentRegistration Registration, FAgentRegistrationResult& Out) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	std::size_t Index = 0;
+	const ERuntimeStatus Found = State->FindAgentSlot(Registration, Index);
+	if (Found != ERuntimeStatus::Ready) { return Found; }
+	State->CommitAgent(Index, Registration, false, Out);
+	return ERuntimeStatus::Ready;
+}
+ERuntimeStatus FRuntimeInstance::RemoveAgent(FRuntimeOwner Owner, FAgentHandle Handle) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	return State->RemoveAgent(Handle);
+}
+ERuntimeStatus FRuntimeInstance::ReadAgent(FRuntimeOwner Owner, FAgentHandle Handle, FAgentLogicalKey& Out) const noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	std::size_t Index = 0;
+	const ERuntimeStatus Found = State->FindAgent(Handle, Index);
+	if (Found == ERuntimeStatus::Ready) { Out = State->Agents[Index].Key; }
+	return Found;
+}
+ERuntimeStatus FRuntimeInstance::ResolveAgent(FRuntimeOwner Owner, FAgentLogicalKey Key, FAgentHandle& Out) const noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	for (std::size_t Index = 0; Index < State->Agents.size(); ++Index)
+	{
+		const auto& Slot = State->Agents[Index];
+		if (Slot.bOccupied && Slot.Key == Key)
+		{
+			Out = FAgentHandle(Identity, State->DirectoryEpoch, static_cast<std::uint32_t>(Index), Slot.Generation);
+			return ERuntimeStatus::Ready;
+		}
+	}
+	return ERuntimeStatus::StaleAgent;
+}
+FUtilityServiceStatus FRuntimeInstance::RegisterUtilityAgent(FRuntimeOwner Owner, FAgentRegistration Registration,
+	FUtilityAgentDefinition Definition, FAgentRegistrationResult& Out) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return {ERuntimeStatus::Busy}; }
+	if (!HasOwner(Owner)) { return {ERuntimeStatus::StaleOwner}; }
+	if (!State->Utility) { return {ERuntimeStatus::UtilityDisabled}; }
+	std::size_t Index = 0;
+	const ERuntimeStatus Found = State->FindAgentSlot(Registration, Index);
+	if (Found != ERuntimeStatus::Ready) { return {Found}; }
+	Utility::FUtilityAgentKernel Candidate;
+	const auto Error = Candidate.Prepare(Definition.Profile, Definition.Bindings);
+	if (Error) { return {ERuntimeStatus::UtilityFailure, Error}; }
+	auto& Slot = State->Utility->Slots[Index];
+	Slot.Kernel = std::move(Candidate);
+	Slot.Preferred = Definition.Profile;
+	Slot.bFar = Definition.bFar;
+	State->CommitAgent(Index, Registration, true, Out);
+	return {};
+}
+FUtilityServiceStatus FRuntimeInstance::SetUtilityPreferredProfile(FRuntimeOwner Owner, FAgentHandle Handle,
+	Utility::FUtilityRuntimeProfileLease Profile) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return {ERuntimeStatus::Busy}; }
+	if (!HasOwner(Owner)) { return {ERuntimeStatus::StaleOwner}; }
+	std::size_t Index = 0;
+	const ERuntimeStatus Found = State->FindUtility(Handle, Index);
+	if (Found != ERuntimeStatus::Ready) { return {Found}; }
+	auto& Slot = State->Utility->Slots[Index];
+	Slot.Preferred = std::move(Profile);
+	Slot.Kernel.Wake();
+	return {};
+}
+FUtilityServiceStatus FRuntimeInstance::SetUtilityFacts(FRuntimeOwner Owner, FAgentHandle Handle,
+	std::span<const Utility::FUtilityFactSample> Facts, bool bWake) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return {ERuntimeStatus::Busy}; }
+	if (!HasOwner(Owner)) { return {ERuntimeStatus::StaleOwner}; }
+	std::size_t Index = 0;
+	const ERuntimeStatus Found = State->FindUtility(Handle, Index);
+	if (Found != ERuntimeStatus::Ready) { return {Found}; }
+	auto& Slot = State->Utility->Slots[Index];
+	const auto Profile = Slot.Kernel.SelectInputProfile(Slot.Preferred);
+	const auto Error = Slot.Kernel.SetFacts(*Profile, Facts, bWake);
+	return Error ? FUtilityServiceStatus{ERuntimeStatus::UtilityFailure, Error} : FUtilityServiceStatus{};
+}
+FUtilityServiceStatus FRuntimeInstance::SetUtilityTargets(FRuntimeOwner Owner, FAgentHandle Handle, std::uint64_t Sequence,
+	std::span<const Utility::FUtilityTargetSample> Targets) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return {ERuntimeStatus::Busy}; }
+	if (!HasOwner(Owner)) { return {ERuntimeStatus::StaleOwner}; }
+	std::size_t Index = 0;
+	const ERuntimeStatus Found = State->FindUtility(Handle, Index);
+	if (Found != ERuntimeStatus::Ready) { return {Found}; }
+	auto& Slot = State->Utility->Slots[Index];
+	const auto Profile = Slot.Kernel.SelectInputProfile(Slot.Preferred);
+	const auto Error = Slot.Kernel.SetTargets(*Profile, Sequence, Targets);
+	return Error ? FUtilityServiceStatus{ERuntimeStatus::UtilityFailure, Error} : FUtilityServiceStatus{};
+}
+FUtilityServiceStatus FRuntimeInstance::WakeUtilityAgent(FRuntimeOwner Owner, FAgentHandle Handle) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return {ERuntimeStatus::Busy}; }
+	if (!HasOwner(Owner)) { return {ERuntimeStatus::StaleOwner}; }
+	std::size_t Index = 0;
+	const ERuntimeStatus Found = State->FindUtility(Handle, Index);
+	if (Found != ERuntimeStatus::Ready) { return {Found}; }
+	auto& Slot = State->Utility->Slots[Index];
+	Slot.Kernel.Wake();
+	return {};
+}
+FUtilityServiceStatus FRuntimeInstance::CompleteUtilityOption(FRuntimeOwner Owner, FAgentHandle Handle) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return {ERuntimeStatus::Busy}; }
+	if (!HasOwner(Owner)) { return {ERuntimeStatus::StaleOwner}; }
+	std::size_t Index = 0;
+	const ERuntimeStatus Found = State->FindUtility(Handle, Index);
+	if (Found != ERuntimeStatus::Ready) { return {Found}; }
+	auto& Slot = State->Utility->Slots[Index];
+	Slot.Kernel.Complete(State->Clock.Observe().Tick);
+	return {};
+}
+FUtilityServiceStatus FRuntimeInstance::SetUtilityFar(FRuntimeOwner Owner, FAgentHandle Handle, bool bFar) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return {ERuntimeStatus::Busy}; }
+	if (!HasOwner(Owner)) { return {ERuntimeStatus::StaleOwner}; }
+	std::size_t Index = 0;
+	const ERuntimeStatus Found = State->FindUtility(Handle, Index);
+	if (Found != ERuntimeStatus::Ready) { return {Found}; }
+	auto& Slot = State->Utility->Slots[Index];
+	Slot.bFar = bFar;
+	return {};
+}
+FUtilityServiceStatus FRuntimeInstance::SetUtilityBudget(FRuntimeOwner Owner, std::uint32_t Budget) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return {ERuntimeStatus::Busy}; }
+	if (!HasOwner(Owner)) { return {ERuntimeStatus::StaleOwner}; }
+	if (!State->Utility) { return {ERuntimeStatus::UtilityDisabled}; }
+	State->Config.Utility.DecisionBudget = Budget;
+	return {};
+}
+ERuntimeStatus FRuntimeInstance::ReadUtilityObservation(FRuntimeOwner Owner, FAgentHandle Handle,
+	FUtilityServiceAgentObservation& Out) const noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	std::size_t Index = 0;
+	const ERuntimeStatus Found = State->FindUtility(Handle, Index);
+	if (Found != ERuntimeStatus::Ready) { return Found; }
+	const auto& Slot = State->Utility->Slots[Index];
+	const auto Profile = Slot.Kernel.GetActiveProfile();
+	Out = {State->Agents[Index].Key, Slot.Kernel.ReadObservation(), Profile ? Profile->GetCooked().GetRevision() : 0,
+		Slot.Preferred ? Slot.Preferred->GetCooked().GetRevision() : 0, Slot.EligibilityCount, Slot.DeferralCount, Slot.LastError, Slot.bFar};
+	return ERuntimeStatus::Ready;
+}
+ERuntimeStatus FRuntimeInstance::CopyUtilityHistory(FRuntimeOwner Owner, FAgentHandle Handle,
+	std::span<FUtilityDecisionRecord> OutRecords, std::size_t& OutCount) const noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	std::size_t Index = 0;
+	const ERuntimeStatus Found = State->FindUtility(Handle, Index);
+	if (Found != ERuntimeStatus::Ready) { return Found; }
+	const auto& Slot = State->Utility->Slots[Index];
+	if (OutRecords.size() < Slot.HistoryCount) { return ERuntimeStatus::CapacityExceeded; }
+	const std::size_t Capacity = State->Config.Utility.HistoryPerAgent;
+	for (std::size_t Position = 0; Position < Slot.HistoryCount; ++Position)
+	{
+		OutRecords[Position] = State->Utility->History[Index * Capacity + (Slot.HistoryStart + Position) % Capacity];
+	}
+	OutCount = Slot.HistoryCount;
 	return ERuntimeStatus::Ready;
 }
 
@@ -459,6 +650,16 @@ ERuntimeStatus FRuntimeInstance::PrepareAdmissionReplay(FRuntimeOwner Owner, std
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (State->Clock.Observe().Tick != 0) { return ERuntimeStatus::InvalidTransition; }
+	if (State->Config.Utility.bEnabled)
+	{
+		for (const FAdmissionControlRecord& Control : Controls)
+		{
+			if (Control.Kind == EAdmissionControlKind::StageBudget && Control.Budget == std::numeric_limits<std::uint32_t>::max())
+			{
+				return ERuntimeStatus::InvalidReplay;
+			}
+		}
+	}
 	const ERuntimeStatus Status = State->Admission.PrepareReplay(Records, Controls);
 	if (Status != ERuntimeStatus::Ready) { return Status; }
 	State->Admission.StartReplay(*State);
@@ -518,6 +719,7 @@ ERuntimeStatus FRuntimeInstance::Reset() noexcept
 	{
 		return ERuntimeStatus::InvalidTransition;
 	}
+	if (State) { SavedNextAgentOrdinal = State->NextAgentOrdinal; }
 	State.reset();
 	Lifecycle = ERuntimeLifecycle::Unprepared;
 	return ERuntimeStatus::Ready;
@@ -545,6 +747,7 @@ ERuntimeStatus FRuntimeInstance::ObserveOwned(FRuntimeOwner Owner, FRuntimeObser
 		Candidate.Config = State->Config;
 		Candidate.Capacity = State->Capacity;
 		Candidate.Clock = State->Clock.Observe();
+		if (State->Utility) { Candidate.Utility = State->Utility->Frame; }
 		Candidate.Admission = State->Admission.Observe();
 		Candidate.Stop = State->StopDiagnostics;
 	}

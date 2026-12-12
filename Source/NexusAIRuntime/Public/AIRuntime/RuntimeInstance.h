@@ -40,6 +40,25 @@ public:
 	[[nodiscard]] ERuntimeStatus ReadStageObservation(FRuntimeOwner Owner, std::uint64_t Id, FStageObservation& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyStagePublication(FRuntimeOwner Owner, std::uint64_t Id,
 		std::span<std::byte> Bytes, FStagePublication& Out) const noexcept;
+	// Mutations require the current running manual owner. Reads also accept its stopped history token.
+	// Prepare invalidates all handles; logical incarnations never repeat across Prepare or Reset in this instance.
+	[[nodiscard]] ERuntimeStatus RegisterAgent(FRuntimeOwner Owner, FAgentRegistration Registration, FAgentRegistrationResult& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus RemoveAgent(FRuntimeOwner Owner, FAgentHandle Handle) noexcept;
+	[[nodiscard]] ERuntimeStatus ResolveAgent(FRuntimeOwner Owner, FAgentLogicalKey Key, FAgentHandle& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus ReadAgent(FRuntimeOwner Owner, FAgentHandle Handle, FAgentLogicalKey& Out) const noexcept;
+	[[nodiscard]] FUtilityServiceStatus RegisterUtilityAgent(FRuntimeOwner Owner, FAgentRegistration Registration,
+		FUtilityAgentDefinition Definition, FAgentRegistrationResult& Out) noexcept;
+	[[nodiscard]] FUtilityServiceStatus SetUtilityPreferredProfile(FRuntimeOwner Owner, FAgentHandle Handle, Utility::FUtilityRuntimeProfileLease Profile) noexcept;
+	[[nodiscard]] FUtilityServiceStatus SetUtilityFacts(FRuntimeOwner Owner, FAgentHandle Handle, std::span<const Utility::FUtilityFactSample> Facts, bool bWake = true) noexcept;
+	[[nodiscard]] FUtilityServiceStatus SetUtilityTargets(FRuntimeOwner Owner, FAgentHandle Handle, std::uint64_t Sequence, std::span<const Utility::FUtilityTargetSample> Targets) noexcept;
+	[[nodiscard]] FUtilityServiceStatus WakeUtilityAgent(FRuntimeOwner Owner, FAgentHandle Handle) noexcept;
+	[[nodiscard]] FUtilityServiceStatus CompleteUtilityOption(FRuntimeOwner Owner, FAgentHandle Handle) noexcept;
+	[[nodiscard]] FUtilityServiceStatus SetUtilityFar(FRuntimeOwner Owner, FAgentHandle Handle, bool bFar) noexcept;
+	[[nodiscard]] FUtilityServiceStatus SetUtilityBudget(FRuntimeOwner Owner, std::uint32_t Budget) noexcept;
+	// Reads allow current manual ownership (paused/running) or stopped history ownership. Hosts use copied stage output/endpoint replies.
+	[[nodiscard]] ERuntimeStatus ReadUtilityObservation(FRuntimeOwner Owner, FAgentHandle Handle, FUtilityServiceAgentObservation& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopyUtilityHistory(FRuntimeOwner Owner, FAgentHandle Handle, std::span<FUtilityDecisionRecord> Records, std::size_t& OutCount) const noexcept;
+
 	// Manual paused control transfer only. Caller relinquishes all raw control aliases on success.
 	// Owned transport shuts down permanently at Stop; restart requires fresh Prepare. Legacy unowned restart is unchanged.
 	[[nodiscard]] ERuntimeStatus AdoptEndpointRegistry(FRuntimeOwner Owner, RuntimeSupport::TUnique<AITransport::FEndpointRegistry>&& Registry) noexcept;
@@ -63,6 +82,7 @@ public:
 
 private:
 	friend class FRuntimeExecutionSession;
+	friend struct Tests::FRuntimeAgentTestAccess;
 	[[nodiscard]] bool HasOwner(FRuntimeOwner Owner) const noexcept;
 	[[nodiscard]] bool HasHistoryOwner(FRuntimeOwner Owner) const noexcept;
 	[[nodiscard]] ERuntimeStatus ClaimHost(FRuntimeOwner Previous, FRuntimeOwner& Out, FRuntimeConfig& OutConfig) noexcept;
@@ -74,6 +94,8 @@ private:
 	RuntimeSupport::TUnique<FInstanceState> State;
 	const std::uint64_t Identity;
 	std::uint64_t Epoch = 0;
+	std::uint64_t DirectoryEpoch = 0;
+	std::uint64_t SavedNextAgentOrdinal = 1;
 	ERuntimeLifecycle Lifecycle = ERuntimeLifecycle::Unprepared;
 	std::atomic_uint64_t HostClaimEpoch{0};
 	mutable std::atomic_flag Operation = ATOMIC_FLAG_INIT;

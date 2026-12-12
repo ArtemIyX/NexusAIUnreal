@@ -2,6 +2,7 @@
 
 #include "AIRuntime/RuntimeClock.h"
 #include "AIRuntime/RuntimeAdmission.h"
+#include "AIRuntime/RuntimeUtility.h"
 
 #include <cstdint>
 
@@ -20,12 +21,15 @@ struct FRuntimeConfig
 	std::uint64_t MaxStageOutputBytes = 256;
 	std::uint32_t StageBudget = 64;
 	FRuntimeAdmissionConfig Admission;
+	// Disabled allocates no Utility service buffers. Enabled storage uses MaxAgents and the explicit byte budget.
+	FRuntimeUtilityConfig Utility;
 
 	bool operator==(const FRuntimeConfig&) const = default;
 };
 
 // Payload reservations include state, prepared buffers, scheduler and stage-reported storage.
 // Core allocator/shared-control metadata and the caller-owned instance are excluded.
+// UtilityBytes includes service storage and lease holders; caller-prepared immutable profile payloads remain external.
 // An adopted registry includes its full reported Transport reservation plus its wrapper object.
 struct FRuntimeCapacity
 {
@@ -39,6 +43,7 @@ struct FRuntimeCapacity
 	std::uint64_t RetainedStageBytes = 0;
 	std::uint64_t AdmissionBytes = 0;
 	std::uint64_t OwnedRegistryBytes = 0;
+	std::uint64_t UtilityBytes = 0;
 
 	bool operator==(const FRuntimeCapacity&) const = default;
 };
@@ -52,6 +57,7 @@ struct FRuntimeObservation
 	FRuntimeClockObservation Clock;
 	FAdmissionObservation Admission;
 	FRuntimeStopDiagnostics Stop;
+	FUtilityServiceFrame Utility;
 
 	bool operator==(const FRuntimeObservation&) const = default;
 };

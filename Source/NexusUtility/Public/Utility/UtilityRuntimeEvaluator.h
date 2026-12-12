@@ -13,7 +13,7 @@
 
 namespace Nexus::Utility
 {
-class NEXUSAI_API FUtilityRuntimeEvaluator
+class NEXUSUTILITY_API FUtilityRuntimeEvaluator
 {
 public:
 	static constexpr FUtilityIndex MaxTargets = 4;

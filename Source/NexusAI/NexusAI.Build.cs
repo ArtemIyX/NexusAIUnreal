@@ -46,8 +46,6 @@ public class NexusAI : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"NexusBlackboard",
-				"NexusConditionVM",
 				"NexusHFSM",
 				"NexusScheduler",
 				"Slate",

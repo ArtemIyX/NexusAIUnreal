@@ -125,6 +125,7 @@ public:
 
 private:
 	friend struct FInstanceState;
+	friend class FUtilityAdapterStage;
 	FStageContext(FInstanceState& InState, std::size_t InStage, std::uint64_t InTick) noexcept
 		: State(InState), StageIndex(InStage), CurrentTick(InTick) {}
 	FInstanceState& State;

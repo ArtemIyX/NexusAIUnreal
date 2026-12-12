@@ -8,11 +8,13 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 get_filename_component(runtime "../../../Source/NexusAIRuntime" ABSOLUTE)
 include(../Scheduler/NexusScheduler.cmake)
 include(../AITransport/NexusAITransport.cmake)
+include(../Utility/NexusUtility.cmake)
 add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${runtime}/Private/RuntimeClock.cpp"
     "${runtime}/Private/RuntimeStagePrepare.cpp" "${runtime}/Private/RuntimeStages.cpp"
     "${runtime}/Private/RuntimeAdmission.cpp" "${runtime}/Private/RuntimeReplay.cpp"
     "${runtime}/Private/RuntimeExecutionSession.cpp" "${runtime}/Private/RuntimeHostLoop.cpp"
-    "${runtime}/Private/RuntimeWorker.cpp" "${runtime}/Private/RuntimeShutdown.cpp")
+    "${runtime}/Private/RuntimeWorker.cpp" "${runtime}/Private/RuntimeShutdown.cpp"
+    "${runtime}/Private/RuntimeAgents.cpp" "${runtime}/Private/RuntimeUtility.cpp")
 if(WIN32)
     target_sources(NexusAIRuntime PRIVATE "${runtime}/Private/RuntimeWorkerPlatformWindows.cpp")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -24,6 +26,7 @@ find_package(Threads REQUIRED)
 target_link_libraries(NexusAIRuntime PRIVATE Threads::Threads)
 nexus_link_scheduler(NexusAIRuntime PRIVATE)
 nexus_link_ai_transport(NexusAIRuntime PUBLIC)
+nexus_link_utility(NexusAIRuntime PUBLIC)
 target_compile_features(NexusAIRuntime PUBLIC cxx_std_20)
 target_include_directories(NexusAIRuntime PUBLIC "${runtime}/Public")
 nexus_link_runtime_support(NexusAIRuntime PUBLIC)
@@ -97,6 +100,15 @@ if(BUILD_TESTING)
     foreach(shutdown_case hooks candidates replay destructor owned history adoption budget unrelated cycles nativefailure)
         add_test(NAME RuntimeShutdown_${shutdown_case} COMMAND RuntimeShutdownTest ${shutdown_case})
         set_tests_properties(RuntimeShutdown_${shutdown_case} PROPERTIES TIMEOUT 30)
+    endforeach()
+
+    add_executable(RuntimeUtilityTest RuntimeUtilityTest.cpp ../Utility/UtilityProfileFixture.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeUtilityTest PRIVATE NexusAIRuntime)
+    nexus_link_scheduler(RuntimeUtilityTest PRIVATE)
+    target_include_directories(RuntimeUtilityTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeUtilityTest)
+    foreach(utility_case directory cadence wake profiles graph capacity canonical targets hot parity registration ownership agentfailure)
+        add_test(NAME RuntimeUtility_${utility_case} COMMAND RuntimeUtilityTest ${utility_case})
     endforeach()
 
     add_executable(RuntimeStageTest RuntimeStageTest.cpp)

@@ -3,6 +3,7 @@
 #include "AIRuntime/RuntimeConfig.h"
 #include "AIRuntime/RuntimeStage.h"
 #include "RuntimeAdmissionState.h"
+#include "RuntimeUtilityState.h"
 #include "AITransport/EndpointRegistry.h"
 #include "NexusRuntimeSupport/FallibleBuffer.h"
 #include "Scheduler/Scheduler.h"
@@ -17,8 +18,11 @@ namespace Nexus::AIRuntime
 {
 struct FInstanceAgentSlot
 {
-	std::uint64_t Id = 0;
+	FAgentLogicalKey Key;
 	std::uint64_t Generation = 1;
+	bool bOccupied = false;
+	bool bRetired = false;
+	bool bUtility = false;
 };
 
 struct FInstanceStageSlot
@@ -53,6 +57,12 @@ struct FInstanceState
 	[[nodiscard]] std::span<std::byte> PublicationBuffer(std::size_t Index, std::uint8_t Buffer) noexcept;
 	[[nodiscard]] std::span<const std::byte> PublicationBuffer(std::size_t Index, std::uint8_t Buffer) const noexcept;
 
+	[[nodiscard]] ERuntimeStatus FindAgent(FAgentHandle Handle, std::size_t& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus FindAgentSlot(FAgentRegistration Registration, std::size_t& Out) const noexcept;
+	void CommitAgent(std::size_t Index, FAgentRegistration Registration, bool bUtility, FAgentRegistrationResult& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus FindUtility(FAgentHandle Handle, std::size_t& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus RemoveAgent(FAgentHandle Handle) noexcept;
+
 	FRuntimeConfig Config;
 	FRuntimeCapacity Capacity;
 	FRuntimeClock Clock;
@@ -74,5 +84,8 @@ struct FInstanceState
 	std::array<std::size_t, MaxStages> Order{};
 	std::size_t StageCount = 0;
 	std::uint64_t OwnerIdentity = 0;
+	std::uint64_t DirectoryEpoch = 0;
+	std::uint64_t NextAgentOrdinal = 1;
+	RuntimeSupport::TUnique<FRuntimeUtilityState> Utility;
 };
 }

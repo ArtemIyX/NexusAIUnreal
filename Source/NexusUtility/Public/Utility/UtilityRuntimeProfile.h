@@ -11,7 +11,7 @@ class FUtilityRuntimeBindings;
 class FUtilityRuntimeProfile;
 using FUtilityRuntimeProfileLease = RuntimeSupport::TShared<const FUtilityRuntimeProfile>;
 
-class NEXUSAI_API FUtilityRuntimeProfile
+class NEXUSUTILITY_API FUtilityRuntimeProfile
 {
 	struct FConstructionToken
 	{
