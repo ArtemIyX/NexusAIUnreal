@@ -177,9 +177,11 @@ Portable Debug and Release, standard Development Editor, and Win64 Shipping pass
 
 ### 5. Close the wider M4 milestone
 
-- [ ] Add the terrain analysis inputs required by the first overwatch query, including the applicable height, crest, or viewshed signals.
-- [ ] Integrate path-cost profiles through the navigation adapter and add an overwatch query against procedural tiles.
-- [ ] Demonstrate cover, firing-position, and overwatch queries in procedural tiles with editor preview. Record golden outputs, diagnostics, and performance.
+The [FindOverwatch implementation plan](NexusSpatial-Overwatch-Implementation-Plan.md) records the first single-tile query, its native evidence, and manual viewport steps.
+
+- [x] Add terrain height and military-crest inputs for the first overwatch query.
+- [x] Integrate path-cost profiles through the navigation adapter and run Overwatch against procedural tiles.
+- [x] Exercise Cover, Firing Position, and Overwatch through the editor preview on one procedural tile and revision. Record golden outputs, diagnostics, and performance.
 
 The [terrain builder](../Source/NexusSpatial/Public/Spatial/SpatialTerrainTile.h) consumes row-major height samples at cell centres. Coordinates, heights, spacing and range are metres. A 256 m square uses 64 × 64 cells at 4 m spacing. The format permits independent dimensions up to 64 per axis, spacing between 0.125 and 64 m and at most 4,096 cells. The combined cell storage and wire copy fit within a 384 KiB per-tile bound. Lookup uses a half-open XY domain and exposes holes explicitly. Height inputs are finite and bounded to ±1,000,000 m, and the full XY extent must lie within ±1,000,000,000 m.
 
@@ -193,4 +195,4 @@ The [exposure raster](../Source/NexusSpatial/Public/Spatial/SpatialExposureRaste
 
 The two-route provider in `SpatialPathProfileTest` selects a 6 m route with 3 exposure-weighted metres for Travel and a 10 m route with zero exposure for MinExposure. `NexusAI.Spatial.Native.PathProfiles` uses both profiles on the same live Recast revision and exposure raster. It checks both routes reach the destination, compares their cost under MinExposure, and exercises cost rejection separately from discovery exhaustion. Use `-NexusSpatialRequireNative` to require the native factory.
 
-**Exit gate** The procedural-tile demonstration satisfies the M4 exit criteria. [Terrain analysis](Reference/06-spatial-reasoning/terrain-analysis.md) · [Path-cost profiles](Reference/06-spatial-reasoning/path-cost-profiles.md) · [Milestones](Reference/20-roadmap/milestones.md#milestones)
+**Exit gate** The procedural-tile automation verifies all three preview modes, runtime and preview parity for Overwatch, and revision fencing for moving collision. See the [verification evidence](NexusSpatial-Overwatch-Implementation-Plan.md#verification-evidence) and [manual viewport check](NexusSpatial-Overwatch-Implementation-Plan.md#manual-viewport-check). [Terrain analysis](Reference/06-spatial-reasoning/terrain-analysis.md) · [Path-cost profiles](Reference/06-spatial-reasoning/path-cost-profiles.md) · [Milestones](Reference/20-roadmap/milestones.md#milestones)
