@@ -93,6 +93,7 @@ struct FRuntimeAdmissionState
 		std::span<const FAdmissionControlRecord> Controls) noexcept;
 	void StartReplay(FInstanceState& Instance) noexcept;
 	[[nodiscard]] bool ReplayRangeValid(std::uint64_t EndTick) const noexcept;
+	[[nodiscard]] std::optional<std::uint64_t> ReplayStopTick() const noexcept;
 	[[nodiscard]] bool ReplayStopsAt(std::uint64_t Tick) const noexcept;
 	[[nodiscard]] FAdmissionObservation Observe() const noexcept;
 

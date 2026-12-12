@@ -642,5 +642,6 @@ FAdmissionObservation FRuntimeAdmissionState::Observe() const noexcept
 }
 
 bool FRuntimeAdmissionState::ReplayRangeValid(std::uint64_t EndTick) const noexcept { return !Replay || !Replay->StopTick || EndTick <= *Replay->StopTick; }
+std::optional<std::uint64_t> FRuntimeAdmissionState::ReplayStopTick() const noexcept { return Replay ? Replay->StopTick : std::optional<std::uint64_t>{}; }
 bool FRuntimeAdmissionState::ReplayStopsAt(std::uint64_t Tick) const noexcept { return Replay && Replay->StopTick && Tick == *Replay->StopTick; }
 }

@@ -30,6 +30,9 @@ struct FRuntimeAdvanceResult
 	std::uint32_t SchedulerFailures = 0;
 	std::uint64_t AdmissionFailures = 0;
 	ERuntimeStatus FirstFailure = ERuntimeStatus::Ready;
+	// Host replay stops consume only elapsed time needed to reach the final recorded integer tick.
+	// The unused tail is intentional and never contributes to overload counters or DiscardedSeconds.
+	double ReplayStopDiscardedSeconds = 0.0;
 
 	bool operator==(const FRuntimeAdvanceResult&) const = default;
 };
@@ -50,6 +53,8 @@ public:
 	[[nodiscard]] FRuntimeClockObservation Observe() const noexcept;
 
 private:
+	friend class FRuntimeInstance;
+	[[nodiscard]] ERuntimeStatus AdvanceToBoundary(double DeltaSeconds, std::uint64_t TargetTick, FRuntimeAdvanceResult& Out) noexcept;
 	[[nodiscard]] double CarrySeconds() const noexcept;
 	[[nodiscard]] FRuntimeAdvanceResult NoSteps() const noexcept;
 

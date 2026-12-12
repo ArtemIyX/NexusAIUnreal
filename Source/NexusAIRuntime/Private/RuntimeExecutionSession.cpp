@@ -1,0 +1,71 @@
+#include "AIRuntime/RuntimeExecutionSession.h"
+
+#include <thread>
+#include <utility>
+
+namespace Nexus::AIRuntime
+{
+FRuntimeExecutionSession::~FRuntimeExecutionSession() noexcept { Close(); }
+FRuntimeExecutionSession::FRuntimeExecutionSession(FRuntimeExecutionSession&& Other) noexcept
+	: Instance(std::move(Other.Instance)), Owner(Other.Owner), InitialConfig(Other.InitialConfig) {}
+FRuntimeExecutionSession& FRuntimeExecutionSession::operator=(FRuntimeExecutionSession&& Other) noexcept
+{
+	if (this != &Other) { Close(); Instance = std::move(Other.Instance); Owner = Other.Owner; InitialConfig = Other.InitialConfig; }
+	return *this;
+}
+void FRuntimeExecutionSession::Close() noexcept
+{
+	if (!Instance) { return; }
+	while (Stop() == ERuntimeStatus::Busy) { std::this_thread::yield(); }
+	while (Release() == ERuntimeStatus::Busy) { std::this_thread::yield(); }
+}
+ERuntimeStatus FRuntimeExecutionSession::Claim(RuntimeSupport::TShared<FRuntimeInstance> InInstance,
+	FRuntimeOwner Previous, FRuntimeExecutionSession& Out) noexcept
+{
+	if (!InInstance) { return ERuntimeStatus::NotPrepared; }
+	if (Out.IsValid()) { return ERuntimeStatus::InvalidTransition; }
+	FRuntimeOwner Owner;
+	FRuntimeConfig Config;
+	const ERuntimeStatus Status = InInstance->ClaimHost(Previous, Owner, Config);
+	if (Status != ERuntimeStatus::Ready) { return Status; }
+	Out.Instance = std::move(InInstance);
+	Out.Owner = Owner;
+	Out.InitialConfig = Config;
+	return ERuntimeStatus::Ready;
+}
+ERuntimeStatus FRuntimeExecutionSession::Advance(double Delta, FRuntimeAdvanceResult& Out) noexcept
+{
+	return Instance ? Instance->Advance(Owner, Delta, Out) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::Pause() noexcept { return Instance ? Instance->Pause(Owner) : ERuntimeStatus::NotPrepared; }
+ERuntimeStatus FRuntimeExecutionSession::Resume() noexcept { return Instance ? Instance->Resume(Owner) : ERuntimeStatus::NotPrepared; }
+ERuntimeStatus FRuntimeExecutionSession::Stop() noexcept { return Instance ? Instance->StopOwned(Owner) : ERuntimeStatus::NotPrepared; }
+ERuntimeStatus FRuntimeExecutionSession::Release() noexcept
+{
+	if (!Instance) { return ERuntimeStatus::Ready; }
+	const ERuntimeStatus Status = Instance->ReleaseHost(Owner);
+	if (Status == ERuntimeStatus::Ready)
+	{
+		// Clearing the claim is the final instance mutation. A new manual owner may already be running.
+		Instance.reset();
+		Owner = {};
+	}
+	return Status;
+}
+ERuntimeStatus FRuntimeExecutionSession::TryObserve(FRuntimeObservation& Out) const noexcept
+{
+	return Instance ? Instance->ObserveOwned(Owner, Out) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::CopyStagePublication(std::uint64_t Id, std::span<std::byte> Bytes, FStagePublication& Out) const noexcept
+{
+	return Instance ? Instance->CopyPublicationOwned(Owner, Id, Bytes, Out, true) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::TryExtractAdmissionTrace(std::uint64_t Source, FAdmissionTraceBuffers Buffers, FAdmissionTraceRecord& Out) noexcept
+{
+	return Instance ? Instance->TryExtractAdmissionTrace(Owner, Source, Buffers, Out) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::TryExtractAdmissionControl(FAdmissionControlRecord& Out) noexcept
+{
+	return Instance ? Instance->TryExtractAdmissionControl(Owner, Out) : ERuntimeStatus::NotPrepared;
+}
+}

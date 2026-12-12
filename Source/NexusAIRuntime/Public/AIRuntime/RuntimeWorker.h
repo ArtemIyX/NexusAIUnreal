@@ -1,0 +1,50 @@
+#pragma once
+
+#include "AIRuntime/RuntimeHostLoop.h"
+
+namespace Nexus::AIRuntime
+{
+struct FRuntimeWorkerState;
+namespace Tests { struct FRuntimeWorkerTestAccess; }
+struct FRuntimeWorkerObservation
+{
+	FRuntimeObservation Runtime;
+	FRuntimeHostDecision LastDecision;
+	ERuntimeWorkerStatus Status = ERuntimeWorkerStatus::Ready;
+	bool bJoined = false;
+};
+
+// Supported native adapters: Windows and Linux; Linux requires independent platform verification.
+// Control calls may overlap. Stop signaling never waits for the controller gate held across Join.
+// Stop+Join retains exclusive instance ownership for readout; Reset explicitly releases that claim.
+// Destruction requires quiescent controller callers. No external client acknowledgment is required.
+// Cleanup retains context and retries native join failures until actual exit; a permanent OS join error
+// can therefore block cleanup. Public Join reports its error and retains ownership for explicit retry.
+class NEXUSAIRUNTIME_API FRuntimeWorker final
+{
+public:
+	FRuntimeWorker() noexcept = default;
+	~FRuntimeWorker() noexcept;
+	FRuntimeWorker(const FRuntimeWorker&) = delete;
+	FRuntimeWorker& operator=(const FRuntimeWorker&) = delete;
+	// Requires paused manual ownership, except already-stopped recorded Stop0 readout.
+	[[nodiscard]] ERuntimeWorkerStatus Start(RuntimeSupport::TShared<FRuntimeInstance> Instance, FRuntimeOwner Previous,
+		FRuntimeWorkerConfig Config = {}) noexcept;
+	[[nodiscard]] ERuntimeWorkerStatus RequestPause() noexcept;
+	[[nodiscard]] ERuntimeWorkerStatus RequestResume() noexcept;
+	[[nodiscard]] ERuntimeWorkerStatus RequestStop() noexcept;
+	[[nodiscard]] ERuntimeWorkerStatus Notify() noexcept;
+	[[nodiscard]] ERuntimeWorkerStatus Join() noexcept;
+	[[nodiscard]] ERuntimeWorkerStatus Reset() noexcept;
+	[[nodiscard]] ERuntimeWorkerStatus TryObserve(FRuntimeWorkerObservation& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopyStagePublication(std::uint64_t Id, std::span<std::byte> Bytes, FStagePublication& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus TryExtractAdmissionTrace(std::uint64_t Source, FAdmissionTraceBuffers Buffers, FAdmissionTraceRecord& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus TryExtractAdmissionControl(FAdmissionControlRecord& Out) noexcept;
+private:
+	friend struct Tests::FRuntimeWorkerTestAccess;
+	[[nodiscard]] RuntimeSupport::TShared<FRuntimeWorkerState> PinState() const noexcept;
+	RuntimeSupport::TShared<FRuntimeWorkerState> State;
+	mutable std::atomic_flag ControllerGate = ATOMIC_FLAG_INIT;
+	mutable std::atomic_flag ReferenceGate = ATOMIC_FLAG_INIT;
+};
+}

@@ -1,0 +1,76 @@
+#pragma once
+
+#include "AIRuntime/RuntimeExecutionSession.h"
+#include "AIRuntime/RuntimeWorkerTypes.h"
+
+namespace Nexus::AIRuntime
+{
+struct FRuntimeWorkerConfig
+{
+	bool bResumeOnStart = true;
+};
+
+struct FRuntimeHostControls
+{
+	bool bStop = false;
+	std::optional<bool> bPaused;
+};
+
+enum class ERuntimeHostDecision : std::uint8_t
+{
+	WaitUntil,
+	PausedWait,
+	Stopped,
+	Fault
+};
+
+struct FRuntimeHostDecision
+{
+	ERuntimeHostDecision Kind = ERuntimeHostDecision::PausedWait;
+	std::uint64_t DeadlineNanoseconds = 0;
+	bool bAdvanced = false;
+	FRuntimeAdvanceResult Advance;
+	ERuntimeStatus RuntimeStatus = ERuntimeStatus::Ready;
+	ERuntimeWorkerStatus Status = ERuntimeWorkerStatus::Ready;
+};
+
+// Owner-local value-driven loop, shared by native and custom hosts. Poll never reads a native clock.
+// First active Poll establishes the epoch. Notifications alone never advance time or admit requests.
+class NEXUSAIRUNTIME_API FRuntimeHostLoop final
+{
+public:
+	FRuntimeHostLoop() noexcept = default;
+	FRuntimeHostLoop(FRuntimeHostLoop&&) noexcept = default;
+	FRuntimeHostLoop& operator=(FRuntimeHostLoop&&) noexcept = default;
+	FRuntimeHostLoop(const FRuntimeHostLoop&) = delete;
+	FRuntimeHostLoop& operator=(const FRuntimeHostLoop&) = delete;
+	[[nodiscard]] ERuntimeWorkerStatus Start(RuntimeSupport::TShared<FRuntimeInstance> Instance, FRuntimeOwner Previous,
+		FRuntimeWorkerConfig Config = {}) noexcept;
+	[[nodiscard]] ERuntimeWorkerStatus Poll(std::uint64_t NowNanoseconds, FRuntimeHostControls Controls, FRuntimeHostDecision& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus Stop() noexcept;
+	[[nodiscard]] ERuntimeStatus Release() noexcept;
+	[[nodiscard]] ERuntimeStatus TryObserve(FRuntimeObservation& Out) const noexcept { return Session.TryObserve(Out); }
+	[[nodiscard]] ERuntimeStatus CopyStagePublication(std::uint64_t Id, std::span<std::byte> Bytes, FStagePublication& Out) const noexcept
+	{ return Session.CopyStagePublication(Id, Bytes, Out); }
+	[[nodiscard]] ERuntimeStatus TryExtractAdmissionTrace(std::uint64_t Source, FAdmissionTraceBuffers Buffers, FAdmissionTraceRecord& Out) noexcept
+	{ return Session.TryExtractAdmissionTrace(Source, Buffers, Out); }
+	[[nodiscard]] ERuntimeStatus TryExtractAdmissionControl(FAdmissionControlRecord& Out) noexcept { return Session.TryExtractAdmissionControl(Out); }
+	[[nodiscard]] bool IsValid() const noexcept { return Session.IsValid(); }
+private:
+	[[nodiscard]] bool Deadline(std::uint64_t Index, std::uint64_t& Out) const noexcept;
+	[[nodiscard]] bool NextDeadline(std::uint64_t Now, std::uint64_t& Out) const noexcept;
+	[[nodiscard]] ERuntimeWorkerStatus Fault(ERuntimeWorkerStatus Status, ERuntimeStatus RuntimeStatus, FRuntimeHostDecision& Out) noexcept;
+	FRuntimeExecutionSession Session;
+	std::uint64_t Epoch = 0;
+	std::uint64_t LastAdvance = 0;
+	std::uint64_t LastPoll = 0;
+	std::uint64_t Next = 0;
+	std::uint32_t Numerator = 70;
+	std::uint32_t Denominator = 1;
+	bool bHavePoll = false;
+	bool bActiveEpoch = false;
+	bool bPaused = true;
+	bool bDesiredPaused = false;
+	bool bStopped = false;
+};
+}

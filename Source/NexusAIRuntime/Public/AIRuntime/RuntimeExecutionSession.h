@@ -1,0 +1,40 @@
+#pragma once
+
+#include "AIRuntime/RuntimeInstance.h"
+
+namespace Nexus::AIRuntime
+{
+// A serialized host owns this session. Release requires stopped execution and quiescent session callers.
+// Ownership remains exclusive through stopped history readout; no runnable manual token escapes.
+class NEXUSAIRUNTIME_API FRuntimeExecutionSession final
+{
+public:
+	FRuntimeExecutionSession() noexcept = default;
+	~FRuntimeExecutionSession() noexcept;
+	FRuntimeExecutionSession(FRuntimeExecutionSession&& Other) noexcept;
+	FRuntimeExecutionSession& operator=(FRuntimeExecutionSession&& Other) noexcept;
+	FRuntimeExecutionSession(const FRuntimeExecutionSession&) = delete;
+	FRuntimeExecutionSession& operator=(const FRuntimeExecutionSession&) = delete;
+	// Running transfer requires Pause. Matching recorded Stop0 history is already quiescent and may transfer unpaused.
+	[[nodiscard]] static ERuntimeStatus Claim(RuntimeSupport::TShared<FRuntimeInstance> Instance, FRuntimeOwner Previous,
+		FRuntimeExecutionSession& Out) noexcept;
+	// Host-only replay policy clips elapsed catch-up at recorded Stop and reports unused tail separately.
+	// Manual FRuntimeInstance::Advance keeps strict crossing rejection.
+	[[nodiscard]] ERuntimeStatus Advance(double DeltaSeconds, FRuntimeAdvanceResult& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus Pause() noexcept;
+	[[nodiscard]] ERuntimeStatus Resume() noexcept;
+	[[nodiscard]] ERuntimeStatus Stop() noexcept;
+	[[nodiscard]] ERuntimeStatus Release() noexcept;
+	[[nodiscard]] ERuntimeStatus TryObserve(FRuntimeObservation& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopyStagePublication(std::uint64_t Id, std::span<std::byte> Bytes, FStagePublication& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus TryExtractAdmissionTrace(std::uint64_t Source, FAdmissionTraceBuffers Buffers, FAdmissionTraceRecord& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus TryExtractAdmissionControl(FAdmissionControlRecord& Out) noexcept;
+	[[nodiscard]] bool IsValid() const noexcept { return static_cast<bool>(Instance); }
+private:
+	friend class FRuntimeHostLoop;
+	void Close() noexcept;
+	RuntimeSupport::TShared<FRuntimeInstance> Instance;
+	FRuntimeOwner Owner;
+	FRuntimeConfig InitialConfig;
+};
+}

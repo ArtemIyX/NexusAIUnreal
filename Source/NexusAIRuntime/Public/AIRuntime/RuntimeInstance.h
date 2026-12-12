@@ -10,6 +10,7 @@
 namespace Nexus::AIRuntime
 {
 struct FInstanceState;
+class FRuntimeExecutionSession;
 
 // Calls may come from any thread. Overlap returns Busy; a host must stop and join all callers before destruction.
 class NEXUSAIRUNTIME_API FRuntimeInstance
@@ -55,12 +56,20 @@ public:
 	[[nodiscard]] ERuntimeStatus TryObserve(FRuntimeObservation& Out) const noexcept;
 
 private:
+	friend class FRuntimeExecutionSession;
 	[[nodiscard]] bool HasOwner(FRuntimeOwner Owner) const noexcept;
+	[[nodiscard]] bool HasHistoryOwner(FRuntimeOwner Owner) const noexcept;
+	[[nodiscard]] ERuntimeStatus ClaimHost(FRuntimeOwner Previous, FRuntimeOwner& Out, FRuntimeConfig& OutConfig) noexcept;
+	[[nodiscard]] ERuntimeStatus ReleaseHost(FRuntimeOwner Owner) noexcept;
+	[[nodiscard]] ERuntimeStatus StopOwned(FRuntimeOwner Owner) noexcept;
+	[[nodiscard]] ERuntimeStatus ObserveOwned(FRuntimeOwner Owner, FRuntimeObservation& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopyPublicationOwned(FRuntimeOwner Owner, std::uint64_t Id, std::span<std::byte> Bytes, FStagePublication& Out, bool bHost) const noexcept;
 
 	RuntimeSupport::TUnique<FInstanceState> State;
 	const std::uint64_t Identity;
 	std::uint64_t Epoch = 0;
 	ERuntimeLifecycle Lifecycle = ERuntimeLifecycle::Unprepared;
+	std::atomic_uint64_t HostClaimEpoch{0};
 	mutable std::atomic_flag Operation = ATOMIC_FLAG_INIT;
 };
 }

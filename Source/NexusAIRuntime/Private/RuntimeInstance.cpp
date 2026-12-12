@@ -60,11 +60,13 @@ ERuntimeStatus FRuntimeInstance::Measure(const FRuntimeConfig& Config, FRuntimeC
 ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config, std::span<const FStageRegistration> Stages,
 	std::span<const FStageEdge> Edges) noexcept
 {
+	if (HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::OwnerConflict; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired())
 	{
 		return ERuntimeStatus::Busy;
 	}
+	if (HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::OwnerConflict; }
 	if (Lifecycle == ERuntimeLifecycle::Running)
 	{
 		return ERuntimeStatus::InvalidTransition;
@@ -119,11 +121,13 @@ ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config, std::span
 
 ERuntimeStatus FRuntimeInstance::Start(FRuntimeOwner& Out) noexcept
 {
+	if (HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::OwnerConflict; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired())
 	{
 		return ERuntimeStatus::Busy;
 	}
+	if (HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::OwnerConflict; }
 	if (!State)
 	{
 		return ERuntimeStatus::NotPrepared;
@@ -144,6 +148,7 @@ ERuntimeStatus FRuntimeInstance::Start(FRuntimeOwner& Out) noexcept
 
 ERuntimeStatus FRuntimeInstance::ValidateOwner(FRuntimeOwner Owner) const noexcept
 {
+	if (!Owner.bHost && HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::StaleOwner; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired())
 	{
@@ -154,11 +159,61 @@ ERuntimeStatus FRuntimeInstance::ValidateOwner(FRuntimeOwner Owner) const noexce
 
 bool FRuntimeInstance::HasOwner(FRuntimeOwner Owner) const noexcept
 {
-	return Lifecycle == ERuntimeLifecycle::Running && Owner.Instance == Identity && Owner.Epoch == Epoch;
+	return Lifecycle == ERuntimeLifecycle::Running && HasHistoryOwner(Owner);
+}
+
+bool FRuntimeInstance::HasHistoryOwner(FRuntimeOwner Owner) const noexcept
+{
+	const std::uint64_t Claim = HostClaimEpoch.load(std::memory_order_acquire);
+	return State && Owner.Instance == Identity && Owner.Epoch == Epoch
+		&& (Lifecycle == ERuntimeLifecycle::Running || Lifecycle == ERuntimeLifecycle::Stopped)
+		&& (Owner.bHost ? Claim == Owner.Epoch : Claim == 0);
+}
+
+ERuntimeStatus FRuntimeInstance::ClaimHost(FRuntimeOwner Previous, FRuntimeOwner& Out, FRuntimeConfig& OutConfig) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::OwnerConflict; }
+	const bool bStoppedReplayZero = HasHistoryOwner(Previous) && Lifecycle == ERuntimeLifecycle::Stopped
+		&& State->Clock.Observe().Tick == 0 && State->Admission.ReplayStopsAt(0);
+	if (!HasOwner(Previous) && !bStoppedReplayZero) { return ERuntimeStatus::StaleOwner; }
+	if (!bStoppedReplayZero && !State->Clock.Observe().bPaused) { return ERuntimeStatus::InvalidTransition; }
+	if (Epoch == std::numeric_limits<std::uint64_t>::max()) { return ERuntimeStatus::GenerationExhausted; }
+	++Epoch;
+	HostClaimEpoch.store(Epoch, std::memory_order_release);
+	OutConfig = State->Config;
+	Out = FRuntimeOwner(Identity, Epoch, true);
+	return ERuntimeStatus::Ready;
+}
+
+ERuntimeStatus FRuntimeInstance::ReleaseHost(FRuntimeOwner Owner) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!Owner.bHost || !HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	if (Lifecycle != ERuntimeLifecycle::Stopped) { return ERuntimeStatus::InvalidTransition; }
+	std::uint64_t Expected = Owner.Epoch;
+	return HostClaimEpoch.compare_exchange_strong(Expected, 0, std::memory_order_release)
+		? ERuntimeStatus::Ready : ERuntimeStatus::StaleOwner;
+}
+
+ERuntimeStatus FRuntimeInstance::StopOwned(FRuntimeOwner Owner) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!Owner.bHost || !HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	if (Lifecycle != ERuntimeLifecycle::Stopped)
+	{
+		static_cast<void>(State->Admission.Stop(State->Clock.Observe().Tick));
+		Lifecycle = ERuntimeLifecycle::Stopped;
+	}
+	return ERuntimeStatus::Ready;
 }
 
 ERuntimeStatus FRuntimeInstance::Advance(FRuntimeOwner Owner, double DeltaSeconds, FRuntimeAdvanceResult& Out) noexcept
 {
+	if (!Owner.bHost && HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::StaleOwner; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired())
 	{
@@ -170,7 +225,10 @@ ERuntimeStatus FRuntimeInstance::Advance(FRuntimeOwner Owner, double DeltaSecond
 	}
 	FRuntimeAdvanceResult Result;
 	FRuntimeClock Candidate = State->Clock;
-	const ERuntimeStatus Status = Candidate.Advance(DeltaSeconds, Result);
+	ERuntimeStatus Status = ERuntimeStatus::InvalidTransition;
+	const std::optional<std::uint64_t> ReplayStop = State->Admission.ReplayStopTick();
+	if (Owner.bHost && ReplayStop) { Status = Candidate.AdvanceToBoundary(DeltaSeconds, *ReplayStop, Result); }
+	if (Status == ERuntimeStatus::InvalidTransition) { Status = Candidate.Advance(DeltaSeconds, Result); }
 	if (Status == ERuntimeStatus::Ready)
 	{
 		if (!State->Admission.ReplayRangeValid(Result.EndTick)) { return ERuntimeStatus::InvalidReplay; }
@@ -188,6 +246,7 @@ ERuntimeStatus FRuntimeInstance::Advance(FRuntimeOwner Owner, double DeltaSecond
 
 ERuntimeStatus FRuntimeInstance::StepTicks(FRuntimeOwner Owner, std::uint64_t Count, FRuntimeAdvanceResult& Out) noexcept
 {
+	if (!Owner.bHost && HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::StaleOwner; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired())
 	{
@@ -217,6 +276,7 @@ ERuntimeStatus FRuntimeInstance::StepTicks(FRuntimeOwner Owner, std::uint64_t Co
 
 ERuntimeStatus FRuntimeInstance::WakeStage(FRuntimeOwner Owner, std::uint64_t Id) noexcept
 {
+	if (!Owner.bHost && HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::StaleOwner; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired())
 	{
@@ -239,6 +299,7 @@ ERuntimeStatus FRuntimeInstance::WakeStage(FRuntimeOwner Owner, std::uint64_t Id
 
 ERuntimeStatus FRuntimeInstance::SetStageBudget(FRuntimeOwner Owner, std::uint32_t Budget) noexcept
 {
+	if (!Owner.bHost && HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::StaleOwner; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired())
 	{
@@ -256,6 +317,7 @@ ERuntimeStatus FRuntimeInstance::SetStageBudget(FRuntimeOwner Owner, std::uint32
 
 ERuntimeStatus FRuntimeInstance::ReadStageObservation(FRuntimeOwner Owner, std::uint64_t Id, FStageObservation& Out) const noexcept
 {
+	if (!Owner.bHost && HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::StaleOwner; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired())
 	{
@@ -277,12 +339,19 @@ ERuntimeStatus FRuntimeInstance::ReadStageObservation(FRuntimeOwner Owner, std::
 ERuntimeStatus FRuntimeInstance::CopyStagePublication(FRuntimeOwner Owner, std::uint64_t Id,
 	std::span<std::byte> Bytes, FStagePublication& Out) const noexcept
 {
+	return CopyPublicationOwned(Owner, Id, Bytes, Out, false);
+}
+
+ERuntimeStatus FRuntimeInstance::CopyPublicationOwned(FRuntimeOwner Owner, std::uint64_t Id,
+	std::span<std::byte> Bytes, FStagePublication& Out, bool bHost) const noexcept
+{
+	if (!Owner.bHost && HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::StaleOwner; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired())
 	{
 		return ERuntimeStatus::Busy;
 	}
-	if (!HasOwner(Owner))
+	if (!(bHost ? Owner.bHost && HasHistoryOwner(Owner) : HasOwner(Owner)))
 	{
 		return ERuntimeStatus::StaleOwner;
 	}
@@ -309,6 +378,7 @@ ERuntimeStatus FRuntimeInstance::CopyStagePublication(FRuntimeOwner Owner, std::
 ERuntimeStatus FRuntimeInstance::AttachRequestServer(FRuntimeOwner Owner, AITransport::FRequestReader&& Reader,
 	AITransport::FReplyWriter&& Writer) noexcept
 {
+	if (!Owner.bHost && HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::StaleOwner; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
@@ -317,6 +387,7 @@ ERuntimeStatus FRuntimeInstance::AttachRequestServer(FRuntimeOwner Owner, AITran
 
 ERuntimeStatus FRuntimeInstance::DetachRequestServer(FRuntimeOwner Owner, std::uint64_t Source) noexcept
 {
+	if (!Owner.bHost && HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::StaleOwner; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
@@ -327,25 +398,26 @@ ERuntimeStatus FRuntimeInstance::DetachRequestServer(FRuntimeOwner Owner, std::u
 ERuntimeStatus FRuntimeInstance::TryExtractAdmissionTrace(FRuntimeOwner Owner, std::uint64_t Source,
 	FAdmissionTraceBuffers Buffers, FAdmissionTraceRecord& Out) noexcept
 {
+	if (!Owner.bHost && HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::StaleOwner; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
-	if (!State || Owner.Instance != Identity || Owner.Epoch != Epoch
-		|| (Lifecycle != ERuntimeLifecycle::Running && Lifecycle != ERuntimeLifecycle::Stopped)) { return ERuntimeStatus::StaleOwner; }
+	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	return State->Admission.Extract(Source, Buffers, Out);
 }
 
 ERuntimeStatus FRuntimeInstance::TryExtractAdmissionControl(FRuntimeOwner Owner, FAdmissionControlRecord& Out) noexcept
 {
+	if (!Owner.bHost && HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::StaleOwner; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
-	if (!State || Owner.Instance != Identity || Owner.Epoch != Epoch
-		|| (Lifecycle != ERuntimeLifecycle::Running && Lifecycle != ERuntimeLifecycle::Stopped)) { return ERuntimeStatus::StaleOwner; }
+	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	return State->Admission.ExtractControl(Out);
 }
 
 ERuntimeStatus FRuntimeInstance::PrepareAdmissionReplay(FRuntimeOwner Owner, std::span<const FAdmissionReplayRecord> Records,
 	std::span<const FAdmissionControlRecord> Controls) noexcept
 {
+	if (!Owner.bHost && HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::StaleOwner; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
@@ -359,6 +431,7 @@ ERuntimeStatus FRuntimeInstance::PrepareAdmissionReplay(FRuntimeOwner Owner, std
 
 ERuntimeStatus FRuntimeInstance::Pause(FRuntimeOwner Owner) noexcept
 {
+	if (!Owner.bHost && HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::StaleOwner; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired())
 	{
@@ -369,6 +442,7 @@ ERuntimeStatus FRuntimeInstance::Pause(FRuntimeOwner Owner) noexcept
 
 ERuntimeStatus FRuntimeInstance::Resume(FRuntimeOwner Owner) noexcept
 {
+	if (!Owner.bHost && HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::StaleOwner; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired())
 	{
@@ -379,11 +453,13 @@ ERuntimeStatus FRuntimeInstance::Resume(FRuntimeOwner Owner) noexcept
 
 ERuntimeStatus FRuntimeInstance::Stop() noexcept
 {
+	if (HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::OwnerConflict; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired())
 	{
 		return ERuntimeStatus::Busy;
 	}
+	if (HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::OwnerConflict; }
 	if (State)
 	{
 		static_cast<void>(State->Admission.Stop(State->Clock.Observe().Tick));
@@ -394,11 +470,13 @@ ERuntimeStatus FRuntimeInstance::Stop() noexcept
 
 ERuntimeStatus FRuntimeInstance::Reset() noexcept
 {
+	if (HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::OwnerConflict; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired())
 	{
 		return ERuntimeStatus::Busy;
 	}
+	if (HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::OwnerConflict; }
 	if (Lifecycle == ERuntimeLifecycle::Running)
 	{
 		return ERuntimeStatus::InvalidTransition;
@@ -410,11 +488,18 @@ ERuntimeStatus FRuntimeInstance::Reset() noexcept
 
 ERuntimeStatus FRuntimeInstance::TryObserve(FRuntimeObservation& Out) const noexcept
 {
+	return ObserveOwned({}, Out);
+}
+
+ERuntimeStatus FRuntimeInstance::ObserveOwned(FRuntimeOwner Owner, FRuntimeObservation& Out) const noexcept
+{
+	if (!Owner.bHost && HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::OwnerConflict; }
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired())
 	{
 		return ERuntimeStatus::Busy;
 	}
+	if (Owner.bHost ? !HasHistoryOwner(Owner) : HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::OwnerConflict; }
 	FRuntimeObservation Candidate;
 	Candidate.Lifecycle = Lifecycle;
 	Candidate.Generation = Epoch;

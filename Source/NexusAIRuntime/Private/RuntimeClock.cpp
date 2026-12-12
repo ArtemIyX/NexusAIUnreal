@@ -114,6 +114,22 @@ ERuntimeStatus FRuntimeClock::Advance(double DeltaSeconds, FRuntimeAdvanceResult
 	return ERuntimeStatus::Ready;
 }
 
+ERuntimeStatus FRuntimeClock::AdvanceToBoundary(double DeltaSeconds, std::uint64_t TargetTick, FRuntimeAdvanceResult& Out) noexcept
+{
+	if (!bPrepared) { return ERuntimeStatus::NotPrepared; }
+	if (!std::isfinite(DeltaSeconds) || DeltaSeconds < 0.0) { return ERuntimeStatus::InvalidDelta; }
+	if (bPaused || TargetTick < Tick || TargetTick - Tick > CatchUpLimit) { return ERuntimeStatus::InvalidTransition; }
+	const std::uint64_t Remaining = TargetTick - Tick;
+	const long double Required = (static_cast<long double>(Remaining) - Phase) * RateDenominator / RateNumerator;
+	if (Required < 0.0L || static_cast<long double>(DeltaSeconds) < Required) { return ERuntimeStatus::InvalidTransition; }
+	FRuntimeAdvanceResult Result{Tick, TargetTick, static_cast<std::uint32_t>(Remaining), 0.0, 0.0, false};
+	Result.ReplayStopDiscardedSeconds = static_cast<double>(static_cast<long double>(DeltaSeconds) - Required);
+	Tick = TargetTick;
+	Phase = 0.0L;
+	Out = Result;
+	return ERuntimeStatus::Ready;
+}
+
 ERuntimeStatus FRuntimeClock::StepTicks(std::uint64_t Count, FRuntimeAdvanceResult& Out) noexcept
 {
 	if (!bPrepared)

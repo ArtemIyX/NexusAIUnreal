@@ -44,9 +44,11 @@ public:
 private:
 	friend class FRuntimeInstance;
 
-	FRuntimeOwner(std::uint64_t InInstance, std::uint64_t InEpoch) noexcept : Instance(InInstance), Epoch(InEpoch) {}
+	FRuntimeOwner(std::uint64_t InInstance, std::uint64_t InEpoch, bool bInHost = false) noexcept
+		: Instance(InInstance), Epoch(InEpoch), bHost(bInHost) {}
 
 	std::uint64_t Instance = 0;
 	std::uint64_t Epoch = 0;
+	bool bHost = false;
 };
 }
