@@ -47,6 +47,8 @@ private:
 	[[nodiscard]] Nexus::Spatial::FSpatialWorldTile* FindTile(Nexus::Spatial::FSpatialTileHandle Handle) const;
 	friend class Nexus::Spatial::FSpatialWorldState;
 	[[nodiscard]] bool CanContinueProviderCalls() const;
+	[[nodiscard]] Nexus::Spatial::ESpatialStatus SetPhysicsRevision(const Nexus::Spatial::FSpatialTileKey& Key,
+		const Nexus::Spatial::FSpatialRevision* Current);
 	void OnFactoryChanged(const FName& Type, IModularFeature* Feature);
 	void FinishProviderCalls();
 	void StopProviders();

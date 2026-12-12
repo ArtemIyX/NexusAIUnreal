@@ -14,6 +14,10 @@ public:
 	ESpatialStatus SubmitRays(const FSpatialRayBatch& Batch, FSpatialTicket& Out) noexcept override;
 	FSpatialPoll PollRays(FSpatialTicket Ticket, std::span<FSpatialRayHit> Results) noexcept override;
 	void RequestCancel(FSpatialTicket Ticket) noexcept override;
+	ESpatialStatus SetTileRevision(const FSpatialTileKey&, const FSpatialRevision*) noexcept override
+	{
+		return ESpatialStatus::Ready;
+	}
 	void Pump() noexcept override;
 	void BeginShutdown() noexcept override;
 

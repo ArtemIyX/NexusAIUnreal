@@ -1,18 +1,20 @@
 #include "Spatial/NexusSpatialWorldSubsystem.h"
 #include "SpatialWorldState.h"
+#include "Templates/UnrealTemplate.h"
 #include <limits>
 
 using namespace Nexus::Spatial;
 
-class FSpatialWorldRevisionOrder
+ESpatialStatus UNexusSpatialWorldSubsystem::SetPhysicsRevision(const FSpatialTileKey& Key, const FSpatialRevision* Current)
 {
-public:
-	[[nodiscard]] static bool CanFollow(const FSpatialRevision& Revision, const FSpatialRevision& Previous) noexcept
+	ESpatialStatus Status;
 	{
-		return Revision.Tile > Previous.Tile || (Revision.Tile == Previous.Tile
-			&& Revision.Navigation >= Previous.Navigation && Revision.Collision >= Previous.Collision);
+		const TGuardValue<bool> CallingProviders(bIsCallingProviders, true);
+		Status = State->Physics->SetTileRevision(Key, Current);
 	}
-};
+	FinishProviderCalls();
+	return State ? Status : ESpatialStatus::StaleRevision;
+}
 
 ESpatialStatus UNexusSpatialWorldSubsystem::RegisterTile(const FSpatialTileKey& Key, FSpatialTileHandle& Out)
 {
@@ -58,7 +60,7 @@ ESpatialStatus UNexusSpatialWorldSubsystem::RequestTile(FSpatialTileHandle Handl
 		return ESpatialStatus::InvalidInput;
 	}
 	FSpatialWorldTile* Tile = FindTile(Handle);
-	if (!Tile || Revision.Key != Tile->Key || !FSpatialWorldRevisionOrder::CanFollow(Revision, Tile->Observation.Requested))
+	if (!Tile || Revision.Key != Tile->Key || !Revision.CanFollow(Tile->Observation.Requested))
 	{
 		return ESpatialStatus::StaleRevision;
 	}
@@ -69,6 +71,11 @@ ESpatialStatus UNexusSpatialWorldSubsystem::RequestTile(FSpatialTileHandle Handl
 		{
 			return Status;
 		}
+	}
+	const ESpatialStatus PhysicsStatus = SetPhysicsRevision(Revision.Key, &Revision);
+	if (PhysicsStatus != ESpatialStatus::Ready)
+	{
+		return PhysicsStatus;
 	}
 	Tile->Observation.Requested = Revision;
 	Tile->Observation.Status = ESpatialStatus::Pending;
@@ -86,6 +93,14 @@ ESpatialStatus UNexusSpatialWorldSubsystem::RetireTile(FSpatialTileHandle Handle
 	if (!Tile)
 	{
 		return ESpatialStatus::StaleRevision;
+	}
+	if (Tile->Observation.Requested.IsValid())
+	{
+		const ESpatialStatus PhysicsStatus = SetPhysicsRevision(Handle.Key, nullptr);
+		if (PhysicsStatus != ESpatialStatus::Ready)
+		{
+			return PhysicsStatus;
+		}
 	}
 	if (!Tile->Job.IsBusy())
 	{
