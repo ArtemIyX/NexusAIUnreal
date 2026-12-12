@@ -29,6 +29,7 @@ public:
 	[[nodiscard]] FSpatialQueryStats GetStats() const noexcept;
 
 private:
+	friend class FSpatialQueryServiceState;
 	RuntimeSupport::TUnique<FSpatialQueryJobData> Data;
 };
 }

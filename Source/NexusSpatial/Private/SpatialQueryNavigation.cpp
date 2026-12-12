@@ -4,25 +4,40 @@
 
 namespace Nexus::Spatial
 {
-ESpatialStatus FSpatialQueryJobData::SearchNavigation() noexcept
+FSpatialReachabilityRequest FSpatialQueryJobData::BuildNavigationRequest() noexcept
 {
 	const FSpatialQueryDefinition& Definition = Request.Definition;
 	for (std::size_t Index = 0; Index < CandidateCount; ++Index)
 	{
 		Destinations[Index] = Candidates[Index].Row.Location;
 	}
-	const FSpatialReachabilityRequest Query{Request.Origin, std::span{Destinations}.first(CandidateCount),
-		Definition.MaxPathCost, Definition.SearchNodeLimit};
+	return {Request.Origin, std::span{Destinations}.first(CandidateCount), Definition.MaxPathCost, Definition.SearchNodeLimit};
+}
+
+ESpatialStatus FSpatialQueryJobData::SearchNavigation() noexcept
+{
+	const FSpatialReachabilityRequest Query = BuildNavigationRequest();
+	const std::span<FSpatialPathResult> Results = std::span{Paths}.first(CandidateCount);
+	const ESpatialStatus Status = Navigation->TestReachability(Request.Revision, Query, Results);
+	return AcceptNavigation(Status, Results);
+}
+
+ESpatialStatus FSpatialQueryJobData::AcceptNavigation(ESpatialStatus Status, std::span<const FSpatialPathResult> Results) noexcept
+{
 	++Stats.NavSearches;
-	const ESpatialStatus Status = Navigation->TestReachability(Request.Revision, Query, std::span{Paths}.first(CandidateCount));
 	if (Status != ESpatialStatus::Ready)
 	{
 		return Status == ESpatialStatus::Pending || Status == ESpatialStatus::Empty ? ESpatialStatus::Failed : Status;
 	}
+	if (Results.size() != CandidateCount)
+	{
+		return ESpatialStatus::Failed;
+	}
+	const FSpatialQueryDefinition& Definition = Request.Definition;
 	std::size_t Accepted = 0;
 	for (std::size_t Index = 0; Index < CandidateCount; ++Index)
 	{
-		const FSpatialPathResult& Path = Paths[Index];
+		const FSpatialPathResult& Path = Results[Index];
 		if (!Path.bIsReachable)
 		{
 			continue;

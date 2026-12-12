@@ -22,6 +22,13 @@ add_library(NexusSpatial STATIC
     "${spatial}/Private/SpatialQueryRanking.cpp"
     "${spatial}/Private/SpatialQueryRayResolve.cpp"
     "${spatial}/Private/SpatialQueryRays.cpp"
+    "${spatial}/Private/SpatialQueryService.cpp"
+    "${spatial}/Private/SpatialQueryServiceLifetime.cpp"
+    "${spatial}/Private/SpatialQueryServiceNavBatch.cpp"
+    "${spatial}/Private/SpatialQueryServiceNavigation.cpp"
+    "${spatial}/Private/SpatialQueryServicePort.cpp"
+    "${spatial}/Private/SpatialQueryServiceRays.cpp"
+    "${spatial}/Private/SpatialQueryServiceTick.cpp"
     "${spatial}/Private/SpatialReachabilityRequest.cpp")
 target_compile_features(NexusSpatial PUBLIC cxx_std_20)
 target_compile_definitions(NexusSpatial PUBLIC NEXUSSPATIAL_API=)
@@ -48,3 +55,10 @@ target_include_directories(SpatialQueryTest PRIVATE "${allocation_probe}")
 target_link_libraries(SpatialQueryTest PRIVATE NexusSpatial)
 nexus_compile_without_exceptions(SpatialQueryTest)
 add_test(NAME SpatialQueryTest COMMAND SpatialQueryTest)
+
+add_executable(SpatialQueryServiceTest SpatialQueryServiceTest.cpp SpatialQueryServiceBudgetTest.cpp
+    SpatialQueryServiceOrderTest.cpp SpatialQueryTestScene.cpp SpatialFakeNav.cpp SpatialFakePhysics.cpp "${allocation_probe}/AttentionAllocationProbe.cpp")
+target_include_directories(SpatialQueryServiceTest PRIVATE "${allocation_probe}")
+target_link_libraries(SpatialQueryServiceTest PRIVATE NexusSpatial)
+nexus_compile_without_exceptions(SpatialQueryServiceTest)
+add_test(NAME SpatialQueryServiceTest COMMAND SpatialQueryServiceTest)

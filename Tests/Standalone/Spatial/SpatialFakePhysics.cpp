@@ -85,6 +85,7 @@ void FSpatialFakePhysics::RequestCancel(FSpatialTicket Ticket) noexcept
 {
 	if (Owns(Ticket))
 	{
+		++Cancellations;
 		bIsCancelled = true;
 	}
 }

@@ -30,6 +30,7 @@ public:
 		bAcceptsQueryShelter = true;
 	}
 	[[nodiscard]] std::uint32_t GetSubmissionCount() const noexcept { return Generation; }
+	[[nodiscard]] std::size_t GetCancelCount() const noexcept { return Cancellations; }
 	[[nodiscard]] const FSpatialRevision& GetRetainedRevision() const noexcept { return Retained; }
 
 private:
@@ -47,6 +48,7 @@ private:
 	FSpatialRevision Retained;
 	std::array<FSpatialRay, FSpatialLimits::MaxRays> Rays;
 	std::size_t Count = 0;
+	std::size_t Cancellations = 0;
 	std::uint32_t Generation = 0;
 	bool bHasFinished = false;
 	bool bIsCancelled = false;

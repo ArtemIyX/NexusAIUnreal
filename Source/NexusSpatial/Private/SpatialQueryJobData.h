@@ -20,6 +20,9 @@ public:
 	FSpatialQueryStats Stats;
 
 private:
+	friend class FSpatialQueryServiceState;
+	[[nodiscard]] FSpatialReachabilityRequest BuildNavigationRequest() noexcept;
+	[[nodiscard]] ESpatialStatus AcceptNavigation(ESpatialStatus Status, std::span<const FSpatialPathResult> Results) noexcept;
 	[[nodiscard]] ESpatialStatus Generate() noexcept;
 	[[nodiscard]] ESpatialStatus CollectCover() noexcept;
 	[[nodiscard]] ESpatialStatus CollectRing() noexcept;
