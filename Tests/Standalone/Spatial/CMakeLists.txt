@@ -18,6 +18,7 @@ add_library(NexusSpatial STATIC
     "${spatial}/Private/SpatialGridAxis.cpp"
     "${spatial}/Private/SpatialNavSnapshot.cpp"
     "${spatial}/Private/SpatialPathContext.cpp"
+    "${spatial}/Private/SpatialProviderRevision.cpp"
     "${spatial}/Private/SpatialQueryCandidates.cpp"
     "${spatial}/Private/SpatialQueryDefinition.cpp"
     "${spatial}/Private/SpatialQueryDiagnostics.cpp"
@@ -47,6 +48,11 @@ target_compile_definitions(NexusSpatial PUBLIC NEXUSSPATIAL_API=)
 target_include_directories(NexusSpatial PUBLIC "${spatial}/Public")
 nexus_link_runtime_support(NexusSpatial PUBLIC)
 nexus_compile_without_exceptions(NexusSpatial)
+
+add_executable(SpatialProviderContractTest SpatialProviderContractTest.cpp)
+target_link_libraries(SpatialProviderContractTest PRIVATE NexusSpatial)
+nexus_compile_without_exceptions(SpatialProviderContractTest)
+add_test(NAME SpatialProviderContractTest COMMAND SpatialProviderContractTest)
 
 add_executable(SpatialProviderTest SpatialProviderTest.cpp SpatialFakeNav.cpp SpatialFakePhysics.cpp)
 target_link_libraries(SpatialProviderTest PRIVATE NexusSpatial)

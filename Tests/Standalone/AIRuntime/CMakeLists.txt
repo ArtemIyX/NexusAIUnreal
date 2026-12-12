@@ -18,7 +18,8 @@ add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${ru
     "${runtime}/Private/RuntimeUtilityProtocol.cpp" "${runtime}/Private/RuntimeUtilityCatalogState.cpp"
     "${runtime}/Private/RuntimeUtilityCommands.cpp" "${runtime}/Private/RuntimeUtilityCapture.cpp"
     "${runtime}/Private/UtilityClientSession.cpp" "${runtime}/Private/UtilityClientCommands.cpp"
-    "${runtime}/Private/UtilityClientReplies.cpp" "${runtime}/Private/UtilityClientCapture.cpp")
+    "${runtime}/Private/UtilityClientReplies.cpp" "${runtime}/Private/UtilityClientCapture.cpp"
+    "${runtime}/Private/RuntimeProviderData.cpp" "${runtime}/Private/RuntimeProviders.cpp")
 if(WIN32)
     target_sources(NexusAIRuntime PRIVATE "${runtime}/Private/RuntimeWorkerPlatformWindows.cpp")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -37,6 +38,7 @@ nexus_link_runtime_support(NexusAIRuntime PUBLIC)
 nexus_compile_without_exceptions(NexusAIRuntime)
 
 if(BUILD_TESTING)
+    include(RuntimeProviderAdmission.cmake)
     target_compile_definitions(NexusAIRuntime PUBLIC NEXUS_AI_RUNTIME_TEST_HOOKS=1)
     add_executable(RuntimeHarnessTest RuntimeHarnessTest.cpp)
     target_compile_features(RuntimeHarnessTest PRIVATE cxx_std_20)
@@ -105,6 +107,14 @@ if(BUILD_TESTING)
     foreach(shutdown_case hooks candidates replay destructor owned history adoption budget unrelated cycles nativefailure)
         add_test(NAME RuntimeShutdown_${shutdown_case} COMMAND RuntimeShutdownTest ${shutdown_case})
         set_tests_properties(RuntimeShutdown_${shutdown_case} PROPERTIES TIMEOUT 30)
+    endforeach()
+
+    add_executable(RuntimeProvidersTest RuntimeProvidersTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeProvidersTest PRIVATE NexusAIRuntime Threads::Threads)
+    target_include_directories(RuntimeProvidersTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeProvidersTest)
+    foreach(provider_case data reservation results replacement failures retention hot address)
+        add_test(NAME RuntimeProviders_${provider_case} COMMAND RuntimeProvidersTest ${provider_case})
     endforeach()
 
     add_executable(RuntimeUtilityEndpointTest RuntimeUtilityEndpointTest.cpp ../Utility/UtilityProfileFixture.cpp ../AITransport/TransportAllocationProbe.cpp)
