@@ -15,7 +15,10 @@ enum class ERuntimeStatus : std::uint8_t
 	OwnerConflict,
 	StaleOwner,
 	Busy,
-	GenerationExhausted
+	GenerationExhausted,
+	InvalidDelta,
+	TickOverflow,
+	CounterOverflow
 };
 
 enum class ERuntimeLifecycle : std::uint8_t

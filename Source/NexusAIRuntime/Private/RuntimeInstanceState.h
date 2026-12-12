@@ -21,6 +21,7 @@ struct FInstanceState
 {
 	FRuntimeConfig Config;
 	FRuntimeCapacity Capacity;
+	FRuntimeClock Clock;
 	RuntimeSupport::FBuffer<FInstanceAgentSlot> Agents;
 	RuntimeSupport::FBuffer<FInstanceStageSlot> Stages;
 };

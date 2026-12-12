@@ -1,6 +1,6 @@
 #pragma once
 
-#include "AIRuntime/RuntimeTypes.h"
+#include "AIRuntime/RuntimeClock.h"
 
 #include <cstdint>
 
@@ -11,6 +11,9 @@ struct FRuntimeConfig
 	std::uint64_t MaxAgents = 1024;
 	std::uint64_t MaxStages = 64;
 	std::uint64_t MaxReservedBytes = 64ULL * 1024 * 1024;
+	std::uint32_t RateNumerator = 70;
+	std::uint32_t RateDenominator = 1;
+	std::uint32_t MaxCatchUpSteps = 8;
 
 	bool operator==(const FRuntimeConfig&) const = default;
 };
@@ -32,6 +35,7 @@ struct FRuntimeObservation
 	FRuntimeConfig Config;
 	FRuntimeCapacity Capacity;
 	std::uint64_t Generation = 0;
+	FRuntimeClockObservation Clock;
 
 	bool operator==(const FRuntimeObservation&) const = default;
 };

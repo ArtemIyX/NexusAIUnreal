@@ -53,7 +53,8 @@ FRuntimeInstance::~FRuntimeInstance() noexcept = default;
 
 ERuntimeStatus FRuntimeInstance::Measure(const FRuntimeConfig& Config, FRuntimeCapacity& Out) noexcept
 {
-	if (Config.MaxStages == 0)
+	if (Config.MaxStages == 0 || FRuntimeClock::ValidateConfiguration(Config.RateNumerator, Config.RateDenominator,
+		Config.MaxCatchUpSteps) != ERuntimeStatus::Ready)
 	{
 		return ERuntimeStatus::InvalidConfiguration;
 	}
@@ -112,6 +113,11 @@ ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config) noexcept
 	}
 	Candidate->Config = Config;
 	Candidate->Capacity = Capacity;
+	const ERuntimeStatus ClockReady = Candidate->Clock.Prepare(Config.RateNumerator, Config.RateDenominator, Config.MaxCatchUpSteps);
+	if (ClockReady != ERuntimeStatus::Ready)
+	{
+		return ClockReady;
+	}
 	if ((Config.MaxAgents != 0 && !Candidate->Agents.TryResize(static_cast<std::size_t>(Config.MaxAgents)))
 		|| !Candidate->Stages.TryResize(static_cast<std::size_t>(Config.MaxStages)))
 	{
@@ -154,8 +160,52 @@ ERuntimeStatus FRuntimeInstance::ValidateOwner(FRuntimeOwner Owner) const noexce
 	{
 		return ERuntimeStatus::Busy;
 	}
-	return Lifecycle == ERuntimeLifecycle::Running && Owner.Instance == Identity && Owner.Epoch == Epoch
-		? ERuntimeStatus::Ready : ERuntimeStatus::StaleOwner;
+	return HasOwner(Owner) ? ERuntimeStatus::Ready : ERuntimeStatus::StaleOwner;
+}
+
+bool FRuntimeInstance::HasOwner(FRuntimeOwner Owner) const noexcept
+{
+	return Lifecycle == ERuntimeLifecycle::Running && Owner.Instance == Identity && Owner.Epoch == Epoch;
+}
+
+ERuntimeStatus FRuntimeInstance::Advance(FRuntimeOwner Owner, double DeltaSeconds, FRuntimeAdvanceResult& Out) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired())
+	{
+		return ERuntimeStatus::Busy;
+	}
+	return HasOwner(Owner) ? State->Clock.Advance(DeltaSeconds, Out) : ERuntimeStatus::StaleOwner;
+}
+
+ERuntimeStatus FRuntimeInstance::StepTicks(FRuntimeOwner Owner, std::uint64_t Count, FRuntimeAdvanceResult& Out) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired())
+	{
+		return ERuntimeStatus::Busy;
+	}
+	return HasOwner(Owner) ? State->Clock.StepTicks(Count, Out) : ERuntimeStatus::StaleOwner;
+}
+
+ERuntimeStatus FRuntimeInstance::Pause(FRuntimeOwner Owner) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired())
+	{
+		return ERuntimeStatus::Busy;
+	}
+	return HasOwner(Owner) ? State->Clock.Pause() : ERuntimeStatus::StaleOwner;
+}
+
+ERuntimeStatus FRuntimeInstance::Resume(FRuntimeOwner Owner) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired())
+	{
+		return ERuntimeStatus::Busy;
+	}
+	return HasOwner(Owner) ? State->Clock.Resume() : ERuntimeStatus::StaleOwner;
 }
 
 ERuntimeStatus FRuntimeInstance::Stop() noexcept
@@ -202,6 +252,7 @@ ERuntimeStatus FRuntimeInstance::TryObserve(FRuntimeObservation& Out) const noex
 	{
 		Candidate.Config = State->Config;
 		Candidate.Capacity = State->Capacity;
+		Candidate.Clock = State->Clock.Observe();
 	}
 	Out = Candidate;
 	return ERuntimeStatus::Ready;

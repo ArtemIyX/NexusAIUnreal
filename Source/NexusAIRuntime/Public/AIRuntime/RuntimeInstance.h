@@ -26,11 +26,17 @@ public:
 	[[nodiscard]] ERuntimeStatus Prepare(const FRuntimeConfig& Config) noexcept;
 	[[nodiscard]] ERuntimeStatus Start(FRuntimeOwner& Out) noexcept;
 	[[nodiscard]] ERuntimeStatus ValidateOwner(FRuntimeOwner Owner) const noexcept;
+	[[nodiscard]] ERuntimeStatus Advance(FRuntimeOwner Owner, double DeltaSeconds, FRuntimeAdvanceResult& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus StepTicks(FRuntimeOwner Owner, std::uint64_t Count, FRuntimeAdvanceResult& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus Pause(FRuntimeOwner Owner) noexcept;
+	[[nodiscard]] ERuntimeStatus Resume(FRuntimeOwner Owner) noexcept;
 	[[nodiscard]] ERuntimeStatus Stop() noexcept;
 	[[nodiscard]] ERuntimeStatus Reset() noexcept;
 	[[nodiscard]] ERuntimeStatus TryObserve(FRuntimeObservation& Out) const noexcept;
 
 private:
+	[[nodiscard]] bool HasOwner(FRuntimeOwner Owner) const noexcept;
+
 	RuntimeSupport::TUnique<FInstanceState> State;
 	const std::uint64_t Identity;
 	std::uint64_t Epoch = 0;
