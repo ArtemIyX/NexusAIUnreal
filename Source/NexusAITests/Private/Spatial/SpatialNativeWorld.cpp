@@ -1,0 +1,185 @@
+#include "SpatialNativeWorld.h"
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_RECAST
+#include "Spatial/NexusSpatialWorldSubsystem.h"
+#include "AI/NavigationSystemBase.h"
+#include "Components/BoxComponent.h"
+#include "Engine/CollisionProfile.h"
+#include "Engine/Engine.h"
+#include "GameFramework/Actor.h"
+#include "NavMesh/NavMeshBoundsVolume.h"
+#include "NavMesh/RecastNavMesh.h"
+#include "NavigationSystem.h"
+#include "Templates/UnrealTemplate.h"
+
+namespace Nexus::Spatial::Tests
+{
+FSpatialNativeWorld::~FSpatialNativeWorld()
+{
+	Stop();
+}
+
+bool FSpatialNativeWorld::Start()
+{
+	if (!GEngine || World)
+	{
+		return false;
+	}
+	const FWorldInitializationValues Init = FWorldInitializationValues()
+		.CreateNavigation(false).CreateAISystem(false).AllowAudioPlayback(false).RequiresHitProxies(false)
+		.ShouldSimulatePhysics(false).EnableTraceCollision(true).SetTransactional(false).CreateFXSystem(false);
+	World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Init);
+	if (!World)
+	{
+		return false;
+	}
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+	if (!BuildNavigation())
+	{
+		return false;
+	}
+	World->InitializeActorsForPlay(FURL{});
+	World->BeginPlay();
+	World->SetBegunPlay(true);
+	Host = World->GetSubsystem<UNexusSpatialWorldSubsystem>();
+	return Host != nullptr;
+}
+
+bool FSpatialNativeWorld::BuildNavigation()
+{
+	// Bootstrap transient geometry using the editor build path without changing the project's runtime generation policy.
+	const TGuardValue<decltype(World->WorldType), EWorldType::Type> Building(World->WorldType, EWorldType::Editor);
+	FNavigationSystem::AddNavigationSystemToWorld(*World, FNavigationSystemRunMode::EditorMode);
+	UNavigationSystemV1* Navigation = UNavigationSystemV1::GetCurrent(World);
+	AActor* Floor = World->SpawnActor<AActor>();
+	AActor* Wall = World->SpawnActor<AActor>();
+	AActor* Island = World->SpawnActor<AActor>();
+	ANavMeshBoundsVolume* Volume = World->SpawnActor<ANavMeshBoundsVolume>();
+	if (!Navigation || !Floor || !Wall || !Island || !Volume)
+	{
+		return false;
+	}
+	if (!AddBox(*Floor, FVector(0, 0, -20), FVector(900, 900, 20), true)
+		|| !AddBox(*Wall, FVector(0, 0, 110), FVector(15, 350, 110), true)
+		|| !AddBox(*Island, FVector(1350, 0, -20), FVector(160, 160, 20), true)
+		|| !AddBox(*Volume, FVector(0), FVector(1600, 1000, 280), false))
+	{
+		return false;
+	}
+	Navigation->OnNavigationBoundsUpdated(Volume);
+	constexpr float SetupDeltaSeconds = 1.0F / 60.0F;
+	Navigation->Tick(SetupDeltaSeconds);
+	Navigation->Build();
+	Mesh = Cast<ARecastNavMesh>(Navigation->GetDefaultNavDataInstance(FNavigationSystem::DontCreate));
+	return Mesh && Mesh->GetNavMeshTilesCount() != 0;
+}
+
+bool FSpatialNativeWorld::ReplaceNavigation()
+{
+	if (!World || !Mesh)
+	{
+		return false;
+	}
+	const TGuardValue<decltype(World->WorldType), EWorldType::Type> Building(World->WorldType, EWorldType::Editor);
+	UNavigationSystemV1* Navigation = UNavigationSystemV1::GetCurrent(World);
+	if (!Navigation || !World->DestroyActor(Mesh, true))
+	{
+		return false;
+	}
+	Navigation->Build();
+	Mesh = Cast<ARecastNavMesh>(Navigation->GetDefaultNavDataInstance(FNavigationSystem::DontCreate));
+	return IsValid(Mesh) && Mesh->GetNavMeshTilesCount() != 0;
+}
+
+bool FSpatialNativeWorld::AddBox(AActor& Actor, const FVector& Position, const FVector& Extent, bool bIsObstacle)
+{
+	UBoxComponent* Box = NewObject<UBoxComponent>(&Actor);
+	if (!Box)
+	{
+		return false;
+	}
+	Box->SetBoxExtent(Extent);
+	Box->SetMobility(EComponentMobility::Static);
+	Box->SetCanEverAffectNavigation(bIsObstacle);
+	Box->SetCollisionProfileName(
+		bIsObstacle ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
+	if (bIsObstacle)
+	{
+		Actor.SetRootComponent(Box);
+		Box->SetWorldLocation(Position);
+	}
+	else
+	{
+		Box->SetupAttachment(Actor.GetRootComponent());
+	}
+	Actor.AddInstanceComponent(Box);
+	Box->RegisterComponent();
+	FNavigationSystem::UpdateComponentData(*Box);
+	return true;
+}
+
+bool FSpatialNativeWorld::FindWallTile(FIntPoint& OutXY) const
+{
+	const FVector NearWall(-120, 110, 30);
+	return Mesh && Mesh->GetNavMeshTileXY(NearWall, OutXY.X, OutXY.Y) && GetTileId(OutXY) != 0;
+}
+
+std::uint64_t FSpatialNativeWorld::GetTileId(const FIntPoint& XY) const
+{
+	TArray<FNavTileRef> Tiles;
+	Mesh->GetNavMeshTilesAt(XY.X, XY.Y, Tiles);
+	for (FNavTileRef Tile : Tiles)
+	{
+		if (Tile.IsValid())
+		{
+			return static_cast<std::uint64_t>(Tile);
+		}
+	}
+	return 0;
+}
+
+void FSpatialNativeWorld::Step(int32 Count)
+{
+	constexpr float StepSeconds = 1.0F / 60.0F;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		World->Tick(LEVELTICK_All, StepSeconds);
+	}
+}
+
+void FSpatialNativeWorld::TrackPhysics(const RuntimeSupport::TShared<INexusSpatialPhysicsProvider>& Provider)
+{
+	ProbedPhysics = Provider;
+	PhysicsPump = FWorldDelegates::OnWorldPreActorTick.AddRaw(this, &FSpatialNativeWorld::PumpPhysics);
+}
+
+void FSpatialNativeWorld::PumpPhysics(UWorld* TickingWorld, ELevelTick, float)
+{
+	if (TickingWorld == World && ProbedPhysics && !bIsPhysicsPumpPaused)
+	{
+		ProbedPhysics->Pump();
+	}
+}
+
+void FSpatialNativeWorld::Stop()
+{
+	if (!World)
+	{
+		return;
+	}
+	if (PhysicsPump.IsValid())
+	{
+		FWorldDelegates::OnWorldPreActorTick.Remove(PhysicsPump);
+		PhysicsPump.Reset();
+		ProbedPhysics->BeginShutdown();
+		ProbedPhysics.reset();
+	}
+	World->EndPlay(EEndPlayReason::Quit);
+	World->DestroyWorld(false);
+	GEngine->DestroyWorldContext(World);
+	World = nullptr;
+	Mesh = nullptr;
+	Host = nullptr;
+}
+}
+#endif

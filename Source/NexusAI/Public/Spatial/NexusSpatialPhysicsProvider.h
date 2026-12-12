@@ -7,6 +7,9 @@ namespace Nexus::Spatial
 class INexusSpatialPhysicsProvider : public IPhysicsQuery
 {
 public:
+	// A non-null revision admits only that tile revision. Null retires the tile. Rejects preserve prior state.
+	[[nodiscard]] virtual ESpatialStatus SetTileRevision(const FSpatialTileKey& Key, const FSpatialRevision* Current) noexcept = 0;
+
 	// Called on the game thread every world tick, independently of new job admission.
 	virtual void Pump() noexcept = 0;
 
