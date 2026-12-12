@@ -47,6 +47,7 @@ struct FRuntimeRequestView
 	std::uint32_t SnapshotSchema = 0;
 	std::uint64_t SnapshotRevision = 0;
 	std::span<const std::byte> SnapshotBytes;
+	std::uint32_t ReplyCapacity = 0;
 };
 
 enum class EAdmissionBoundary : std::uint8_t

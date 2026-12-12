@@ -29,7 +29,7 @@ struct FRuntimeConfig
 
 // Payload reservations include state, prepared buffers, scheduler and stage-reported storage.
 // Core allocator/shared-control metadata and the caller-owned instance are excluded.
-// UtilityBytes includes service storage and lease holders; caller-prepared immutable profile payloads remain external.
+// UtilityBytes includes service storage, catalog metadata and its full configured retained-profile byte reservation.
 // An adopted registry includes its full reported Transport reservation plus its wrapper object.
 struct FRuntimeCapacity
 {

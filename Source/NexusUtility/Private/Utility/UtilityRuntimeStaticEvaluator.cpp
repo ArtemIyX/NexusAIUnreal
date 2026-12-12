@@ -7,7 +7,7 @@
 
 namespace Nexus::Utility
 {
-void FUtilityRuntimeBindings::PrepareStaticEvaluator(const FUtilityCookedProfile& Profile)
+void FUtilityRuntimeBindings::PrepareStaticEvaluator(const FUtilityCookedProfile& Profile) noexcept
 {
 	const std::span<const FUtilityProfileOption> Options = Profile.GetOptions();
 	for (const FUtilityProfileOption& Option : Options)

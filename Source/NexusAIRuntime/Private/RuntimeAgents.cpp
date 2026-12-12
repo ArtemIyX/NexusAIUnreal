@@ -62,6 +62,18 @@ void FInstanceState::CommitAgent(std::size_t Index, FAgentRegistration Registrat
 	Out = {FAgentHandle(OwnerIdentity, DirectoryEpoch, static_cast<std::uint32_t>(Index), Slot.Generation), Slot.Key};
 }
 
+void FInstanceState::RemoveConnectionAgents(FAgentSourceKey Source) noexcept
+{
+	for (std::size_t Index = 0; Index < Agents.size(); ++Index)
+	{
+		auto& Slot = Agents[Index];
+		if (Slot.bOccupied && Slot.bConnectionOwned && Slot.Key.Source == Source)
+		{
+			static_cast<void>(RemoveAgent(FAgentHandle(OwnerIdentity, DirectoryEpoch, static_cast<std::uint32_t>(Index), Slot.Generation)));
+		}
+	}
+}
+
 ERuntimeStatus FInstanceState::FindUtility(FAgentHandle Handle, std::size_t& Out) const noexcept
 {
 	if (!Utility) { return ERuntimeStatus::UtilityDisabled; }
@@ -78,11 +90,18 @@ ERuntimeStatus FInstanceState::RemoveAgent(FAgentHandle Handle) noexcept
 	std::size_t Index = 0;
 	const ERuntimeStatus Status = FindAgent(Handle, Index);
 	if (Status != ERuntimeStatus::Ready) { return Status; }
+	RemoveAgentAt(Index);
+	return ERuntimeStatus::Ready;
+}
+
+void FInstanceState::RemoveAgentAt(std::size_t Index) noexcept
+{
 	FInstanceAgentSlot& Slot = Agents[Index];
 	if (Slot.bUtility) { Utility->Remove(Index); }
 	Slot.Key = {};
 	Slot.bOccupied = false;
 	Slot.bUtility = false;
+	Slot.bConnectionOwned = false;
 	if (Slot.Generation == std::numeric_limits<std::uint64_t>::max())
 	{
 		Slot.bRetired = true;
@@ -91,6 +110,5 @@ ERuntimeStatus FInstanceState::RemoveAgent(FAgentHandle Handle) noexcept
 	{
 		++Slot.Generation;
 	}
-	return ERuntimeStatus::Ready;
 }
 }

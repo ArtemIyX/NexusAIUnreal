@@ -5,7 +5,18 @@
 
 namespace Nexus::Utility
 {
-FUtilityProfileError FUtilityRuntimeBindings::PrepareLayout(std::span<const FUtilityProfileFact> Facts)
+std::size_t FUtilityRuntimeBindings::GetPreparedStorageBytes() const noexcept
+{
+	std::size_t Bytes = sizeof(*this) + Layout.GetPreparedStorageBytes() - sizeof(Layout)
+		+ StaticEvaluator.GetPreparedStorageBytes() - sizeof(StaticEvaluator);
+	for (const ConditionVM::FConditionProgram& Program : Programs)
+	{
+		Bytes += Program.GetPreparedStorageBytes() - sizeof(Program);
+	}
+	return Bytes;
+}
+
+FUtilityProfileError FUtilityRuntimeBindings::PrepareLayout(std::span<const FUtilityProfileFact> Facts) noexcept
 {
 	using namespace Blackboard;
 	if (Facts.size() > FUtilityProfileLimits::MaxFacts)
@@ -34,14 +45,17 @@ FUtilityProfileError FUtilityRuntimeBindings::PrepareLayout(std::span<const FUti
 		++Count;
 	}
 	const FBlackboardLayoutDefinition Definition{EBlackboardKind::Agent, std::span{Definitions}.first(Count)};
-	if (Layout.Prepare(Definition).Error != EBlackboardLayoutError::None)
+	const EBlackboardLayoutError Error = Layout.Prepare(Definition).Error;
+	if (Error != EBlackboardLayoutError::None)
 	{
-		return {EUtilityProfileStatus::InvalidLayout};
+		return {Error == EBlackboardLayoutError::AllocationFailure ? EUtilityProfileStatus::AllocationFailure
+			: Error == EBlackboardLayoutError::CapacityExceeded ? EUtilityProfileStatus::CountLimit
+			: EUtilityProfileStatus::InvalidLayout};
 	}
 	return {};
 }
 
-FUtilityProfileError FUtilityRuntimeBindings::Bind(const FUtilityCookedProfile& Profile)
+FUtilityProfileError FUtilityRuntimeBindings::Bind(const FUtilityCookedProfile& Profile) noexcept
 {
 	const std::span<const FUtilityProfileFact> Facts = Profile.GetFacts();
 	for (FUtilityIndex Index = 0; Index < Facts.size(); ++Index)
@@ -90,7 +104,7 @@ bool FUtilityRuntimeBindings::BindFact(FUtilityIndex Index, const FUtilityProfil
 	return false;
 }
 
-FUtilityProfileError FUtilityRuntimeBindings::BindGate(FUtilityIndex Index, const FUtilityCookedProfile& Profile)
+FUtilityProfileError FUtilityRuntimeBindings::BindGate(FUtilityIndex Index, const FUtilityCookedProfile& Profile) noexcept
 {
 	using namespace ConditionVM;
 	const FUtilityProfileOption& Option = Profile.GetOptions()[Index];
@@ -117,9 +131,11 @@ FUtilityProfileError FUtilityRuntimeBindings::BindGate(FUtilityIndex Index, cons
 	Code.Opcode(EConditionOpcode::Return);
 	const FConditionProgramDefinition Definition{FConditionAbi::Version, EConditionResultKind::Bool, Code.GetBytes(),
 		Layout.GetHash()};
-	if (Programs[Index].Prepare(Definition, {.Agent = &Layout}).Error != EConditionPrepareError::None)
+	const EConditionPrepareError Error = Programs[Index].Prepare(Definition, {.Agent = &Layout}).Error;
+	if (Error != EConditionPrepareError::None)
 	{
-		return {EUtilityProfileStatus::InvalidGate, Option.Id};
+		return {Error == EConditionPrepareError::AllocationFailure ? EUtilityProfileStatus::AllocationFailure
+			: EUtilityProfileStatus::InvalidGate, Option.Id};
 	}
 	return {};
 }

@@ -191,6 +191,14 @@ void FInstanceState::RunTicks(FRuntimeAdvanceResult& Result) noexcept
 				}
 				continue;
 			}
+			if (Utility && Slot.Definition.Id == UtilityStageId
+				&& (Observation.ExecutionCount == UINT64_MAX || Observation.Publication.Revision == UINT64_MAX))
+			{
+				Observation.LastStatus = ERuntimeStatus::CounterOverflow;
+				Slot.FirstEligible = Due;
+				RecordFailure(Result, ERuntimeStatus::CounterOverflow);
+				continue;
+			}
 			Slot.bPublished = false;
 			Slot.PendingBytes = 0;
 			Slot.PublishStatus = ERuntimeStatus::Ready;
@@ -198,6 +206,11 @@ void FInstanceState::RunTicks(FRuntimeAdvanceResult& Result) noexcept
 			Admission.PrepareStage(Slot.Definition.Id, Tick);
 			FStageContext Context(*this, Index, Tick);
 			ERuntimeStatus Status = Slot.Stage->Execute(Context);
+			if (Utility && Slot.Definition.Id == UtilityStageId)
+			{
+				Result.UtilityFailures += Utility->Frame.Failures;
+				if (Utility->Frame.Failures != 0 && Result.FirstFailure == ERuntimeStatus::Ready) { Result.FirstFailure = ERuntimeStatus::UtilityFailure; }
+			}
 			if (Status == ERuntimeStatus::Ready)
 			{
 				Status = Slot.PublishStatus;

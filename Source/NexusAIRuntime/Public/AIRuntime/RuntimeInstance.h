@@ -2,6 +2,7 @@
 
 #include "AIRuntime/RuntimeApi.h"
 #include "AIRuntime/RuntimeConfig.h"
+#include "AIRuntime/RuntimeUtilityReplay.h"
 #include "AIRuntime/RuntimeStage.h"
 #include "NexusRuntimeSupport/FallibleOwner.h"
 
@@ -58,6 +59,17 @@ public:
 	// Reads allow current manual ownership (paused/running) or stopped history ownership. Hosts use copied stage output/endpoint replies.
 	[[nodiscard]] ERuntimeStatus ReadUtilityObservation(FRuntimeOwner Owner, FAgentHandle Handle, FUtilityServiceAgentObservation& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyUtilityHistory(FRuntimeOwner Owner, FAgentHandle Handle, std::span<FUtilityDecisionRecord> Records, std::size_t& OutCount) const noexcept;
+
+	[[nodiscard]] ERuntimeStatus AcquireUtilityPublisher(FRuntimeOwner Owner, FUtilityRevisionPublisher& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus BeginUtilityRecording(FRuntimeOwner Owner) noexcept;
+	[[nodiscard]] ERuntimeStatus ReadUtilityReplaySetup(FRuntimeOwner Owner, FUtilityReplaySetup& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopyUtilityCatalogVisibility(FRuntimeOwner Owner, std::span<FUtilityCatalogVisibility> Out, std::size_t& OutCount) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopyUtilityCatalogRevision(FRuntimeOwner Owner, std::uint32_t Index, std::span<std::byte> Bytes,
+		FUtilityRevisionKey& OutKey, std::size_t& OutWritten) const noexcept;
+	// Complete empty-directory tick-zero session only. Manifest order and catalog visibility are recorded domain inputs.
+	[[nodiscard]] ERuntimeStatus PrepareUtilityReplay(FRuntimeOwner Owner, const FUtilityReplaySetup& Setup,
+		std::span<const FUtilityReplayRevisionView> Manifest, std::span<const FUtilityCatalogVisibility> Visibility,
+		std::span<const FAdmissionReplayRecord> Records, std::span<const FAdmissionControlRecord> Controls = {}) noexcept;
 
 	// Manual paused control transfer only. Caller relinquishes all raw control aliases on success.
 	// Owned transport shuts down permanently at Stop; restart requires fresh Prepare. Legacy unowned restart is unchanged.

@@ -19,5 +19,7 @@ enum class EBlackboardLayoutError : std::uint8_t
 	NonFiniteDefault,
 	InvalidWriter,
 	StrideTooLarge,
+	AllocationFailure,
+	CapacityExceeded,
 };
 }

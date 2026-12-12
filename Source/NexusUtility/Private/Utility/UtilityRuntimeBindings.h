@@ -14,8 +14,8 @@ class FUtilityRuntimeBindings
 public:
 	FUtilityRuntimeBindings() noexcept = default;
 
-	[[nodiscard]] FUtilityProfileError PrepareLayout(std::span<const FUtilityProfileFact> Facts);
-	[[nodiscard]] FUtilityProfileError Bind(const FUtilityCookedProfile& Profile);
+	[[nodiscard]] FUtilityProfileError PrepareLayout(std::span<const FUtilityProfileFact> Facts) noexcept;
+	[[nodiscard]] FUtilityProfileError Bind(const FUtilityCookedProfile& Profile) noexcept;
 
 	[[nodiscard]] bool WriteFact(Blackboard::FBlackboardBoard& Board, FUtilityIndex Index,
 		const FUtilityProfileFact& Fact, double Value) const noexcept;
@@ -24,18 +24,20 @@ public:
 	[[nodiscard]] FUtilityProfileError EvaluateGates(const FUtilityCookedProfile& Profile,
 		const FUtilityFactSnapshot& Agent, const FUtilityFactSnapshot* Target, std::span<std::uint8_t> Out) const noexcept;
 
-	void PrepareStaticEvaluator(const FUtilityCookedProfile& Profile);
+	void PrepareStaticEvaluator(const FUtilityCookedProfile& Profile) noexcept;
 	[[nodiscard]] const FUtilityPreparedProfile* GetStaticEvaluator() const noexcept
 	{
 		return bHasStaticEvaluator ? &StaticEvaluator : nullptr;
 	}
+
+	[[nodiscard]] std::size_t GetPreparedStorageBytes() const noexcept;
 
 	Blackboard::FBlackboardLayout Layout;
 
 private:
 	[[nodiscard]] FUtilityProfileError SetBoardFacts(Blackboard::FBlackboardBoard& Board, const FUtilityCookedProfile& Profile,
 		const FUtilityFactSnapshot& Agent, const FUtilityFactSnapshot* Target) const noexcept;
-	[[nodiscard]] FUtilityProfileError BindGate(FUtilityIndex Index, const FUtilityCookedProfile& Profile);
+	[[nodiscard]] FUtilityProfileError BindGate(FUtilityIndex Index, const FUtilityCookedProfile& Profile) noexcept;
 	[[nodiscard]] bool BindFact(FUtilityIndex Index, const FUtilityProfileFact& Fact) noexcept;
 	[[nodiscard]] static Blackboard::FBlackboardWriterId WriterFor(EUtilityFactSource Source) noexcept;
 	[[nodiscard]] static Blackboard::FBlackboardDefaultValue DefaultFor(const FUtilityProfileFact& Fact) noexcept;

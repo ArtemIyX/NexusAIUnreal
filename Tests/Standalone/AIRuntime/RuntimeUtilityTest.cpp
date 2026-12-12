@@ -314,8 +314,7 @@ bool Capacity()
 		FUtilityServiceAgentObservation Observation;
 		REQUIRE(Instance.ReadUtilityObservation(Owner, Agent.Handle, Observation) == ERuntimeStatus::Ready && Observation.Agent.EvaluationCount == 1);
 		REQUIRE(Instance.RemoveAgent(Owner, Agent.Handle) == ERuntimeStatus::StaleOwner);
-		REQUIRE(Instance.Start(Owner) == ERuntimeStatus::Ready && Instance.RemoveAgent(Owner, Agent.Handle) == ERuntimeStatus::Ready
-			&& Instance.Stop() == ERuntimeStatus::Ready);
+		REQUIRE(Instance.Start(Owner) == ERuntimeStatus::InvalidTransition && Instance.Prepare(Config()) == ERuntimeStatus::Ready);
 	}
 	return true;
 }

@@ -1,6 +1,9 @@
 #pragma once
 
 #include "AIRuntime/RuntimeUtility.h"
+#include "AIRuntime/RuntimeUtilityReplay.h"
+#include "AIRuntime/RuntimeUtilityProtocol.h"
+#include "RuntimeUtilityCatalogState.h"
 #include "AIRuntime/RuntimeStage.h"
 #include "Utility/UtilityAgentKernel.h"
 #include "Utility/UtilityRuntimeEvaluator.h"
@@ -14,6 +17,20 @@ namespace Nexus::AIRuntime
 {
 struct FInstanceState;
 struct FRuntimeConfig;
+[[nodiscard]] inline ERuntimeStatus PublicationStatus(EUtilityPublicationStatus Status) noexcept
+{
+	switch (Status)
+	{
+		case EUtilityPublicationStatus::Ready: return ERuntimeStatus::Ready;
+		case EUtilityPublicationStatus::Busy: return ERuntimeStatus::Busy;
+		case EUtilityPublicationStatus::AllocationFailure: return ERuntimeStatus::AllocationFailure;
+		case EUtilityPublicationStatus::Full:
+		case EUtilityPublicationStatus::ByteCapacity: return ERuntimeStatus::CapacityExceeded;
+		case EUtilityPublicationStatus::Closed: return ERuntimeStatus::InvalidTransition;
+		case EUtilityPublicationStatus::NotPrepared: return ERuntimeStatus::NotPrepared;
+		default: return ERuntimeStatus::UtilityFailure;
+	}
+}
 
 struct FRuntimeUtilitySlot
 {
@@ -26,6 +43,7 @@ struct FRuntimeUtilitySlot
 	std::uint32_t HistoryStart = 0;
 	std::uint32_t HistoryCount = 0;
 	bool bFar = false;
+	FUtilityDecisionRecord LastDecision;
 };
 
 struct FRuntimeUtilityState
@@ -34,9 +52,23 @@ struct FRuntimeUtilityState
 	[[nodiscard]] ERuntimeStatus Prepare(const FRuntimeConfig& Config, std::uint64_t Bytes) noexcept;
 	[[nodiscard]] ERuntimeStatus Execute(FInstanceState& State, std::uint64_t Tick) noexcept;
 	void Remove(std::size_t Index) noexcept;
+	void CaptureCatalog(std::uint64_t Tick) noexcept;
+	[[nodiscard]] ERuntimeStatus ApplyCommands(FInstanceState& State, FStageContext& Context) noexcept;
+	[[nodiscard]] ERuntimeStatus CompleteCommands(FInstanceState& State, FStageContext& Context) noexcept;
+	RuntimeSupport::TShared<FUtilityCatalogState> Catalog;
+	RuntimeSupport::FBuffer<FUtilityCatalogVisibility> Visibility;
+	FUtilityReplaySetup Setup;
+	std::uint32_t VisibilityCount = 0;
+	std::uint32_t VisiblePrefix = 0;
+	std::uint32_t ReplayVisibility = 0;
+	enum class EMode : std::uint8_t { Manual, Recording, Replay };
+	EMode Mode = EMode::Manual;
+	[[nodiscard]] bool IsManaged() const noexcept { return Mode != EMode::Manual; }
+
 	RuntimeSupport::FBuffer<FRuntimeUtilitySlot> Slots;
 	RuntimeSupport::FBuffer<FUtilityDecisionRecord> History;
 	RuntimeSupport::FBuffer<std::size_t> Indices;
+	RuntimeSupport::FBuffer<FUtilityCommandReply> CommandReplies;
 	RuntimeSupport::FBuffer<Scheduler::FSchedulerRequest> Requests;
 	RuntimeSupport::FBuffer<Scheduler::FSchedulerDecision> Decisions;
 	Utility::FUtilityRuntimeEvaluator Evaluator;

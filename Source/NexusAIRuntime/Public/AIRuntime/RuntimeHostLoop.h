@@ -53,6 +53,12 @@ public:
 	[[nodiscard]] ERuntimeStatus ReadStageObservation(std::uint64_t Id, FStageObservation& Out) const noexcept { return Session.ReadStageObservation(Id, Out); }
 	[[nodiscard]] ERuntimeStatus CopyStagePublication(std::uint64_t Id, std::span<std::byte> Bytes, FStagePublication& Out) const noexcept
 	{ return Session.CopyStagePublication(Id, Bytes, Out); }
+	[[nodiscard]] ERuntimeStatus ReadUtilityReplaySetup(FUtilityReplaySetup& Out) const noexcept
+	{ return Session.ReadUtilityReplaySetup(Out); }
+	[[nodiscard]] ERuntimeStatus CopyUtilityCatalogVisibility(std::span<FUtilityCatalogVisibility> Out, std::size_t& OutCount) const noexcept
+	{ return Session.CopyUtilityCatalogVisibility(Out, OutCount); }
+	[[nodiscard]] ERuntimeStatus CopyUtilityCatalogRevision(std::uint32_t Index, std::span<std::byte> Bytes, FUtilityRevisionKey& OutKey, std::size_t& OutWritten) const noexcept
+	{ return Session.CopyUtilityCatalogRevision(Index, Bytes, OutKey, OutWritten); }
 	[[nodiscard]] ERuntimeStatus TryExtractAdmissionTrace(std::uint64_t Source, FAdmissionTraceBuffers Buffers, FAdmissionTraceRecord& Out) noexcept
 	{ return Session.TryExtractAdmissionTrace(Source, Buffers, Out); }
 	[[nodiscard]] ERuntimeStatus TryExtractAdmissionControl(FAdmissionControlRecord& Out) noexcept { return Session.TryExtractAdmissionControl(Out); }

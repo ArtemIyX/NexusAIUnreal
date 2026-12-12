@@ -2,6 +2,7 @@
 
 #include "AIRuntime/RuntimeApi.h"
 #include "AIRuntime/RuntimeAgents.h"
+#include "AIRuntime/RuntimeUtilityCatalog.h"
 #include "AIRuntime/RuntimeTypes.h"
 #include "Utility/UtilityAgentObservation.h"
 #include "Utility/UtilityRuntimeProfile.h"
@@ -22,6 +23,7 @@ struct FRuntimeUtilityConfig
 	std::uint64_t NearPeriodTicks = 10;
 	std::uint64_t FarPeriodTicks = 70;
 	std::uint32_t HistoryPerAgent = 8;
+	FUtilityCatalogConfig Catalog;
 	bool operator==(const FRuntimeUtilityConfig&) const = default;
 };
 struct FUtilityServiceStatus
@@ -30,7 +32,7 @@ struct FUtilityServiceStatus
 	Utility::FUtilityProfileError Detail;
 	[[nodiscard]] explicit operator bool() const noexcept { return Status != ERuntimeStatus::Ready; }
 };
-// Profiles are prepared by the caller; their payload/program storage is external to UtilityBytes.
+// Profiles are prepared by the caller; canonical catalog leases account for all retained payload/program storage.
 struct FUtilityAgentDefinition
 {
 	Utility::FUtilityRuntimeProfileLease Profile;

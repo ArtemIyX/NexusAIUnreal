@@ -7,5 +7,6 @@ public class NexusBlackboard : ModuleRules
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         CppStandard = CppStandardVersion.Cpp20;
         PrivateDependencyModuleNames.Add("Core");
+        PublicDependencyModuleNames.Add("NexusRuntimeSupport");
     }
 }

@@ -4,6 +4,9 @@
 #include "RuntimeInstanceState.h"
 
 #include <algorithm>
+#if defined(NEXUS_AI_RUNTIME_TEST_HOOKS)
+#include <thread>
+#endif
 #include <cstring>
 #include <tuple>
 #include <utility>
@@ -361,7 +364,16 @@ void FRuntimeAdmissionState::Intake(FInstanceState* Instance, std::size_t Stream
 void FRuntimeAdmissionState::BeginTick(FInstanceState& Instance, std::uint64_t Tick) noexcept
 {
 	if (Replay) { Replay->Inject(*this, Instance, Tick); }
+#if defined(NEXUS_AI_RUNTIME_TEST_HOOKS)
+	if (Instance.TestCutoffGate.load(std::memory_order_acquire) == 1)
+	{
+		Instance.TestCutoffGate.store(2, std::memory_order_release);
+		while (Instance.TestCutoffGate.load(std::memory_order_acquire) != 3) { std::this_thread::yield(); }
+	}
+#endif
 	CaptureAll(Tick);
+	// Request cutoff acquire precedes catalog acquire so Publish-ready then enqueue cannot observe an older prefix.
+	if (Instance.Utility) { Instance.Utility->CaptureCatalog(Tick); }
 	for (std::size_t Index = 0; Index < Streams.size(); ++Index)
 	{
 		if (Streams[Index].bAttached && !Streams[Index].bClosed) { ApplyControls(Index, Tick); }
@@ -379,6 +391,7 @@ void FRuntimeAdmissionState::BeginTick(FInstanceState& Instance, std::uint64_t T
 				if (Recorded != ERuntimeStatus::Ready) { ++Observation.TransportFailures; }
 			}
 			if (Stream.Writer.DrainAndClose(ERequestOutcome::Disconnected, Tick) != ETransportStatus::Success) { ++Observation.TransportFailures; }
+			Instance.RemoveConnectionAgents({Stream.Binding.Requester.Id, Stream.Binding.Requester.Generation, Stream.Binding.Pair.Generation});
 			Stream.bClosed = true;
 			Stream.Reader = {};
 			Stream.Writer = {};
@@ -429,7 +442,8 @@ void FRuntimeAdmissionState::PrepareStage(std::uint64_t Stage, std::uint64_t Tic
 		FRequestSnapshotView Snapshot;
 		if (Item.Request.GetSnapshotView(Snapshot) != ETransportStatus::Success) { IntentStatus = ERuntimeStatus::AdmissionFailure; continue; }
 		Views[ViewCount] = {Item.Key, Metadata.TargetTick, Item.EffectiveTick, Item.IntakeTick, Metadata.Schema, Item.Request.GetPayload(),
-			Snapshot.bPresent, Snapshot.Schema, Snapshot.Key.Revision, Snapshot.Bytes};
+			Snapshot.bPresent, Snapshot.Schema, Snapshot.Key.Revision, Snapshot.Bytes,
+			static_cast<std::uint32_t>(Streams[Index / Config.MaxPendingPerStream].Writer.GetLimits().MaxReplyBytes)};
 		ViewPending[ViewCount++] = Index;
 	}
 }
@@ -500,7 +514,7 @@ void FRuntimeAdmissionState::CloseIngress() noexcept
 	for (std::size_t Index = 0; Index < Streams.size(); ++Index) { if (Streams[Index].bAttached && !Streams[Index].bClosed) { Streams[Index].Writer.RequestClose(); } }
 }
 
-ERuntimeStatus FRuntimeAdmissionState::DrainForStop(std::uint64_t Tick, bool bRecordControl) noexcept
+ERuntimeStatus FRuntimeAdmissionState::DrainForStop(FInstanceState& Instance, std::uint64_t Tick, bool bRecordControl) noexcept
 {
 	const std::uint64_t PreviousFailures = Observation.TransportFailures;
 	bCaptured = false;
@@ -512,6 +526,7 @@ ERuntimeStatus FRuntimeAdmissionState::DrainForStop(std::uint64_t Tick, bool bRe
 		ApplyControls(Index, Tick);
 		Intake(nullptr, Index, Tick, true, ERequestOutcome::Stopped, EAdmissionBoundary::AfterTickStop);
 		if (Stream.Writer.DrainAndClose(ERequestOutcome::Stopped, Tick) != ETransportStatus::Success) { ++Observation.TransportFailures; }
+		Instance.RemoveConnectionAgents({Stream.Binding.Requester.Id, Stream.Binding.Requester.Generation, Stream.Binding.Pair.Generation});
 		Stream.bClosed = true;
 		Stream.Reader = {};
 		Stream.Writer = {};
@@ -523,7 +538,7 @@ ERuntimeStatus FRuntimeAdmissionState::DrainForStop(std::uint64_t Tick, bool bRe
 	return Observation.TransportFailures == PreviousFailures ? ERuntimeStatus::Ready : ERuntimeStatus::AdmissionFailure;
 }
 
-ERuntimeStatus FRuntimeAdmissionState::Detach(std::uint64_t Source, std::uint64_t Tick, bool bRecordControl) noexcept
+ERuntimeStatus FRuntimeAdmissionState::Detach(FInstanceState& Instance, std::uint64_t Source, std::uint64_t Tick, bool bRecordControl) noexcept
 {
 	for (std::size_t Index = 0; Index < Streams.size(); ++Index)
 	{
@@ -535,6 +550,7 @@ ERuntimeStatus FRuntimeAdmissionState::Detach(std::uint64_t Source, std::uint64_
 			ApplyControls(Index, Tick);
 			Intake(nullptr, Index, Tick, true, ERequestOutcome::Disconnected, EAdmissionBoundary::AfterTickClose);
 			static_cast<void>(Stream.Writer.DrainAndClose(ERequestOutcome::Disconnected, Tick));
+			Instance.RemoveConnectionAgents({Stream.Binding.Requester.Id, Stream.Binding.Requester.Generation, Stream.Binding.Pair.Generation});
 			Stream.bClosed = true;
 			Stream.Reader = {};
 			Stream.Writer = {};

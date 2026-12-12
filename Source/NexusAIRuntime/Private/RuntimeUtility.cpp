@@ -90,6 +90,8 @@ ERuntimeStatus FRuntimeUtilityState::Measure(const FRuntimeConfig& Config, std::
 	}
 	constexpr std::uint64_t MaxAgents = std::numeric_limits<std::uint32_t>::max() / Utility::FUtilityRuntimeEvaluator::MaxRows;
 	if (Config.MaxAgents > MaxAgents) { return ERuntimeStatus::CapacityExceeded; }
+	std::uint64_t CatalogBytes = 0;
+	if (FUtilityCatalogState::Measure(Config.Utility.Catalog, CatalogBytes) != EUtilityPublicationStatus::Ready) { return ERuntimeStatus::InvalidConfiguration; }
 	std::uint64_t Total = sizeof(FRuntimeUtilityState);
 	if (Total > Budget) { return ERuntimeStatus::CapacityExceeded; }
 	auto Add = [&](std::uint64_t Count, std::uint64_t Size)
@@ -98,7 +100,9 @@ ERuntimeStatus FRuntimeUtilityState::Measure(const FRuntimeConfig& Config, std::
 		Total += Count * Size;
 		return true;
 	};
-	if (!Add(Config.MaxAgents, sizeof(FRuntimeUtilitySlot) + sizeof(std::size_t)
+	if (!Add(1, CatalogBytes) || !Add(Config.Utility.Catalog.MaxRevisions, sizeof(FUtilityCatalogVisibility))
+		|| !Add(static_cast<std::uint64_t>(Config.Admission.MaxStreams) * Config.Admission.MaxPendingPerStream, sizeof(FUtilityCommandReply))
+		|| !Add(Config.MaxAgents, sizeof(FRuntimeUtilitySlot) + sizeof(std::size_t)
 		+ sizeof(Scheduler::FSchedulerRequest) + sizeof(Scheduler::FSchedulerDecision))
 		|| !Add(Config.MaxAgents, static_cast<std::uint64_t>(Config.Utility.HistoryPerAgent) * sizeof(FUtilityDecisionRecord)))
 	{
@@ -115,6 +119,13 @@ ERuntimeStatus FRuntimeUtilityState::Measure(const FRuntimeConfig& Config, std::
 
 ERuntimeStatus FRuntimeUtilityState::Prepare(const FRuntimeConfig& Config, std::uint64_t Bytes) noexcept
 {
+	const auto CatalogReady = FUtilityCatalogState::Prepare(Config.Utility.Catalog, Catalog);
+	if (CatalogReady != EUtilityPublicationStatus::Ready) { return ERuntimeStatus::AllocationFailure; }
+	if (!Visibility.TryResize(Config.Utility.Catalog.MaxRevisions)
+		|| (Config.Admission.MaxStreams != 0 && !CommandReplies.TryResize(static_cast<std::size_t>(Config.Admission.MaxStreams) * Config.Admission.MaxPendingPerStream)))
+	{
+		return ERuntimeStatus::AllocationFailure;
+	}
 	const std::size_t Count = static_cast<std::size_t>(Config.MaxAgents);
 	if (Count != 0 && (!Slots.TryResize(Count) || !Indices.TryResize(Count) || !Requests.TryResize(Count)
 		|| !Decisions.TryResize(Count)
@@ -205,6 +216,8 @@ ERuntimeStatus FRuntimeUtilityState::Execute(FInstanceState& State, std::uint64_
 		Slot.FirstEligible.reset();
 		++Frame.Evaluated;
 		Frame.Candidates += static_cast<std::uint32_t>(Evaluator.GetRows().size());
+		Slot.LastDecision = {State.Agents[Index].Key, Slot.Kernel.ReadObservation(), Result.Evaluation.Status,
+			Result.Evaluation.Selection ? Result.Evaluation.Selection->AdjustedScore : 0.0};
 		const std::uint32_t HistoryCapacity = State.Config.Utility.HistoryPerAgent;
 		if (HistoryCapacity != 0)
 		{
@@ -220,8 +233,13 @@ ERuntimeStatus FRuntimeUtilityState::Execute(FInstanceState& State, std::uint64_
 
 ERuntimeStatus FUtilityAdapterStage::Execute(FStageContext& Context) noexcept
 {
+	const ERuntimeStatus Applied = Context.State.Utility->ApplyCommands(Context.State, Context);
+	if (Applied != ERuntimeStatus::Ready) { return Applied; }
 	const ERuntimeStatus Status = Context.State.Utility->Execute(Context.State, Context.Tick());
-	if (Status != ERuntimeStatus::Ready) { return Status; }
+	const ERuntimeStatus Completed = Context.State.Utility->CompleteCommands(Context.State, Context);
+	if (Completed != ERuntimeStatus::Ready) { return Completed; }
+	// Agent failures are diagnostics of accepted per-agent work; command terminals still commit.
+	if (Status != ERuntimeStatus::Ready && Context.Requests().empty()) { return Status; }
 	std::array<std::byte, UtilityFrameBytes> Bytes;
 	std::size_t Written = 0;
 	const ERuntimeStatus Encoded = EncodeUtilityFrame(Context.State.Utility->Frame, Bytes, Written);

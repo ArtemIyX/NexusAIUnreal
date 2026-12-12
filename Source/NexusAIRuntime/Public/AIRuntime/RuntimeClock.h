@@ -27,6 +27,7 @@ struct FRuntimeAdvanceResult
 	double CarrySeconds = 0.0;
 	bool bPaused = false;
 	std::uint32_t StageFailures = 0;
+	std::uint64_t UtilityFailures = 0;
 	std::uint32_t SchedulerFailures = 0;
 	std::uint64_t AdmissionFailures = 0;
 	ERuntimeStatus FirstFailure = ERuntimeStatus::Ready;

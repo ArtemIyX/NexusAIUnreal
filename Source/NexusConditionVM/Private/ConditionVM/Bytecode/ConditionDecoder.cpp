@@ -10,9 +10,8 @@
 namespace Nexus::ConditionVM
 {
 FConditionPrepareDiagnostic FConditionDecoder::Decode(
-	const std::span<const std::byte> Bytes, std::vector<FConditionInstruction>& OutInstructions)
+	const std::span<const std::byte> Bytes, RuntimeSupport::FBuffer<FConditionInstruction>& OutInstructions) noexcept
 {
-	OutInstructions.reserve(std::min<std::size_t>(Bytes.size(), FConditionAbi::MaxInstructions));
 	std::size_t Offset = 0;
 	while (Offset < Bytes.size())
 	{

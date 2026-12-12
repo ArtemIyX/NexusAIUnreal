@@ -14,7 +14,9 @@ add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${ru
     "${runtime}/Private/RuntimeAdmission.cpp" "${runtime}/Private/RuntimeReplay.cpp"
     "${runtime}/Private/RuntimeExecutionSession.cpp" "${runtime}/Private/RuntimeHostLoop.cpp"
     "${runtime}/Private/RuntimeWorker.cpp" "${runtime}/Private/RuntimeShutdown.cpp"
-    "${runtime}/Private/RuntimeAgents.cpp" "${runtime}/Private/RuntimeUtility.cpp")
+    "${runtime}/Private/RuntimeAgents.cpp" "${runtime}/Private/RuntimeUtility.cpp"
+    "${runtime}/Private/RuntimeUtilityProtocol.cpp" "${runtime}/Private/RuntimeUtilityCatalogState.cpp"
+    "${runtime}/Private/RuntimeUtilityCommands.cpp")
 if(WIN32)
     target_sources(NexusAIRuntime PRIVATE "${runtime}/Private/RuntimeWorkerPlatformWindows.cpp")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -33,6 +35,7 @@ nexus_link_runtime_support(NexusAIRuntime PUBLIC)
 nexus_compile_without_exceptions(NexusAIRuntime)
 
 if(BUILD_TESTING)
+    target_compile_definitions(NexusAIRuntime PUBLIC NEXUS_AI_RUNTIME_TEST_HOOKS=1)
     add_executable(RuntimeHarnessTest RuntimeHarnessTest.cpp)
     target_compile_features(RuntimeHarnessTest PRIVATE cxx_std_20)
     nexus_link_runtime_support(RuntimeHarnessTest PRIVATE)
@@ -101,6 +104,21 @@ if(BUILD_TESTING)
         add_test(NAME RuntimeShutdown_${shutdown_case} COMMAND RuntimeShutdownTest ${shutdown_case})
         set_tests_properties(RuntimeShutdown_${shutdown_case} PROPERTIES TIMEOUT 30)
     endforeach()
+
+    add_executable(RuntimeUtilityEndpointTest RuntimeUtilityEndpointTest.cpp ../Utility/UtilityProfileFixture.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeUtilityEndpointTest PRIVATE NexusAIRuntime Threads::Threads)
+    nexus_link_scheduler(RuntimeUtilityEndpointTest PRIVATE)
+    target_include_directories(RuntimeUtilityEndpointTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeUtilityEndpointTest)
+    foreach(utility_endpoint_case visibility close accounting large hot cutoff recordworker)
+        add_test(NAME RuntimeUtilityEndpoint_${utility_endpoint_case} COMMAND RuntimeUtilityEndpointTest ${utility_endpoint_case})
+        set_tests_properties(RuntimeUtilityEndpoint_${utility_endpoint_case} PROPERTIES TIMEOUT 30)
+    endforeach()
+
+    add_executable(RuntimeUtilityProtocolTest RuntimeUtilityProtocolTest.cpp)
+    target_link_libraries(RuntimeUtilityProtocolTest PRIVATE NexusAIRuntime)
+    nexus_compile_without_exceptions(RuntimeUtilityProtocolTest)
+    add_test(NAME RuntimeUtilityProtocol COMMAND RuntimeUtilityProtocolTest)
 
     add_executable(RuntimeUtilityTest RuntimeUtilityTest.cpp ../Utility/UtilityProfileFixture.cpp ../AITransport/TransportAllocationProbe.cpp)
     target_link_libraries(RuntimeUtilityTest PRIVATE NexusAIRuntime)

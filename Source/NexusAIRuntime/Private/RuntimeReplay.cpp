@@ -338,7 +338,7 @@ void FAdmissionReplayState::AfterTick(FInstanceState& Instance, std::uint64_t Ti
 				if (Streams[Stream].Source.Source == Control.Source && Streams[Stream].Source.Generation == Control.Generation
 					&& Streams[Stream].Source.Connection == Control.Connection) { static_cast<void>(AttachStream(Admission, Stream)); }
 			}
-			if (Admission.Detach(Control.Source, Tick, false) != ERuntimeStatus::Ready) { ++Admission.Observation.ReplayMismatches; }
+			if (Admission.Detach(Instance, Control.Source, Tick, false) != ERuntimeStatus::Ready) { ++Admission.Observation.ReplayMismatches; }
 		}
 		if (Control.Kind == EAdmissionControlKind::Stop && Control.Tick == Tick)
 		{

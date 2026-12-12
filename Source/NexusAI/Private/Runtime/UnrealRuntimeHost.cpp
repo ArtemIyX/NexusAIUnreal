@@ -310,6 +310,33 @@ ERuntimeStatus FUnrealRuntimeHost::CopyStagePublication(std::uint64_t Id, std::s
 	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
 	return Current->Loop.CopyStagePublication(Id, Bytes, Out);
 }
+ERuntimeStatus FUnrealRuntimeHost::ReadUtilityReplaySetup(FUtilityReplaySetup& Out) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.ReadUtilityReplaySetup(Out);
+}
+ERuntimeStatus FUnrealRuntimeHost::CopyUtilityCatalogVisibility(std::span<FUtilityCatalogVisibility> Out, std::size_t& OutCount) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopyUtilityCatalogVisibility(Out, OutCount);
+}
+ERuntimeStatus FUnrealRuntimeHost::CopyUtilityCatalogRevision(std::uint32_t Index, std::span<std::byte> Bytes, FUtilityRevisionKey& OutKey, std::size_t& OutWritten) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopyUtilityCatalogRevision(Index, Bytes, OutKey, OutWritten);
+}
 ERuntimeStatus FUnrealRuntimeHost::TryExtractAdmissionTrace(std::uint64_t Source, FAdmissionTraceBuffers Buffers, FAdmissionTraceRecord& Out) noexcept
 {
 	const FUnrealHostGate Control(ControllerGate); if (!Control.Held()) { return ERuntimeStatus::Busy; }

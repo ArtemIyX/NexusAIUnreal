@@ -75,6 +75,7 @@ ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config, std::span
 	{
 		return ERuntimeStatus::GenerationExhausted;
 	}
+	if (State && State->Utility && !State->Utility->Catalog.IsUnique()) { return ERuntimeStatus::Busy; }
 	FRuntimeCapacity Capacity;
 	const ERuntimeStatus Measured = Measure(Config, Capacity, Stages, Edges);
 	if (Measured != ERuntimeStatus::Ready)
@@ -143,6 +144,7 @@ ERuntimeStatus FRuntimeInstance::Start(FRuntimeOwner& Out) noexcept
 	{
 		return ERuntimeStatus::GenerationExhausted;
 	}
+	if (State->Utility && State->Utility->Catalog->IsClosed()) { return ERuntimeStatus::InvalidTransition; }
 	if (State->bOwnedRegistryStopped) { return ERuntimeStatus::InvalidTransition; }
 	++Epoch;
 	State->ArmStop();
@@ -389,6 +391,7 @@ ERuntimeStatus FRuntimeInstance::RegisterAgent(FRuntimeOwner Owner, FAgentRegist
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	if (State->Utility && State->Utility->IsManaged()) { return ERuntimeStatus::InvalidTransition; }
 	std::size_t Index = 0;
 	const ERuntimeStatus Found = State->FindAgentSlot(Registration, Index);
 	if (Found != ERuntimeStatus::Ready) { return Found; }
@@ -400,6 +403,7 @@ ERuntimeStatus FRuntimeInstance::RemoveAgent(FRuntimeOwner Owner, FAgentHandle H
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	if (State->Utility && State->Utility->IsManaged()) { return ERuntimeStatus::InvalidTransition; }
 	return State->RemoveAgent(Handle);
 }
 ERuntimeStatus FRuntimeInstance::ReadAgent(FRuntimeOwner Owner, FAgentHandle Handle, FAgentLogicalKey& Out) const noexcept
@@ -434,16 +438,23 @@ FUtilityServiceStatus FRuntimeInstance::RegisterUtilityAgent(FRuntimeOwner Owner
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired()) { return {ERuntimeStatus::Busy}; }
 	if (!HasOwner(Owner)) { return {ERuntimeStatus::StaleOwner}; }
+	if (State->Utility && State->Utility->IsManaged()) { return {ERuntimeStatus::InvalidTransition}; }
 	if (!State->Utility) { return {ERuntimeStatus::UtilityDisabled}; }
 	std::size_t Index = 0;
 	const ERuntimeStatus Found = State->FindAgentSlot(Registration, Index);
 	if (Found != ERuntimeStatus::Ready) { return {Found}; }
+	FUtilityCatalogTransaction Transaction;
+	const auto Published = FUtilityCatalogState::BeginPublish(State->Utility->Catalog, Definition.Profile, Transaction);
+	if (Published != EUtilityPublicationStatus::Ready) { return {PublicationStatus(Published)}; }
+	const auto Profile = Transaction.CanonicalProfile();
 	Utility::FUtilityAgentKernel Candidate;
-	const auto Error = Candidate.Prepare(Definition.Profile, Definition.Bindings);
+	const auto Error = Candidate.Prepare(Profile, Definition.Bindings);
 	if (Error) { return {ERuntimeStatus::UtilityFailure, Error}; }
+	const auto Committed = Transaction.Commit();
+	if (Committed != EUtilityPublicationStatus::Ready) { return {PublicationStatus(Committed)}; }
 	auto& Slot = State->Utility->Slots[Index];
 	Slot.Kernel = std::move(Candidate);
-	Slot.Preferred = Definition.Profile;
+	Slot.Preferred = Profile;
 	Slot.bFar = Definition.bFar;
 	State->CommitAgent(Index, Registration, true, Out);
 	return {};
@@ -454,11 +465,22 @@ FUtilityServiceStatus FRuntimeInstance::SetUtilityPreferredProfile(FRuntimeOwner
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired()) { return {ERuntimeStatus::Busy}; }
 	if (!HasOwner(Owner)) { return {ERuntimeStatus::StaleOwner}; }
+	if (State->Utility && State->Utility->IsManaged()) { return {ERuntimeStatus::InvalidTransition}; }
 	std::size_t Index = 0;
 	const ERuntimeStatus Found = State->FindUtility(Handle, Index);
 	if (Found != ERuntimeStatus::Ready) { return {Found}; }
 	auto& Slot = State->Utility->Slots[Index];
-	Slot.Preferred = std::move(Profile);
+	if (Profile)
+	{
+		FUtilityCatalogTransaction Transaction;
+		const auto Published = FUtilityCatalogState::BeginPublish(State->Utility->Catalog, Profile, Transaction);
+		if (Published != EUtilityPublicationStatus::Ready) { return {PublicationStatus(Published)}; }
+		auto Canonical = Transaction.CanonicalProfile();
+		const auto Committed = Transaction.Commit();
+		if (Committed != EUtilityPublicationStatus::Ready) { return {PublicationStatus(Committed)}; }
+		Slot.Preferred = std::move(Canonical);
+	}
+	else { Slot.Preferred.reset(); }
 	Slot.Kernel.Wake();
 	return {};
 }
@@ -468,6 +490,7 @@ FUtilityServiceStatus FRuntimeInstance::SetUtilityFacts(FRuntimeOwner Owner, FAg
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired()) { return {ERuntimeStatus::Busy}; }
 	if (!HasOwner(Owner)) { return {ERuntimeStatus::StaleOwner}; }
+	if (State->Utility && State->Utility->IsManaged()) { return {ERuntimeStatus::InvalidTransition}; }
 	std::size_t Index = 0;
 	const ERuntimeStatus Found = State->FindUtility(Handle, Index);
 	if (Found != ERuntimeStatus::Ready) { return {Found}; }
@@ -482,6 +505,7 @@ FUtilityServiceStatus FRuntimeInstance::SetUtilityTargets(FRuntimeOwner Owner, F
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired()) { return {ERuntimeStatus::Busy}; }
 	if (!HasOwner(Owner)) { return {ERuntimeStatus::StaleOwner}; }
+	if (State->Utility && State->Utility->IsManaged()) { return {ERuntimeStatus::InvalidTransition}; }
 	std::size_t Index = 0;
 	const ERuntimeStatus Found = State->FindUtility(Handle, Index);
 	if (Found != ERuntimeStatus::Ready) { return {Found}; }
@@ -495,6 +519,7 @@ FUtilityServiceStatus FRuntimeInstance::WakeUtilityAgent(FRuntimeOwner Owner, FA
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired()) { return {ERuntimeStatus::Busy}; }
 	if (!HasOwner(Owner)) { return {ERuntimeStatus::StaleOwner}; }
+	if (State->Utility && State->Utility->IsManaged()) { return {ERuntimeStatus::InvalidTransition}; }
 	std::size_t Index = 0;
 	const ERuntimeStatus Found = State->FindUtility(Handle, Index);
 	if (Found != ERuntimeStatus::Ready) { return {Found}; }
@@ -507,6 +532,7 @@ FUtilityServiceStatus FRuntimeInstance::CompleteUtilityOption(FRuntimeOwner Owne
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired()) { return {ERuntimeStatus::Busy}; }
 	if (!HasOwner(Owner)) { return {ERuntimeStatus::StaleOwner}; }
+	if (State->Utility && State->Utility->IsManaged()) { return {ERuntimeStatus::InvalidTransition}; }
 	std::size_t Index = 0;
 	const ERuntimeStatus Found = State->FindUtility(Handle, Index);
 	if (Found != ERuntimeStatus::Ready) { return {Found}; }
@@ -519,6 +545,7 @@ FUtilityServiceStatus FRuntimeInstance::SetUtilityFar(FRuntimeOwner Owner, FAgen
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired()) { return {ERuntimeStatus::Busy}; }
 	if (!HasOwner(Owner)) { return {ERuntimeStatus::StaleOwner}; }
+	if (State->Utility && State->Utility->IsManaged()) { return {ERuntimeStatus::InvalidTransition}; }
 	std::size_t Index = 0;
 	const ERuntimeStatus Found = State->FindUtility(Handle, Index);
 	if (Found != ERuntimeStatus::Ready) { return {Found}; }
@@ -531,6 +558,7 @@ FUtilityServiceStatus FRuntimeInstance::SetUtilityBudget(FRuntimeOwner Owner, st
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired()) { return {ERuntimeStatus::Busy}; }
 	if (!HasOwner(Owner)) { return {ERuntimeStatus::StaleOwner}; }
+	if (State->Utility && State->Utility->IsManaged()) { return {ERuntimeStatus::InvalidTransition}; }
 	if (!State->Utility) { return {ERuntimeStatus::UtilityDisabled}; }
 	State->Config.Utility.DecisionBudget = Budget;
 	return {};
@@ -567,6 +595,145 @@ ERuntimeStatus FRuntimeInstance::CopyUtilityHistory(FRuntimeOwner Owner, FAgentH
 		OutRecords[Position] = State->Utility->History[Index * Capacity + (Slot.HistoryStart + Position) % Capacity];
 	}
 	OutCount = Slot.HistoryCount;
+	return ERuntimeStatus::Ready;
+}
+
+ERuntimeStatus FRuntimeInstance::AcquireUtilityPublisher(FRuntimeOwner Owner, FUtilityRevisionPublisher& Out) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	if (!State->Utility) { return ERuntimeStatus::UtilityDisabled; }
+	if (State->Utility->Mode == FRuntimeUtilityState::EMode::Replay) { return ERuntimeStatus::InvalidReplay; }
+	Out = FUtilityCatalogState::MakePublisher(State->Utility->Catalog);
+	return ERuntimeStatus::Ready;
+}
+ERuntimeStatus FRuntimeInstance::BeginUtilityRecording(FRuntimeOwner Owner) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	if (!State->Utility) { return ERuntimeStatus::UtilityDisabled; }
+	auto& Utility = *State->Utility;
+	if (Utility.IsManaged() || State->Clock.Observe().Tick != 0 || State->Config.Admission.TraceRecordsPerStream == 0) { return ERuntimeStatus::InvalidTransition; }
+	for (std::size_t Index = 0; Index < State->Agents.size(); ++Index)
+	{
+		if (State->Agents[Index].bOccupied) { return ERuntimeStatus::InvalidTransition; }
+	}
+	Utility.Setup = {State->NextAgentOrdinal, State->Config.Utility, 0};
+	Utility.Mode = FRuntimeUtilityState::EMode::Recording;
+	return ERuntimeStatus::Ready;
+}
+ERuntimeStatus FRuntimeInstance::ReadUtilityReplaySetup(FRuntimeOwner Owner, FUtilityReplaySetup& Out) const noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	if (!State->Utility) { return ERuntimeStatus::UtilityDisabled; }
+	const auto& Utility = *State->Utility;
+	if (Lifecycle != ERuntimeLifecycle::Stopped || !Utility.Catalog->IsClosed() || Utility.Mode != FRuntimeUtilityState::EMode::Recording) { return ERuntimeStatus::InvalidTransition; }
+	Out = Utility.Setup;
+	Out.ManifestCount = Utility.Catalog->PublishedCount();
+	return ERuntimeStatus::Ready;
+}
+ERuntimeStatus FRuntimeInstance::CopyUtilityCatalogVisibility(FRuntimeOwner Owner, std::span<FUtilityCatalogVisibility> Out, std::size_t& OutCount) const noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	if (!State->Utility) { return ERuntimeStatus::UtilityDisabled; }
+	const auto& Utility = *State->Utility;
+	if (Lifecycle != ERuntimeLifecycle::Stopped || Utility.Mode != FRuntimeUtilityState::EMode::Recording) { return ERuntimeStatus::InvalidTransition; }
+	if (Out.size() < Utility.VisibilityCount) { return ERuntimeStatus::CapacityExceeded; }
+	if (Utility.VisibilityCount != 0) { std::copy_n(Utility.Visibility.data(), Utility.VisibilityCount, Out.data()); }
+	OutCount = Utility.VisibilityCount;
+	return ERuntimeStatus::Ready;
+}
+ERuntimeStatus FRuntimeInstance::CopyUtilityCatalogRevision(FRuntimeOwner Owner, std::uint32_t Index, std::span<std::byte> Bytes,
+	FUtilityRevisionKey& OutKey, std::size_t& OutWritten) const noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	if (!State->Utility) { return ERuntimeStatus::UtilityDisabled; }
+	const auto& Utility = *State->Utility;
+	if (Lifecycle != ERuntimeLifecycle::Stopped || Utility.Mode != FRuntimeUtilityState::EMode::Recording) { return ERuntimeStatus::InvalidTransition; }
+	FUtilityCatalogEntryView Entry;
+	const auto Read = Utility.Catalog->ReadEntry(Index, Utility.Catalog->PublishedCount(), Entry);
+	if (Read != EUtilityPublicationStatus::Ready) { return PublicationStatus(Read); }
+	const auto Source = Entry.Profile->GetCooked().GetBytes();
+	if (Bytes.size() < Source.size()) { return ERuntimeStatus::CapacityExceeded; }
+	std::copy(Source.begin(), Source.end(), Bytes.begin());
+	OutKey = Entry.Key;
+	OutWritten = Source.size();
+	return ERuntimeStatus::Ready;
+}
+ERuntimeStatus FRuntimeInstance::PrepareUtilityReplay(FRuntimeOwner Owner, const FUtilityReplaySetup& Setup,
+	std::span<const FUtilityReplayRevisionView> Manifest, std::span<const FUtilityCatalogVisibility> Visibility,
+	std::span<const FAdmissionReplayRecord> Records, std::span<const FAdmissionControlRecord> Controls) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	if (!State->Utility) { return ERuntimeStatus::UtilityDisabled; }
+	auto& Utility = *State->Utility;
+	if (State->Clock.Observe().Tick != 0 || Utility.IsManaged() || State->Admission.Observe().bReplay
+		|| !Utility.Catalog.IsUnique()) { return ERuntimeStatus::InvalidTransition; }
+	for (std::size_t Index = 0; Index < State->Admission.Streams.size(); ++Index)
+	{
+		if (State->Admission.Streams[Index].bAttached) { return ERuntimeStatus::InvalidTransition; }
+	}
+	for (std::size_t Index = 0; Index < State->Agents.size(); ++Index)
+	{
+		if (State->Agents[Index].bOccupied) { return ERuntimeStatus::InvalidTransition; }
+	}
+	if (!(Setup.InitialUtility == State->Config.Utility) || Setup.NextAgentOrdinal < State->NextAgentOrdinal
+		|| Setup.NextAgentOrdinal == UINT64_MAX || Setup.ManifestCount != Manifest.size()
+		|| Manifest.size() > State->Config.Utility.Catalog.MaxRevisions || Visibility.size() > Utility.Visibility.size())
+	{
+		return ERuntimeStatus::InvalidReplay;
+	}
+	std::uint64_t PreviousTick = 0;
+	std::uint32_t PreviousPrefix = 0;
+	for (const auto& Entry : Visibility)
+	{
+		if (Entry.Tick <= PreviousTick || Entry.PublishedPrefix <= PreviousPrefix || Entry.PublishedPrefix > Manifest.size()) { return ERuntimeStatus::InvalidReplay; }
+		PreviousTick = Entry.Tick; PreviousPrefix = Entry.PublishedPrefix;
+	}
+	for (const auto& Control : Controls)
+	{
+		if (Control.Kind == EAdmissionControlKind::StageBudget && Control.Budget == UINT32_MAX) { return ERuntimeStatus::InvalidReplay; }
+		if (Control.Kind == EAdmissionControlKind::Stop && PreviousTick > Control.Tick) { return ERuntimeStatus::InvalidReplay; }
+	}
+	RuntimeSupport::TShared<FUtilityCatalogState> Candidate;
+	const auto Prepared = FUtilityCatalogState::Prepare(State->Config.Utility.Catalog, Candidate);
+	if (Prepared != EUtilityPublicationStatus::Ready) { return PublicationStatus(Prepared); }
+	for (const auto& Revision : Manifest)
+	{
+		Utility::FUtilityRuntimeProfileLease Profile;
+		const auto Loaded = Utility::FUtilityRuntimeProfile::LoadScalar(Revision.CanonicalBytes, Profile);
+		if (Loaded) { return Loaded.Status == Utility::EUtilityProfileStatus::AllocationFailure ? ERuntimeStatus::AllocationFailure : ERuntimeStatus::InvalidReplay; }
+		FUtilityCatalogTransaction Transaction;
+		const auto Published = FUtilityCatalogState::BeginPublish(Candidate, Profile, Transaction);
+		if (Published != EUtilityPublicationStatus::Ready) { return PublicationStatus(Published); }
+		if (!(Transaction.Key() == Revision.Key)) { return ERuntimeStatus::InvalidReplay; }
+		const auto OldCount = Candidate->PublishedCount();
+		const auto Committed = Transaction.Commit();
+		if (Committed != EUtilityPublicationStatus::Ready) { return PublicationStatus(Committed); }
+		if (Candidate->PublishedCount() != OldCount + 1) { return ERuntimeStatus::InvalidReplay; }
+	}
+	const auto Replay = State->Admission.PrepareReplay(Records, Controls);
+	if (Replay != ERuntimeStatus::Ready) { return Replay; }
+	Utility.Catalog = std::move(Candidate);
+	if (!Visibility.empty()) { std::copy(Visibility.begin(), Visibility.end(), Utility.Visibility.begin()); }
+	Utility.VisibilityCount = static_cast<std::uint32_t>(Visibility.size());
+	Utility.Setup = Setup;
+	Utility.VisiblePrefix = 0;
+	Utility.ReplayVisibility = 0;
+	Utility.Mode = FRuntimeUtilityState::EMode::Replay;
+	State->NextAgentOrdinal = Setup.NextAgentOrdinal;
+	State->Admission.StartReplay(*State);
+	if (State->Admission.ReplayStopsAt(0)) { Lifecycle = ERuntimeLifecycle::Stopped; }
 	return ERuntimeStatus::Ready;
 }
 
@@ -620,7 +787,7 @@ ERuntimeStatus FRuntimeInstance::DetachRequestServer(FRuntimeOwner Owner, std::u
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (State->Admission.Observe().bReplay) { return ERuntimeStatus::InvalidReplay; }
-	return State->Admission.Detach(Source, State->Clock.Observe().Tick);
+	return State->Admission.Detach(*State, Source, State->Clock.Observe().Tick);
 }
 
 ERuntimeStatus FRuntimeInstance::TryExtractAdmissionTrace(FRuntimeOwner Owner, std::uint64_t Source,
@@ -650,16 +817,7 @@ ERuntimeStatus FRuntimeInstance::PrepareAdmissionReplay(FRuntimeOwner Owner, std
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (State->Clock.Observe().Tick != 0) { return ERuntimeStatus::InvalidTransition; }
-	if (State->Config.Utility.bEnabled)
-	{
-		for (const FAdmissionControlRecord& Control : Controls)
-		{
-			if (Control.Kind == EAdmissionControlKind::StageBudget && Control.Budget == std::numeric_limits<std::uint32_t>::max())
-			{
-				return ERuntimeStatus::InvalidReplay;
-			}
-		}
-	}
+	if (State->Config.Utility.bEnabled) { return ERuntimeStatus::InvalidReplay; }
 	const ERuntimeStatus Status = State->Admission.PrepareReplay(Records, Controls);
 	if (Status != ERuntimeStatus::Ready) { return Status; }
 	State->Admission.StartReplay(*State);
@@ -719,6 +877,7 @@ ERuntimeStatus FRuntimeInstance::Reset() noexcept
 	{
 		return ERuntimeStatus::InvalidTransition;
 	}
+	if (State && State->Utility && !State->Utility->Catalog.IsUnique()) { return ERuntimeStatus::Busy; }
 	if (State) { SavedNextAgentOrdinal = State->NextAgentOrdinal; }
 	State.reset();
 	Lifecycle = ERuntimeLifecycle::Unprepared;

@@ -24,15 +24,20 @@ public:
 	explicit FUtilityRuntimeProfile(FConstructionToken) noexcept;
 	~FUtilityRuntimeProfile();
 
-	// Both routes prepare the sealed Blackboard and Condition VM programs before publishing the lease.
-	// Recoverable allocation errors cover Utility-owned allocations. Blackboard and VM preparation use their own allocators.
+	// Every route prepares sealed Blackboard and Condition VM programs before publishing the lease.
 	[[nodiscard]] static FUtilityProfileError Cook(
-		FUtilityProfileDefinition Definition, FUtilityRuntimeProfileLease& OutProfile);
+		FUtilityProfileDefinition Definition, FUtilityRuntimeProfileLease& OutProfile) noexcept;
 	[[nodiscard]] static FUtilityProfileError Load(
-		std::span<const std::byte> Bytes, FUtilityRuntimeProfileLease& OutProfile);
+		std::span<const std::byte> Bytes, FUtilityRuntimeProfileLease& OutProfile) noexcept;
+
+	// Omits the optional scorer, preserving canonical bytes and decisions with minimum retained storage.
+	[[nodiscard]] static FUtilityProfileError LoadScalar(
+		std::span<const std::byte> Bytes, FUtilityRuntimeProfileLease& OutProfile) noexcept;
 
 	[[nodiscard]] const FUtilityCookedProfile& GetCooked() const noexcept { return *Cooked; }
 	[[nodiscard]] const FUtilityPreparedProfile* GetStaticEvaluator() const noexcept;
+	// Includes shared controls and every retained child capacity; excludes allocator metadata.
+	[[nodiscard]] std::size_t GetRetainedStorageBytes() const noexcept;
 
 	// Invalid source, type, duplicate key or value leaves OutFacts unchanged.
 	[[nodiscard]] FUtilityProfileError PrepareFacts(
@@ -47,7 +52,10 @@ public:
 private:
 	using FWritableLease = RuntimeSupport::TShared<FUtilityRuntimeProfile>;
 
-	[[nodiscard]] static FUtilityProfileError Finish(FWritableLease&& Candidate, FUtilityRuntimeProfileLease& OutProfile);
+	[[nodiscard]] static FUtilityProfileError LoadPrepared(std::span<const std::byte> Bytes,
+		FUtilityRuntimeProfileLease& OutProfile, bool bPrepareStaticEvaluator) noexcept;
+	[[nodiscard]] static FUtilityProfileError Finish(FWritableLease&& Candidate,
+		FUtilityRuntimeProfileLease& OutProfile, bool bPrepareStaticEvaluator = true) noexcept;
 
 	FUtilityCookedLease Cooked;
 	RuntimeSupport::TUnique<FUtilityRuntimeBindings> Bindings;

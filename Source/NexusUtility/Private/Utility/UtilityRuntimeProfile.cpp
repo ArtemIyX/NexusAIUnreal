@@ -11,7 +11,7 @@ FUtilityRuntimeProfile::FUtilityRuntimeProfile(FConstructionToken) noexcept
 }
 FUtilityRuntimeProfile::~FUtilityRuntimeProfile() = default;
 
-FUtilityProfileError FUtilityRuntimeProfile::Cook(FUtilityProfileDefinition Definition, FUtilityRuntimeProfileLease& OutProfile)
+FUtilityProfileError FUtilityRuntimeProfile::Cook(FUtilityProfileDefinition Definition, FUtilityRuntimeProfileLease& OutProfile) noexcept
 {
 	if (const FUtilityProfileError Error = FUtilityProfileCodec::ValidateCountLimits(Definition))
 	{
@@ -40,7 +40,18 @@ FUtilityProfileError FUtilityRuntimeProfile::Cook(FUtilityProfileDefinition Defi
 	return Finish(std::move(Candidate), OutProfile);
 }
 
-FUtilityProfileError FUtilityRuntimeProfile::Load(std::span<const std::byte> Bytes, FUtilityRuntimeProfileLease& OutProfile)
+FUtilityProfileError FUtilityRuntimeProfile::Load(std::span<const std::byte> Bytes, FUtilityRuntimeProfileLease& OutProfile) noexcept
+{
+	return LoadPrepared(Bytes, OutProfile, true);
+}
+
+FUtilityProfileError FUtilityRuntimeProfile::LoadScalar(std::span<const std::byte> Bytes, FUtilityRuntimeProfileLease& OutProfile) noexcept
+{
+	return LoadPrepared(Bytes, OutProfile, false);
+}
+
+FUtilityProfileError FUtilityRuntimeProfile::LoadPrepared(std::span<const std::byte> Bytes,
+	FUtilityRuntimeProfileLease& OutProfile, bool bPrepareStaticEvaluator) noexcept
 {
 	FUtilityCookedLease Loaded;
 	if (const FUtilityProfileError Error = FUtilityProfileCodec::Load(Bytes, Loaded))
@@ -70,18 +81,29 @@ FUtilityProfileError FUtilityRuntimeProfile::Load(std::span<const std::byte> Byt
 	{
 		return {EUtilityProfileStatus::InvalidLayout, Candidate->Cooked->GetSettings().Id};
 	}
-	return Finish(std::move(Candidate), OutProfile);
+	return Finish(std::move(Candidate), OutProfile, bPrepareStaticEvaluator);
 }
 
-FUtilityProfileError FUtilityRuntimeProfile::Finish(FWritableLease&& Candidate, FUtilityRuntimeProfileLease& OutProfile)
+FUtilityProfileError FUtilityRuntimeProfile::Finish(FWritableLease&& Candidate,
+	FUtilityRuntimeProfileLease& OutProfile, bool bPrepareStaticEvaluator) noexcept
 {
 	if (const FUtilityProfileError Error = Candidate->Bindings->Bind(*Candidate->Cooked))
 	{
 		return Error;
 	}
-	Candidate->Bindings->PrepareStaticEvaluator(*Candidate->Cooked);
+	if (bPrepareStaticEvaluator)
+	{
+		Candidate->Bindings->PrepareStaticEvaluator(*Candidate->Cooked);
+	}
 	OutProfile = std::move(Candidate);
 	return {};
+}
+
+std::size_t FUtilityRuntimeProfile::GetRetainedStorageBytes() const noexcept
+{
+	return RuntimeSupport::SharedAllocationSize<FUtilityRuntimeProfile>()
+		+ RuntimeSupport::SharedAllocationSize<FUtilityCookedProfile>() - sizeof(FUtilityCookedProfile)
+		+ Cooked->GetPreparedStorageBytes() + Bindings->GetPreparedStorageBytes();
 }
 
 const FUtilityPreparedProfile* FUtilityRuntimeProfile::GetStaticEvaluator() const noexcept

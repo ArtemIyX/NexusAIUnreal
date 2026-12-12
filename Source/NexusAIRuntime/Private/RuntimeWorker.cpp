@@ -212,6 +212,33 @@ ERuntimeStatus FRuntimeWorker::CopyStagePublication(std::uint64_t Id, std::span<
 	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
 	return Current->Loop.CopyStagePublication(Id, Bytes, Out);
 }
+ERuntimeStatus FRuntimeWorker::ReadUtilityReplaySetup(FUtilityReplaySetup& Out) const noexcept
+{
+	const FGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.ReadUtilityReplaySetup(Out);
+}
+ERuntimeStatus FRuntimeWorker::CopyUtilityCatalogVisibility(std::span<FUtilityCatalogVisibility> Out, std::size_t& OutCount) const noexcept
+{
+	const FGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopyUtilityCatalogVisibility(Out, OutCount);
+}
+ERuntimeStatus FRuntimeWorker::CopyUtilityCatalogRevision(std::uint32_t Index, std::span<std::byte> Bytes, FUtilityRevisionKey& OutKey, std::size_t& OutWritten) const noexcept
+{
+	const FGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopyUtilityCatalogRevision(Index, Bytes, OutKey, OutWritten);
+}
 ERuntimeStatus FRuntimeWorker::TryExtractAdmissionTrace(std::uint64_t Source, FAdmissionTraceBuffers Buffers, FAdmissionTraceRecord& Out) noexcept
 {
 	const FGate Control(ControllerGate);

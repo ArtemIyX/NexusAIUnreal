@@ -64,6 +64,18 @@ ERuntimeStatus FRuntimeExecutionSession::CopyStagePublication(std::uint64_t Id, 
 {
 	return Instance ? Instance->CopyPublicationOwned(Owner, Id, Bytes, Out, true) : ERuntimeStatus::NotPrepared;
 }
+ERuntimeStatus FRuntimeExecutionSession::ReadUtilityReplaySetup(FUtilityReplaySetup& Out) const noexcept
+{
+	return Instance ? Instance->ReadUtilityReplaySetup(Owner, Out) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::CopyUtilityCatalogVisibility(std::span<FUtilityCatalogVisibility> Out, std::size_t& OutCount) const noexcept
+{
+	return Instance ? Instance->CopyUtilityCatalogVisibility(Owner, Out, OutCount) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::CopyUtilityCatalogRevision(std::uint32_t Index, std::span<std::byte> Bytes, FUtilityRevisionKey& OutKey, std::size_t& OutWritten) const noexcept
+{
+	return Instance ? Instance->CopyUtilityCatalogRevision(Owner, Index, Bytes, OutKey, OutWritten) : ERuntimeStatus::NotPrepared;
+}
 ERuntimeStatus FRuntimeExecutionSession::TryExtractAdmissionTrace(std::uint64_t Source, FAdmissionTraceBuffers Buffers, FAdmissionTraceRecord& Out) noexcept
 {
 	return Instance ? Instance->TryExtractAdmissionTrace(Owner, Source, Buffers, Out) : ERuntimeStatus::NotPrepared;

@@ -73,14 +73,14 @@ struct FRuntimeAdmissionState
 		std::uint64_t& Out) noexcept;
 	[[nodiscard]] ERuntimeStatus Prepare(const FRuntimeAdmissionConfig& Config) noexcept;
 	[[nodiscard]] ERuntimeStatus Attach(AITransport::FRequestReader&& Reader, AITransport::FReplyWriter&& Writer, bool bReplay = false) noexcept;
-	[[nodiscard]] ERuntimeStatus Detach(std::uint64_t Source, std::uint64_t Tick, bool bRecordControl = true) noexcept;
+	[[nodiscard]] ERuntimeStatus Detach(FInstanceState& Instance, std::uint64_t Source, std::uint64_t Tick, bool bRecordControl = true) noexcept;
 	void CaptureAll(std::uint64_t Tick) noexcept;
 	void BeginTick(FInstanceState& Instance, std::uint64_t Tick) noexcept;
 	void EndTick(FInstanceState& Instance, std::uint64_t Tick) noexcept;
 	void PrepareStage(std::uint64_t Stage, std::uint64_t Tick) noexcept;
 	[[nodiscard]] ERuntimeStatus FinishStage(bool bSuccess, std::uint64_t Tick) noexcept;
 	void CloseIngress() noexcept;
-	[[nodiscard]] ERuntimeStatus DrainForStop(std::uint64_t Tick, bool bRecordControl = true) noexcept;
+	[[nodiscard]] ERuntimeStatus DrainForStop(FInstanceState& Instance, std::uint64_t Tick, bool bRecordControl = true) noexcept;
 	[[nodiscard]] std::span<const FRuntimeRequestView> Requests() const noexcept;
 	[[nodiscard]] AITransport::ETransportStatus CloneInput(FRuntimeRequestKey Key, AITransport::FSnapshotLease& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus Intent(FRuntimeRequestKey Key, std::uint32_t Schema, std::span<const std::byte> Bytes,

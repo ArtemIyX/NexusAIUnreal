@@ -49,7 +49,8 @@ bool FRuntimeUtilityModuleTest::RunTest(const FString&)
 	TestTrue(TEXT("Stopped history remains readable; removal invalidates the handle"),
 		Instance.Stop() == ERuntimeStatus::Ready
 		&& Instance.ReadUtilityObservation(Owner, Agent.Handle, Observation) == ERuntimeStatus::Ready
-		&& Instance.Start(Owner) == ERuntimeStatus::Ready && Instance.RemoveAgent(Owner, Agent.Handle) == ERuntimeStatus::Ready
+		&& Instance.Start(Owner) == ERuntimeStatus::InvalidTransition
+		&& Instance.Prepare(Config) == ERuntimeStatus::Ready && Instance.Start(Owner) == ERuntimeStatus::Ready
 		&& Instance.ReadUtilityObservation(Owner, Agent.Handle, Observation) == ERuntimeStatus::StaleAgent);
 	TestTrue(TEXT("Portable stage teardown finishes without world access"), Instance.Stop() == ERuntimeStatus::Ready);
 	return true;

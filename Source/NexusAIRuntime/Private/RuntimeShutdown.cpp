@@ -15,6 +15,7 @@ ERuntimeStatus FInstanceState::StopInstance(std::uint64_t Tick, bool bRecordCont
 	if (!bStopArmed) { return StopStatus; }
 	bStopArmed = false;
 	Admission.CloseIngress();
+	if (Utility) { Utility->Catalog->Close(); }
 	if (OwnedRegistry) { OwnedRegistry->Shutdown(); bOwnedRegistryStopped = true; }
 	// Prepared topological order is deterministic; hooks may not borrow another stage's state or depend on its stop order.
 	for (std::size_t Position = 0; Position < StageCount; ++Position)
@@ -33,7 +34,7 @@ ERuntimeStatus FInstanceState::StopInstance(std::uint64_t Tick, bool bRecordCont
 			StopStatus = ERuntimeStatus::StageShutdownFailure;
 		}
 	}
-	StopDiagnostics.AdmissionStatus = Admission.DrainForStop(Tick, bRecordControl);
+	StopDiagnostics.AdmissionStatus = Admission.DrainForStop(*this, Tick, bRecordControl);
 	if (StopDiagnostics.AdmissionStatus != ERuntimeStatus::Ready)
 	{
 		++StopDiagnostics.FailureCount;

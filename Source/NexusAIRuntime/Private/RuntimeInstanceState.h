@@ -23,6 +23,7 @@ struct FInstanceAgentSlot
 	bool bOccupied = false;
 	bool bRetired = false;
 	bool bUtility = false;
+	bool bConnectionOwned = false;
 };
 
 struct FInstanceStageSlot
@@ -60,6 +61,8 @@ struct FInstanceState
 	[[nodiscard]] ERuntimeStatus FindAgent(FAgentHandle Handle, std::size_t& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus FindAgentSlot(FAgentRegistration Registration, std::size_t& Out) const noexcept;
 	void CommitAgent(std::size_t Index, FAgentRegistration Registration, bool bUtility, FAgentRegistrationResult& Out) noexcept;
+	void RemoveAgentAt(std::size_t Index) noexcept;
+	void RemoveConnectionAgents(FAgentSourceKey Source) noexcept;
 	[[nodiscard]] ERuntimeStatus FindUtility(FAgentHandle Handle, std::size_t& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus RemoveAgent(FAgentHandle Handle) noexcept;
 
@@ -87,5 +90,8 @@ struct FInstanceState
 	std::uint64_t DirectoryEpoch = 0;
 	std::uint64_t NextAgentOrdinal = 1;
 	RuntimeSupport::TUnique<FRuntimeUtilityState> Utility;
+#if defined(NEXUS_AI_RUNTIME_TEST_HOOKS)
+	std::atomic_uint8_t TestCutoffGate{0};
+#endif
 };
 }

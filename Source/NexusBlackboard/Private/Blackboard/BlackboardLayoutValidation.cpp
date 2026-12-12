@@ -6,25 +6,6 @@
 
 namespace Nexus::Blackboard
 {
-FBlackboardLayoutDiagnostic FBlackboardLayout::GatherKeys(
-	const std::span<const FBlackboardKeyDefinition> Definitions, std::vector<FBlackboardKeyMetadata>& OutKeys)
-{
-	OutKeys.reserve(Definitions.size());
-	FBlackboardKeyId KeyIndex = 0;
-	for (const FBlackboardKeyDefinition& Key : Definitions)
-	{
-		const FBlackboardLayoutDiagnostic Diagnostic = ValidateKey(Key, KeyIndex);
-		if (Diagnostic.Error != EBlackboardLayoutError::None)
-		{
-			return Diagnostic;
-		}
-		OutKeys.push_back({std::string{Key.Name}, Key.Type, Key.DefaultValue, Key.Writer, KeyIndex, 0,
-			FBlackboardEncoding::GetSize(Key.Type)});
-		++KeyIndex;
-	}
-	return {};
-}
-
 FBlackboardLayoutDiagnostic FBlackboardLayout::ValidateKey(
 	const FBlackboardKeyDefinition& Key, const FBlackboardKeyId Index) noexcept
 {

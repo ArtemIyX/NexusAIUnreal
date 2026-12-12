@@ -4,7 +4,7 @@
 
 #include <cstddef>
 #include <span>
-#include <vector>
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 namespace Nexus::ConditionVM
 {
@@ -14,7 +14,7 @@ class FConditionDecoder
 {
 public:
 	[[nodiscard]] static FConditionPrepareDiagnostic Decode(
-		std::span<const std::byte> Bytes, std::vector<FConditionInstruction>& OutInstructions);
+		std::span<const std::byte> Bytes, RuntimeSupport::FBuffer<FConditionInstruction>& OutInstructions) noexcept;
 
 private:
 	static constexpr std::size_t OpcodeBytes = 1;
