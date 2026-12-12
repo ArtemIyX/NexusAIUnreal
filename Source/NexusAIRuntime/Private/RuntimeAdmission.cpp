@@ -1,3 +1,4 @@
+#include "AIRuntime/RuntimeAdmission.h"
 #include "RuntimeAdmissionState.h"
 #include "RuntimeReplayState.h"
 #include "RuntimeInstanceState.h"

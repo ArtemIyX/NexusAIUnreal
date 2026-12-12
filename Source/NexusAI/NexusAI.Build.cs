@@ -7,6 +7,7 @@ public class NexusAI : ModuleRules
 	public NexusAI(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+		CppStandard = CppStandardVersion.Cpp20;
 		
 		PublicIncludePaths.AddRange(
 			new string[] {
@@ -35,6 +36,8 @@ public class NexusAI : ModuleRules
 				"NexusAttention",
 				"NexusFoliage",
 				"NexusRuntimeSupport",
+				"NexusAIRuntime",
+				"NexusAITransport",
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);
