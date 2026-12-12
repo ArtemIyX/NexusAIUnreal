@@ -88,7 +88,10 @@ void FSpatialQueryJobData::ResolvePacketPrefix() noexcept
 		}
 		FSpatialQueryRow Row;
 		++Stats.RayEvaluated;
-		if (ResolveBlock(Block, std::span{Hits}.subspan(ScoredRays, Block.Count), Row))
+		const std::span<const FSpatialRayHit> Results = std::span{Hits}.subspan(ScoredRays, Block.Count);
+		const ESpatialQueryDisposition Disposition = ResolveBlock(Block, Results, Row);
+		RecordBlock(Block, Results, Disposition, Row.Score);
+		if (Disposition == ESpatialQueryDisposition::Ranked)
 		{
 			Rank(Row);
 		}
@@ -121,6 +124,7 @@ ESpatialStatus FSpatialQueryJobData::PreparePacket() noexcept
 		const ESpatialStatus Status = BuildBlock(Cursor, Block);
 		if (Status == ESpatialStatus::Empty)
 		{
+			RecordDisposition(Candidates[Cursor].Diagnostic, ESpatialQueryDisposition::GeometryRejected);
 			++Stats.RayRejected;
 			++Cursor;
 			continue;
@@ -141,6 +145,7 @@ ESpatialStatus FSpatialQueryJobData::DispatchSlice(std::size_t DispatchRayQuota)
 {
 	if (ScoredBlocks == PacketCount || !CouldRank(Candidates[Blocks[ScoredBlocks].Candidate]))
 	{
+		RecordPruned();
 		Stats.BoundPruned += PacketCount - ScoredBlocks + CandidateCount - Cursor;
 		return Result.Count == 0 ? ESpatialStatus::Empty : ESpatialStatus::Ready;
 	}

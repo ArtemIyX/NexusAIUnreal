@@ -10,6 +10,10 @@
 #include "Misc/AutomationTest.h"
 #include <array>
 
+#if WITH_EDITOR
+#include "Spatial/SpatialEditorPreviewSession.h"
+#endif
+
 #if WITH_DEV_AUTOMATION_TESTS
 namespace Nexus::Spatial::Tests
 {
@@ -497,5 +501,113 @@ bool FSpatialWorldQueryIngressTest::RunTest(const FString&)
 			&& Probe.Admissions == FullAcquisitions && Untouched.ServiceGeneration == 55);
 	return true;
 }
+
+#if WITH_EDITOR
+class FSpatialPreviewAbandonment
+{
+public:
+	FSpatialPreviewAbandonment(Editor::FSpatialEditorPreviewSession& InSession, FSpatialCookedQueryLease& InInput)
+		: Session(InSession), Input(InInput)
+	{
+	}
+
+	static void Stop(void* Context) noexcept
+	{
+		FSpatialPreviewAbandonment& Callback = *static_cast<FSpatialPreviewAbandonment*>(Context);
+		Callback.Session.Abandon();
+		Callback.Input.reset();
+	}
+
+private:
+	Editor::FSpatialEditorPreviewSession& Session;
+	FSpatialCookedQueryLease& Input;
+};
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpatialWorldPreviewReentryTest, "NexusAI.Spatial.WorldHost.PreviewReentry",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSpatialWorldPreviewReentryTest::RunTest(const FString&)
+{
+	using FData = FSpatialHostTestData;
+	if (FSpatialTestFactories::AreOtherFactoriesRegistered())
+	{
+		AddInfo(TEXT("Run the isolated fake-provider fixture with native companion plugins disabled."));
+		return true;
+	}
+	FSpatialWorldProbe Probe;
+	FSpatialTestFactories Factories(Probe);
+	Factories.Register();
+	FSpatialWorldFixture World;
+	if (!TestTrue(TEXT("Initialize the provider-backed spatial host"), World.Start()))
+	{
+		return false;
+	}
+	UNexusSpatialWorldSubsystem& Host = *World.GetHost();
+	FSpatialWorldQueryRequest Query;
+	Query.Revision = FData::Initial;
+	Query.Definition.Id = 81;
+	Query.Definition.ResultLimit = 1;
+	Query.Origin = {-1, 0, 0};
+	Query.Target = {2, 0, 0.65};
+	Query.Requester = 1;
+	Query.Sequence = 1;
+	FSpatialCookedQueryLease Definition;
+	if (!TestTrue(TEXT("Queue cover and prepare the preview definition"),
+		Host.RegisterTile(FData::Key, Query.Tile) == ESpatialStatus::Ready
+			&& FData::Publish(Query.Revision, Probe)
+			&& Host.RequestTile(Query.Tile, Query.Revision) == ESpatialStatus::Pending
+			&& FSpatialCookedQuery::Cook(Query.Definition, Definition) == ESpatialStatus::Ready))
+	{
+		return false;
+	}
+	World.Step(3);
+
+	Editor::FSpatialEditorPreviewSession Session;
+	if (!TestTrue(TEXT("Start a baseline preview"), Session.Begin(Host, Definition, Query) == ESpatialStatus::Pending))
+	{
+		return false;
+	}
+	World.Step(3);
+	if (!TestTrue(TEXT("Publish one preview on the current revision"),
+		Session.Advance() == ESpatialStatus::Ready && Session.GetResult().Count == 1 && Session.GetResult().Diagnostics))
+	{
+		return false;
+	}
+
+	const FSpatialQueryResult Prior = Session.GetResult();
+	Probe.bRejectsProjection = true;
+	TestTrue(TEXT("An empty projection on the same revision does not publish an empty preview"),
+		Session.Begin(Host, Definition, Query) == ESpatialStatus::Empty && !Session.IsPending()
+			&& Session.GetResult().Revision == Prior.Revision && Session.GetResult().Diagnostics.get() == Prior.Diagnostics.get());
+	Probe.bRejectsProjection = false;
+
+	FSpatialCookedQueryLease Input;
+	FSpatialPreviewAbandonment Callback(Session, Input);
+	for (std::size_t Index = 0; Index <= FSpatialQueryServiceLimits::MaxSlots; ++Index)
+	{
+		Input = Definition;
+		Probe.OnProject = &FSpatialPreviewAbandonment::Stop;
+		Probe.CallbackContext = &Callback;
+		const ESpatialStatus Status = Session.Begin(Host, Input, Query);
+		Probe.OnProject = nullptr;
+		Probe.CallbackContext = nullptr;
+		if (!TestTrue(TEXT("Projection callback abandons tentative ownership and leaves the prior publication intact"),
+			Status == ESpatialStatus::Cancelled && !Input && !Session.IsPending()
+				&& Session.GetResult().Diagnostics.get() == Prior.Diagnostics.get()))
+		{
+			return false;
+		}
+		World.Step();
+		FSpatialQueryServiceStats Stats;
+		if (!TestTrue(TEXT("The escaped ticket is acknowledged before admission"),
+			Host.GetQueryTickStats(Stats) == ESpatialStatus::Ready && Stats.Admissions == 0))
+		{
+			return false;
+		}
+	}
+	return TestTrue(TEXT("A subsequent preview can reuse the same requester and sequence"),
+		Session.Begin(Host, Definition, Query) == ESpatialStatus::Pending);
+}
+#endif
 }
 #endif

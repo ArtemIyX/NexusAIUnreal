@@ -1,0 +1,94 @@
+#include "SpatialQueryJobData.h"
+
+namespace Nexus::Spatial
+{
+std::size_t FSpatialQueryJobData::RecordCandidate(const FSpatialQueryKey& Key, const FSpatialNavLocation& Location) noexcept
+{
+	if (!Diagnostics || Diagnostics->CandidateCount == Diagnostics->Candidates.size())
+	{
+		return static_cast<std::size_t>(-1);
+	}
+	const std::size_t Index = Diagnostics->CandidateCount++;
+	Diagnostics->Candidates[Index] = {Key, Location};
+	return Index;
+}
+
+void FSpatialQueryJobData::RecordDisposition(std::size_t Index, ESpatialQueryDisposition Disposition) noexcept
+{
+	if (Diagnostics && Index < Diagnostics->CandidateCount)
+	{
+		Diagnostics->Candidates[Index].Disposition = Disposition;
+	}
+}
+
+void FSpatialQueryJobData::RecordNavigation(const FSpatialQueryCandidate& Candidate) noexcept
+{
+	if (Diagnostics && Candidate.Diagnostic < Diagnostics->CandidateCount)
+	{
+		FSpatialQueryCandidateDiagnostic& Diagnostic = Diagnostics->Candidates[Candidate.Diagnostic];
+		Diagnostic.Location = Candidate.Row.Location;
+		Diagnostic.UpperBound = Candidate.Upper;
+		Diagnostic.PathCost = Candidate.Row.PathCost;
+	}
+}
+
+void FSpatialQueryJobData::RecordBlock(const FSpatialQueryRayBlock& Block, std::span<const FSpatialRayHit> Results,
+	ESpatialQueryDisposition Disposition, double Score) noexcept
+{
+	if (!Diagnostics)
+	{
+		return;
+	}
+	const FSpatialQueryCandidate& Candidate = Candidates[Block.Candidate];
+	RecordDisposition(Candidate.Diagnostic, Disposition);
+	if (Candidate.Diagnostic < Diagnostics->CandidateCount)
+	{
+		Diagnostics->Candidates[Candidate.Diagnostic].Score = Score;
+	}
+	for (std::size_t Index = 0; Index < Results.size(); ++Index)
+	{
+		if (Diagnostics->RayCount == Diagnostics->Rays.size())
+		{
+			break;
+		}
+		Diagnostics->Rays[Diagnostics->RayCount++] = {Candidate.Row.Key, Block.Rays[Index], Results[Index]};
+	}
+}
+
+void FSpatialQueryJobData::RecordPruned() noexcept
+{
+	if (!Diagnostics)
+	{
+		return;
+	}
+	for (std::size_t Index = ScoredBlocks; Index < PacketCount; ++Index)
+	{
+		RecordDisposition(Candidates[Blocks[Index].Candidate].Diagnostic, ESpatialQueryDisposition::BoundPruned);
+	}
+	for (std::size_t Index = Cursor; Index < CandidateCount; ++Index)
+	{
+		RecordDisposition(Candidates[Index].Diagnostic, ESpatialQueryDisposition::BoundPruned);
+	}
+}
+
+void FSpatialQueryJobData::PublishDiagnostics() noexcept
+{
+	if (!Diagnostics)
+	{
+		return;
+	}
+	for (FSpatialQueryCandidateDiagnostic& Diagnostic : std::span{Diagnostics->Candidates}.first(Diagnostics->CandidateCount))
+	{
+		for (const FSpatialQueryRow& Row : Result.GetRows())
+		{
+			if (Diagnostic.Key == Row.Key)
+			{
+				Diagnostic.Disposition = ESpatialQueryDisposition::Selected;
+				break;
+			}
+		}
+	}
+	Diagnostics->OmittedRays = Stats.RaysSubmitted - Diagnostics->RayCount;
+	Result.Diagnostics = std::move(Diagnostics);
+}
+}

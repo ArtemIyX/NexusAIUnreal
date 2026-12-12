@@ -14,6 +14,7 @@ public class NexusAIEditor : ModuleRules
                 "Engine",
                 "NexusAI",
                 "NexusUtility",
+                "NexusSpatial",
             }
         );
 
@@ -25,6 +26,8 @@ public class NexusAIEditor : ModuleRules
                 "AssetDefinition",
                 "PropertyEditor",
                 "InputCore",
+                "NavigationSystem",
+                "Navmesh",
                 "Slate",
                 "SlateCore",
                 "NexusFoliage",

@@ -11,6 +11,10 @@ struct FSpatialWorldTile
 	FSpatialTileKey Key;
 	FSpatialTileObservation Observation;
 	FSpatialNavLease QueryNavigation;
+#if WITH_EDITOR
+	std::size_t PreviewHolders = 0;
+	bool bIsManagedPreview = false;
+#endif
 	FSpatialCoverGenerator Job;
 	std::uint64_t Generation = 0;
 	bool bIsQueued = false;

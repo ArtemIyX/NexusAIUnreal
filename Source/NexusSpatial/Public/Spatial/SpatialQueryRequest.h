@@ -18,5 +18,7 @@ struct FSpatialQueryRequest
 	FSpatialNavLease Navigation;
 	// Caller-supplied exclusions, including reservations or invalid positions. Copied by Begin.
 	std::span<const FSpatialCoverKey> ExcludedCover;
+	// Debug capture is optional and its bounded storage is allocated before query work begins.
+	bool bCollectDiagnostics = false;
 };
 }

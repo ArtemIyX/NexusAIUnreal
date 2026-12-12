@@ -19,7 +19,7 @@ FSpatialNativeWorld::~FSpatialNativeWorld()
 	Stop();
 }
 
-bool FSpatialNativeWorld::Start(double WallHeightCm)
+bool FSpatialNativeWorld::Start(double WallHeightCm, EWorldType::Type Type)
 {
 	if (!GEngine || World)
 	{
@@ -28,19 +28,22 @@ bool FSpatialNativeWorld::Start(double WallHeightCm)
 	const FWorldInitializationValues Init = FWorldInitializationValues()
 		.CreateNavigation(false).CreateAISystem(false).AllowAudioPlayback(false).RequiresHitProxies(false)
 		.ShouldSimulatePhysics(false).EnableTraceCollision(true).SetTransactional(false).CreateFXSystem(false);
-	World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Init);
+	World = UWorld::CreateWorld(Type, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Init);
 	if (!World)
 	{
 		return false;
 	}
-	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+	GEngine->CreateNewWorldContext(Type).SetCurrentWorld(World);
 	if (!BuildNavigation(WallHeightCm))
 	{
 		return false;
 	}
-	World->InitializeActorsForPlay(FURL{});
-	World->BeginPlay();
-	World->SetBegunPlay(true);
+	if (Type != EWorldType::Editor)
+	{
+		World->InitializeActorsForPlay(FURL{});
+		World->BeginPlay();
+		World->SetBegunPlay(true);
+	}
 	Host = World->GetSubsystem<UNexusSpatialWorldSubsystem>();
 	return Host != nullptr;
 }
@@ -142,9 +145,10 @@ std::uint64_t FSpatialNativeWorld::GetTileId(const FIntPoint& XY) const
 void FSpatialNativeWorld::Step(int32 Count)
 {
 	constexpr float StepSeconds = 1.0F / 60.0F;
+	const ELevelTick TickKind = World->WorldType == EWorldType::Editor ? LEVELTICK_ViewportsOnly : LEVELTICK_All;
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
-		World->Tick(LEVELTICK_All, StepSeconds);
+		World->Tick(TickKind, StepSeconds);
 	}
 }
 

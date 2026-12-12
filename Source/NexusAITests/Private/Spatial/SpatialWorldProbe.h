@@ -15,6 +15,8 @@ struct FSpatialWorldProbe
 	std::array<FSpatialRevision, MaxSnapshots> AdmissionOrder;
 	void (*OnPump)(void*) noexcept = nullptr;
 	void (*OnNavCreate)(void*) noexcept = nullptr;
+	void (*OnProject)(void*) noexcept = nullptr;
+	bool bRejectsProjection = false;
 	void* CallbackContext = nullptr;
 	std::size_t Admissions = 0;
 	std::size_t Projections = 0;

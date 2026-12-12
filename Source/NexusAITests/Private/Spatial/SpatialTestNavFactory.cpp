@@ -56,6 +56,14 @@ ESpatialStatus FSpatialTestNav::Project(const FSpatialRevision& Revision, const 
 	{
 		return ESpatialStatus::StaleRevision;
 	}
+	if (Probe.OnProject)
+	{
+		Probe.OnProject(Probe.CallbackContext);
+	}
+	if (Probe.bRejectsProjection)
+	{
+		return ESpatialStatus::Empty;
+	}
 	Out = {Request.Position, 1};
 	return ESpatialStatus::Ready;
 }

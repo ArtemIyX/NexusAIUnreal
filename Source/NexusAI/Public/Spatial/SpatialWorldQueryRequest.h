@@ -23,5 +23,8 @@ struct FSpatialWorldQueryRequest
 	std::uint64_t Requester = 0;
 	std::uint64_t Sequence = 0;
 	std::uint8_t Priority = 0;
+#if WITH_EDITOR
+	bool bCollectDiagnostics = false;
+#endif
 };
 }

@@ -10,7 +10,13 @@ void UNexusSpatialWorldSubsystem::Tick(float DeltaTime)
 	{
 		return;
 	}
+#if WITH_EDITOR
 	if (CanContinueProviderCalls())
+	{
+		RetireDiscardedEditorTiles();
+	}
+#endif
+	if (State && CanContinueProviderCalls())
 	{
 		const TGuardValue<bool> CallingProviders(bIsCallingProviders, true);
 		Super::Tick(DeltaTime);

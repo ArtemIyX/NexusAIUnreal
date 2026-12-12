@@ -19,6 +19,7 @@ public:
 	[[nodiscard]] Nexus::Spatial::ESpatialStatus InstallCooked(TConstArrayView<uint8> Bytes);
 
 #if WITH_EDITOR
+	[[nodiscard]] Nexus::Spatial::ESpatialStatus CookAuthoring(Nexus::Spatial::FSpatialCookedQueryLease& Out) const;
 	[[nodiscard]] Nexus::Spatial::ESpatialStatus RecookAuthoring();
 #endif
 
