@@ -14,15 +14,16 @@ class FUtilityScheduledDecision
 {
 public:
 	[[nodiscard]] static FUtilityProfileError Evaluate(FUtilityRuntimeEvaluator& Evaluator, const FUtilityAgentState& State,
-		const FUtilityRuntimeProfile& Profile, FUtilityHostFrame& Frame, std::uint64_t AgentId, bool bMeasure,
+		const FUtilityRuntimeProfileLease& Revision, FUtilityHostFrame& Frame, std::uint64_t AgentId, bool bMeasure,
 		FUtilityRuntimeResult& Out) noexcept;
 };
 
 FUtilityProfileError FUtilityScheduledDecision::Evaluate(FUtilityRuntimeEvaluator& Evaluator, const FUtilityAgentState& State,
-	const FUtilityRuntimeProfile& Profile, FUtilityHostFrame& Frame, std::uint64_t AgentId, bool bMeasure,
+	const FUtilityRuntimeProfileLease& Revision, FUtilityHostFrame& Frame, std::uint64_t AgentId, bool bMeasure,
 	FUtilityRuntimeResult& Out) noexcept
 {
 	FUtilityAgentEvaluationInputs Inputs;
+	const FUtilityRuntimeProfile& Profile = *Revision;
 	if (const FUtilityProfileError Error = State.BuildInputs(Profile, Frame.Tick, Inputs))
 	{
 		return Error;
@@ -42,6 +43,12 @@ FUtilityProfileError FUtilityScheduledDecision::Evaluate(FUtilityRuntimeEvaluato
 	{
 		Frame.EvaluatorCycles += FPlatformTime::Cycles64() - Before;
 	}
+#if WITH_EDITOR
+	if (!Error && State.Capture && !State.Capture->Profile)
+	{
+		State.Capture->Record(Revision, Input, Out);
+	}
+#endif
 	return Error;
 }
 }
@@ -72,13 +79,13 @@ bool UNexusUtilityAgentComponent::RunUtility(Nexus::Utility::FUtilityRuntimeEval
 	}
 
 	FUtilityRuntimeResult Result;
-	FUtilityProfileError Error = FUtilityScheduledDecision::Evaluate(Evaluator, *State, *Revision, Frame, AgentId, bMeasure, Result);
+	FUtilityProfileError Error = FUtilityScheduledDecision::Evaluate(Evaluator, *State, Revision, Frame, AgentId, bMeasure, Result);
 	if (Error && Revision.get() != State->Active.get())
 	{
 		// New samples, revision changes and normal cadence can all make this revision usable.
 		State->SuppressedRemovalWake = Revision->GetCooked().GetRevision();
 		Revision = State->Active;
-		Error = FUtilityScheduledDecision::Evaluate(Evaluator, *State, *Revision, Frame, AgentId, bMeasure, Result);
+		Error = FUtilityScheduledDecision::Evaluate(Evaluator, *State, Revision, Frame, AgentId, bMeasure, Result);
 	}
 	if (Error || !Result.Evaluation.Selection)
 	{

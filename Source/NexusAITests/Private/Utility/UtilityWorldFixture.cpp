@@ -12,6 +12,7 @@ FUtilityWorldFixture::~FUtilityWorldFixture()
 {
 	if (World)
 	{
+		World->EndPlay(EEndPlayReason::Quit);
 		World->DestroyWorld(false);
 		GEngine->DestroyWorldContext(World);
 	}

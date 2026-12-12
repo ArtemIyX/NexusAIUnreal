@@ -14,16 +14,17 @@ public:
 	[[nodiscard]] static FUtilityProfileError ReadTargets(const FUtilityRuntimeProfile& Profile,
 		const FNexusUtilityDecisionFixture& Fixture, FUtilityFixtureInputs& Out);
 	[[nodiscard]] static bool ReadTiming(const FUtilityCookedProfile& Cooked,
-		const FNexusUtilityDecisionFixture& Fixture, FUtilityFixtureInputs& Out);
+		const FNexusUtilityDecisionFixture& Fixture, FUtilityFixtureInputs& Out, bool bRequireAuthoredCooldown);
 
 private:
 	[[nodiscard]] static bool SortsBefore(const FUtilityRuntimeTarget& First, const FUtilityRuntimeTarget& Second);
 };
 
 EUtilityFixtureOutcome FUtilityFixtureRunner::BuildInputs(const FUtilityRuntimeProfile& Profile,
-	const FNexusUtilityDecisionFixture& Fixture, FUtilityFixtureInputs& Out, FUtilityProfileError& Error)
+	const FNexusUtilityDecisionFixture& Fixture, FUtilityFixtureInputs& Out, FUtilityProfileError& Error,
+	bool bRequireAuthoredCooldown)
 {
-	if (!FUtilityFixtureInputBuilder::ReadTiming(Profile.GetCooked(), Fixture, Out))
+	if (!FUtilityFixtureInputBuilder::ReadTiming(Profile.GetCooked(), Fixture, Out, bRequireAuthoredCooldown))
 	{
 		return EUtilityFixtureOutcome::InvalidFixture;
 	}
@@ -99,7 +100,7 @@ FUtilityProfileError FUtilityFixtureInputBuilder::ReadTargets(const FUtilityRunt
 }
 
 bool FUtilityFixtureInputBuilder::ReadTiming(const FUtilityCookedProfile& Cooked,
-	const FNexusUtilityDecisionFixture& Fixture, FUtilityFixtureInputs& Out)
+	const FNexusUtilityDecisionFixture& Fixture, FUtilityFixtureInputs& Out, bool bRequireAuthoredCooldown)
 {
 	if (Fixture.Tick < 0 || Fixture.Seed < 0 || Fixture.EnteredTick < 0 || Fixture.EnteredTick > Fixture.Tick
 		|| Fixture.Current.OptionId < 0 || Fixture.Current.SubjectId < 0 || Fixture.CurrentTargetGeneration < 0
@@ -133,7 +134,8 @@ bool FUtilityFixtureInputBuilder::ReadTiming(const FUtilityCookedProfile& Cooked
 		}
 		const FUtilityOptionId Id = static_cast<FUtilityOptionId>(Cooldown.OptionId);
 		const FUtilityProfileOption* Option = Cooked.FindOption(Id);
-		if (!Option || Option->CooldownTicks == 0)
+		// A recorded deadline can outlive a recook that disables future cooldowns.
+		if (!Option || (bRequireAuthoredCooldown && Option->CooldownTicks == 0))
 		{
 			return false;
 		}
