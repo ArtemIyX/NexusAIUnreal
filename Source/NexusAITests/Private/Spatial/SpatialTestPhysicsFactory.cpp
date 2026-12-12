@@ -16,6 +16,7 @@ public:
 	void RequestCancel(FSpatialTicket Ticket) noexcept override;
 	ESpatialStatus SetTileRevision(const FSpatialTileKey&, const FSpatialRevision*) noexcept override
 	{
+		++Probe.PhysicsRevisionUpdates;
 		return ESpatialStatus::Ready;
 	}
 	void Pump() noexcept override;

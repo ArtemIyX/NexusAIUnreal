@@ -2,6 +2,9 @@
 #include "SpatialTestNavFactory.h"
 #include "SpatialTestPhysicsFactory.h"
 #include "Spatial/NexusSpatialWorldSubsystem.h"
+#include "Spatial/SpatialQueryResult.h"
+#include "Spatial/SpatialQueryServiceStats.h"
+#include "Spatial/SpatialWorldQueryRequest.h"
 #include "NexusRuntimeSupport/AllocationFailureScope.h"
 #include "Features/IModularFeatures.h"
 #include "Misc/AutomationTest.h"
@@ -105,7 +108,7 @@ bool FSpatialWorldHostTest::RunTest(const FString&)
 		return false;
 	}
 	UNexusSpatialWorldSubsystem& Host = *World.GetHost();
-	const FSpatialTileHandle Sentinel{7, 42, FData::Key};
+	const FSpatialTileHandle Sentinel{7, 42, FData::Key, {}};
 	FSpatialTileHandle Handle = Sentinel;
 	TestTrue(TEXT("Missing providers preserve caller handle"),
 		Host.RegisterTile(FData::Key, Handle) == ESpatialStatus::Unavailable && Handle == Sentinel);
@@ -245,7 +248,7 @@ bool FSpatialWorldAdmissionTest::RunTest(const FString&)
 		return false;
 	}
 	UNexusSpatialWorldSubsystem& Host = *World.GetHost();
-	const FSpatialTileHandle Sentinel{7, 42, FData::Key};
+	const FSpatialTileHandle Sentinel{7, 42, FData::Key, {}};
 	FSpatialTileHandle Rejected = Sentinel;
 	FSpatialTestRegistryChange CreateChange(Factories, Host, Sentinel);
 	Probe.OnNavCreate = &FSpatialTestRegistryChange::Replace;
@@ -289,6 +292,26 @@ bool FSpatialWorldAdmissionTest::RunTest(const FString&)
 				&& Observation.Active && Observation.Active->GetRevision() == Revisions[Index]);
 	}
 
+	FSpatialWorldQueryRequest Query;
+	Query.Tile = Handles[1];
+	Query.Revision = Revisions[1];
+	Query.Definition.Id = 41;
+	Query.Definition.ResultLimit = 1;
+	Query.Origin = {-1, 0, 0};
+	Query.Target = {2, 0, 0.65};
+	Query.Requester = 1;
+	Query.Sequence = 1;
+	FSpatialWorldQueryTicket OldTicket;
+	{
+		const RuntimeSupport::FAllocationFailureScope FailQueryPrepare(0);
+		TestTrue(TEXT("Lazy query allocation failure leaves the ticket untouched"),
+			Host.SubmitQuery(Query, OldTicket) == ESpatialStatus::AllocationFailure && !OldTicket.Ticket.IsValid());
+	}
+	if (!TestTrue(TEXT("Lazy query preparation retries successfully"),
+		Host.SubmitQuery(Query, OldTicket) == ESpatialStatus::Pending && OldTicket.Ticket.IsValid()))
+	{
+		return false;
+	}
 	FSpatialTileObservation Saved;
 	if (!TestTrue(TEXT("Keep the old lease through provider replacement"),
 		Host.ObserveTile(Handles[0], Saved) == ESpatialStatus::Ready && Saved.Active
@@ -296,8 +319,12 @@ bool FSpatialWorldAdmissionTest::RunTest(const FString&)
 	{
 		return false;
 	}
-	World.Step(2);
 	Probe.bHoldsResults = true;
+	World.Step();
+	FSpatialQueryServiceStats QueryStats;
+	TestTrue(TEXT("Old service holds actual native query work before replacement"),
+		Host.GetQueryTickStats(QueryStats) == ESpatialStatus::Ready && QueryStats.PhysicsBatches == 1);
+	World.Step();
 	FSpatialTestRegistryChange Change(Factories, Host, Handles[0]);
 	Probe.OnPump = &FSpatialTestRegistryChange::Replace;
 	Probe.CallbackContext = &Change;
@@ -313,8 +340,161 @@ bool FSpatialWorldAdmissionTest::RunTest(const FString&)
 		Host.ObserveTile(Handles[0], Saved) == ESpatialStatus::StaleRevision
 			&& Saved.Active && Saved.Active->GetRevision() == FData::Initial);
 	FSpatialTileHandle Rebound;
-	TestTrue(TEXT("Re-registering the role permits a new world-local host and generation"),
-		Host.RegisterTile(FData::Key, Rebound) == ESpatialStatus::Ready && Rebound.Generation != Handles[0].Generation);
+	if (!TestTrue(TEXT("Re-registering the role permits a new world-local host and generation"),
+		Host.RegisterTile(FData::Key, Rebound) == ESpatialStatus::Ready && Rebound.Generation != Handles[0].Generation
+			&& Host.RequestTile(Rebound, FData::Updated) == ESpatialStatus::Pending))
+	{
+		return false;
+	}
+	World.Step(3);
+	Query.Tile = Rebound;
+	Query.Revision = FData::Updated;
+	FSpatialWorldQueryTicket NewTicket;
+	FSpatialQueryResult Untouched;
+	Untouched.DefinitionId = 777;
+	TestTrue(TEXT("A reused portable slot cannot alias its prior world-service ticket"),
+		Host.SubmitQuery(Query, NewTicket) == ESpatialStatus::Pending && NewTicket.Ticket == OldTicket.Ticket
+			&& NewTicket.ServiceGeneration != OldTicket.ServiceGeneration
+			&& Host.PollQuery(OldTicket, Untouched) == ESpatialStatus::StaleRevision && Untouched.DefinitionId == 777
+			&& Host.CancelQuery(OldTicket) == ESpatialStatus::StaleRevision
+			&& Host.PollQuery(NewTicket, Untouched) == ESpatialStatus::Pending);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpatialWorldQueryIngressTest, "NexusAI.Spatial.WorldHost.QueryIngress",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSpatialWorldQueryIngressTest::RunTest(const FString&)
+{
+	using FData = FSpatialHostTestData;
+	if (FSpatialTestFactories::AreOtherFactoriesRegistered())
+	{
+		AddInfo(TEXT("Run the isolated fake-provider fixture with native companion plugins disabled."));
+		return true;
+	}
+	FSpatialWorldProbe Probe;
+	FSpatialTestFactories Factories(Probe);
+	Factories.Register();
+	FSpatialWorldFixture World;
+	FSpatialWorldFixture ForeignWorld;
+	if (!TestTrue(TEXT("Initialize two independent spatial hosts"), World.Start() && ForeignWorld.Start()))
+	{
+		return false;
+	}
+	UNexusSpatialWorldSubsystem& Host = *World.GetHost();
+	UNexusSpatialWorldSubsystem& Foreign = *ForeignWorld.GetHost();
+	FSpatialTileHandle First;
+	FSpatialTileHandle ForeignTile;
+	if (!TestTrue(TEXT("The two hosts issue the same portable key, slot and generation for distinct issuers"),
+		Host.RegisterTile(FData::Key, First) == ESpatialStatus::Ready
+			&& Foreign.RegisterTile(FData::Key, ForeignTile) == ESpatialStatus::Ready
+			&& First.Key == ForeignTile.Key && First.Slot == ForeignTile.Slot && First.Generation == ForeignTile.Generation
+			&& First.Issuer != ForeignTile.Issuer))
+	{
+		return false;
+	}
+
+	FSpatialWorldQueryRequest Query;
+	Query.Tile = First;
+	Query.Revision = FData::Initial;
+	Query.Definition.Id = 81;
+	Query.Definition.ResultLimit = 1;
+	Query.Origin = {-1, 0, 0};
+	Query.Target = {2, 0, 0.65};
+	Query.Requester = 1;
+	Query.Sequence = 1;
+	FSpatialWorldQueryTicket Untouched;
+	Untouched.ServiceGeneration = 55;
+	FSpatialTileObservation ForeignOutput;
+	ForeignOutput.Requested = FData::Updated;
+	TestTrue(TEXT("A foreign tile handle cannot observe, request, retire or submit in another world"),
+		Foreign.ObserveTile(First, ForeignOutput) == ESpatialStatus::StaleRevision && ForeignOutput.Requested == FData::Updated
+			&& Foreign.RequestTile(First, FData::Initial) == ESpatialStatus::StaleRevision
+			&& Foreign.RetireTile(First) == ESpatialStatus::StaleRevision
+			&& Foreign.SubmitQuery(Query, Untouched) == ESpatialStatus::StaleRevision && Untouched.ServiceGeneration == 55);
+
+	constexpr FSpatialRevision SecondRevision{{1, 10}, 1, 1, 1};
+	FSpatialTileHandle Second;
+	if (!TestTrue(TEXT("Register and request both independent tiles in the first host"),
+		Host.RegisterTile(SecondRevision.Key, Second) == ESpatialStatus::Ready
+			&& FData::Publish(FData::Initial, Probe) && FData::Publish(SecondRevision, Probe, 1)
+			&& Host.RequestTile(First, FData::Initial) == ESpatialStatus::Pending
+			&& Host.RequestTile(Second, SecondRevision) == ESpatialStatus::Pending))
+	{
+		return false;
+	}
+	World.Step(5);
+	FSpatialWorldQueryTicket Retired;
+	FSpatialWorldQueryTicket Unrelated;
+	if (!TestTrue(TEXT("Queue a query for each published tile"), Host.SubmitQuery(Query, Retired) == ESpatialStatus::Pending))
+	{
+		return false;
+	}
+	Query.Tile = Second;
+	Query.Revision = SecondRevision;
+	++Query.Sequence;
+	if (!TestTrue(TEXT("Second tile joins the same query epoch"),
+		Host.SubmitQuery(Query, Unrelated) == ESpatialStatus::Pending && Unrelated.ServiceGeneration == Retired.ServiceGeneration))
+	{
+		return false;
+	}
+
+	FSpatialTileHandle Reopened;
+	if (!TestTrue(TEXT("Retire the first tile and recycle its host slot"), Host.RetireTile(First) == ESpatialStatus::Ready
+		&& Host.RegisterTile(FData::Key, Reopened) == ESpatialStatus::Ready && Reopened.Generation != First.Generation))
+	{
+		return false;
+	}
+	const std::size_t Announcements = Probe.PhysicsRevisionUpdates;
+	FSpatialTileObservation Rejected;
+	TestTrue(TEXT("Unpolled retired query fences reuse before any physics revision update"),
+		Host.RequestTile(Reopened, FData::Initial) == ESpatialStatus::StaleRevision
+			&& Probe.PhysicsRevisionUpdates == Announcements
+			&& Host.ObserveTile(Reopened, Rejected) == ESpatialStatus::Ready && !Rejected.Requested.IsValid());
+	World.Step(3);
+	FSpatialQueryResult Output;
+	constexpr std::uint64_t Sentinel = 777;
+	Output.DefinitionId = Sentinel;
+	if (!TestTrue(TEXT("Unrelated query completes in its original epoch and retired output is preserved"),
+		Host.PollQuery(Retired, Output) == ESpatialStatus::StaleRevision && Output.DefinitionId == Sentinel
+			&& Host.PollQuery(Unrelated, Output) == ESpatialStatus::Ready && Output.Revision == SecondRevision && Output.Count == 1))
+	{
+		return false;
+	}
+
+	FSpatialWorldQueryTicket Filled;
+	if (!TestTrue(TEXT("Re-admit the second tile after acknowledgement"),
+		Host.SubmitQuery(Query, Filled) == ESpatialStatus::Pending && Filled.ServiceGeneration == Unrelated.ServiceGeneration))
+	{
+		return false;
+	}
+	const std::size_t DuplicateProjections = Probe.Projections;
+	TestTrue(TEXT("Duplicate request rejects before native projection"),
+		Host.SubmitQuery(Query, Untouched) == ESpatialStatus::InvalidInput && Probe.Projections == DuplicateProjections
+			&& Untouched.ServiceGeneration == 55);
+	for (std::size_t Slot = 1; Slot < FSpatialQueryServiceLimits::MaxSlots; ++Slot)
+	{
+		++Query.Sequence;
+		if (!TestTrue(TEXT("Reserve an available query slot"), Host.SubmitQuery(Query, Filled) == ESpatialStatus::Pending))
+		{
+			return false;
+		}
+	}
+	FSpatialRevision Updated = SecondRevision;
+	++Updated.Collision;
+	if (!TestTrue(TEXT("Announce a new second-tile revision while all query slots remain retained"),
+		FData::Publish(Updated, Probe, 1) && Host.RequestTile(Second, Updated) == ESpatialStatus::Pending))
+	{
+		return false;
+	}
+	Query.Revision = Updated;
+	Query.Definition.bAllowsNavFallback = true;
+	++Query.Sequence;
+	const std::size_t FullProjections = Probe.Projections;
+	const std::size_t FullAcquisitions = Probe.Admissions;
+	TestTrue(TEXT("Capacity rejects fallback before native acquisition or projection"),
+		Host.SubmitQuery(Query, Untouched) == ESpatialStatus::Capacity && Probe.Projections == FullProjections
+			&& Probe.Admissions == FullAcquisitions && Untouched.ServiceGeneration == 55);
 	return true;
 }
 }

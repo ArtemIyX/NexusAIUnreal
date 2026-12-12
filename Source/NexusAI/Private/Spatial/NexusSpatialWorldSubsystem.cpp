@@ -147,6 +147,7 @@ void UNexusSpatialWorldSubsystem::StopProviders()
 		Tile.Job.RequestCancel();
 	}
 	Retiring->Physics->BeginShutdown();
+	DrainQueries(*Retiring);
 	for (FSpatialWorldTile& Tile : Retiring->Tiles)
 	{
 		if (Tile.Job.IsBusy() && Tile.Job.Advance({}, Tile.Observation.Active) == ESpatialStatus::Pending)

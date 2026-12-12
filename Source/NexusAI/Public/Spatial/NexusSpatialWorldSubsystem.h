@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Spatial/SpatialWorldQueryTicket.h"
 #include "Spatial/SpatialTileHandle.h"
 #include "Spatial/SpatialTileObservation.h"
 #include "NexusRuntimeSupport/FallibleOwner.h"
@@ -12,6 +13,10 @@ namespace Nexus::Spatial
 {
 class FSpatialWorldState;
 struct FSpatialWorldTile;
+struct FSpatialWorldQueryRequest;
+struct FSpatialQueryResult;
+struct FSpatialQueryServiceStats;
+struct FSpatialQueryServiceRequest;
 }
 
 UCLASS()
@@ -39,6 +44,14 @@ public:
 	[[nodiscard]] Nexus::Spatial::ESpatialStatus ObserveTile(Nexus::Spatial::FSpatialTileHandle Handle,
 		Nexus::Spatial::FSpatialTileObservation& Out) const;
 
+	// Game thread only. Submit copies caller context and pins the exact currently announced tile revision.
+	[[nodiscard]] Nexus::Spatial::ESpatialStatus SubmitQuery(const Nexus::Spatial::FSpatialWorldQueryRequest& Request,
+		Nexus::Spatial::FSpatialWorldQueryTicket& Out);
+	[[nodiscard]] Nexus::Spatial::ESpatialStatus PollQuery(const Nexus::Spatial::FSpatialWorldQueryTicket& Ticket,
+		Nexus::Spatial::FSpatialQueryResult& Out);
+	[[nodiscard]] Nexus::Spatial::ESpatialStatus CancelQuery(const Nexus::Spatial::FSpatialWorldQueryTicket& Ticket);
+	[[nodiscard]] Nexus::Spatial::ESpatialStatus GetQueryTickStats(Nexus::Spatial::FSpatialQueryServiceStats& Out) const;
+
 protected:
 	[[nodiscard]] bool DoesSupportWorldType(EWorldType::Type Type) const override;
 
@@ -54,11 +67,18 @@ private:
 	void StopProviders();
 	void AdvanceJobs();
 	void AdmitJobs();
+	[[nodiscard]] Nexus::Spatial::ESpatialStatus PrepareQueries();
+	[[nodiscard]] Nexus::Spatial::ESpatialStatus ResolveQueryContext(const Nexus::Spatial::FSpatialWorldQueryRequest& Request,
+		const Nexus::Spatial::FSpatialWorldTile& Tile, Nexus::Spatial::FSpatialQueryServiceRequest& Out);
+	[[nodiscard]] Nexus::Spatial::ESpatialStatus ValidateQueryTicket(const Nexus::Spatial::FSpatialWorldQueryTicket& Ticket) const;
+	void TickQueries();
+	void DrainQueries(Nexus::Spatial::FSpatialWorldState& Retiring);
 
 	Nexus::RuntimeSupport::TShared<Nexus::Spatial::FSpatialWorldState> State;
 	FDelegateHandle Registration;
 	FDelegateHandle Unregistration;
 	std::uint64_t NextGeneration = 1;
+	std::uint64_t NextQueryGeneration = 1;
 	bool bIsStopping = false;
 	bool bIsCallingProviders = false;
 	bool bIsProviderSetDirty = false;

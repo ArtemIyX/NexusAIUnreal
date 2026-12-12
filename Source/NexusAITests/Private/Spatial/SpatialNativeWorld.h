@@ -14,7 +14,8 @@ class FSpatialNativeWorld
 {
 public:
 	~FSpatialNativeWorld();
-	[[nodiscard]] bool Start();
+	static constexpr double DefaultWallHeightCm = 220.0;
+	[[nodiscard]] bool Start(double WallHeightCm = DefaultWallHeightCm);
 	void Step(int32 Count = 1);
 	[[nodiscard]] UWorld* GetWorld() const { return World; }
 	[[nodiscard]] ARecastNavMesh* GetMesh() const { return Mesh; }
@@ -27,7 +28,7 @@ public:
 	void Stop();
 
 private:
-	[[nodiscard]] bool BuildNavigation();
+	[[nodiscard]] bool BuildNavigation(double WallHeightCm);
 	[[nodiscard]] static bool AddBox(AActor& Actor, const FVector& Position, const FVector& Extent, bool bIsObstacle);
 	void PumpPhysics(UWorld* TickingWorld, ELevelTick TickType, float DeltaTime);
 

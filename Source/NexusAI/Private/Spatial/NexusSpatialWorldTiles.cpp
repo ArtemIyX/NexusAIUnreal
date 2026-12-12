@@ -7,13 +7,31 @@ using namespace Nexus::Spatial;
 
 ESpatialStatus UNexusSpatialWorldSubsystem::SetPhysicsRevision(const FSpatialTileKey& Key, const FSpatialRevision* Current)
 {
+	if (State->QueryGeneration != 0)
+	{
+		const ESpatialStatus Valid = State->Queries->CanSetTileRevision(Key, Current);
+		if (Valid != ESpatialStatus::Ready)
+		{
+			return Valid;
+		}
+	}
 	ESpatialStatus Status;
 	{
 		const TGuardValue<bool> CallingProviders(bIsCallingProviders, true);
 		Status = State->Physics->SetTileRevision(Key, Current);
 	}
 	FinishProviderCalls();
-	return State ? Status : ESpatialStatus::StaleRevision;
+	if (!State)
+	{
+		return ESpatialStatus::StaleRevision;
+	}
+	if (Status == ESpatialStatus::Ready && State->QueryGeneration != 0
+		&& State->Queries->SetTileRevision(Key, Current) != ESpatialStatus::Ready)
+	{
+		State->Queries->BeginShutdown();
+		State->QueryGeneration = 0;
+	}
+	return Status;
 }
 
 ESpatialStatus UNexusSpatialWorldSubsystem::RegisterTile(const FSpatialTileKey& Key, FSpatialTileHandle& Out)
@@ -49,7 +67,7 @@ ESpatialStatus UNexusSpatialWorldSubsystem::RegisterTile(const FSpatialTileKey& 
 	}
 	Free->Key = Key;
 	Free->Generation = NextGeneration++;
-	Out = {FreeIndex, Free->Generation, Key};
+	Out = {FreeIndex, Free->Generation, Key, FObjectKey(this)};
 	return ESpatialStatus::Ready;
 }
 
@@ -76,6 +94,10 @@ ESpatialStatus UNexusSpatialWorldSubsystem::RequestTile(FSpatialTileHandle Handl
 	if (PhysicsStatus != ESpatialStatus::Ready)
 	{
 		return PhysicsStatus;
+	}
+	if (Revision != Tile->Observation.Requested)
+	{
+		Tile->QueryNavigation.reset();
 	}
 	Tile->Observation.Requested = Revision;
 	Tile->Observation.Status = ESpatialStatus::Pending;
@@ -110,6 +132,7 @@ ESpatialStatus UNexusSpatialWorldSubsystem::RetireTile(FSpatialTileHandle Handle
 	Tile->bIsRetired = true;
 	Tile->bIsQueued = false;
 	Tile->Observation.Active.reset();
+	Tile->QueryNavigation.reset();
 	return ESpatialStatus::Pending;
 }
 
@@ -130,7 +153,7 @@ ESpatialStatus UNexusSpatialWorldSubsystem::ObserveTile(FSpatialTileHandle Handl
 
 FSpatialWorldTile* UNexusSpatialWorldSubsystem::FindTile(FSpatialTileHandle Handle) const
 {
-	if (!State || bIsCallingProviders || !CanContinueProviderCalls() || Handle.Generation == 0
+	if (!State || bIsCallingProviders || !CanContinueProviderCalls() || Handle.Generation == 0 || Handle.Issuer != FObjectKey(this)
 		|| Handle.Slot >= State->Tiles.size())
 	{
 		return nullptr;

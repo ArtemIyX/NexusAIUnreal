@@ -1,4 +1,5 @@
 #include "SpatialQueryServiceState.h"
+#include "SpatialQueryJobData.h"
 #include <algorithm>
 #include <limits>
 
@@ -38,7 +39,8 @@ void FSpatialQueryServiceState::Fence(const FSpatialTileKey& Key, const FSpatial
 	}
 }
 
-ESpatialStatus FSpatialQueryServiceState::SetTileRevision(const FSpatialTileKey& Key, const FSpatialRevision* Current) noexcept
+ESpatialStatus FSpatialQueryServiceState::FindRevisionSlot(const FSpatialTileKey& Key,
+	const FSpatialRevision* Current, std::size_t& Out) const noexcept
 {
 	if (bIsTicking || !Key.IsValid() || (Current && (!Current->IsValid() || Current->Key != Key)))
 	{
@@ -52,26 +54,27 @@ ESpatialStatus FSpatialQueryServiceState::SetTileRevision(const FSpatialTileKey&
 	{
 		return ESpatialStatus::StaleRevision;
 	}
-	FSpatialRevision* Vacant = nullptr;
-	for (FSpatialRevision& Revision : Revisions)
+	std::size_t Vacant = Revisions.size();
+	for (std::size_t Index = 0; Index < Revisions.size(); ++Index)
 	{
+		const FSpatialRevision& Revision = Revisions[Index];
 		if (Revision.Key == Key)
 		{
 			if (Current && !Current->CanFollow(Revision))
 			{
 				return ESpatialStatus::StaleRevision;
 			}
-			Revision = Current ? *Current : FSpatialRevision{};
-			Fence(Key, Current);
+			Out = Index;
 			return ESpatialStatus::Ready;
 		}
-		if (!Vacant && !Revision.IsValid())
+		if (Vacant == Revisions.size() && !Revision.IsValid())
 		{
-			Vacant = &Revision;
+			Vacant = Index;
 		}
 	}
 	if (!Current)
 	{
+		Out = Revisions.size();
 		return ESpatialStatus::Ready;
 	}
 	for (const FSpatialQueryServiceSlot& Slot : Slots)
@@ -81,17 +84,41 @@ ESpatialStatus FSpatialQueryServiceState::SetTileRevision(const FSpatialTileKey&
 			return ESpatialStatus::StaleRevision;
 		}
 	}
-	if (!Vacant)
+	if (Vacant == Revisions.size())
 	{
 		return ESpatialStatus::Capacity;
 	}
-	*Vacant = *Current;
-	WorldKey = Key.World;
-	Fence(Key, Current);
+	Out = Vacant;
 	return ESpatialStatus::Ready;
 }
 
-ESpatialStatus FSpatialQueryServiceState::Submit(const FSpatialQueryServiceRequest& Request, FSpatialQueryServiceTicket& Out) noexcept
+ESpatialStatus FSpatialQueryServiceState::CanSetTileRevision(const FSpatialTileKey& Key, const FSpatialRevision* Current) const noexcept
+{
+	std::size_t Slot = Revisions.size();
+	return FindRevisionSlot(Key, Current, Slot);
+}
+
+ESpatialStatus FSpatialQueryServiceState::SetTileRevision(const FSpatialTileKey& Key, const FSpatialRevision* Current) noexcept
+{
+	std::size_t Slot = Revisions.size();
+	const ESpatialStatus Valid = FindRevisionSlot(Key, Current, Slot);
+	if (Valid != ESpatialStatus::Ready)
+	{
+		return Valid;
+	}
+	if (Slot != Revisions.size())
+	{
+		Revisions[Slot] = Current ? *Current : FSpatialRevision{};
+		if (Current)
+		{
+			WorldKey = Key.World;
+		}
+		Fence(Key, Current);
+	}
+	return ESpatialStatus::Ready;
+}
+
+ESpatialStatus FSpatialQueryServiceState::FindSubmissionSlot(const FSpatialQueryServiceRequest& Request, std::size_t& Out) const noexcept
 {
 	if (bIsTicking || Request.Requester == 0 || Request.Sequence == 0 || !Request.Query.Revision.IsValid())
 	{
@@ -104,6 +131,11 @@ ESpatialStatus FSpatialQueryServiceState::Submit(const FSpatialQueryServiceReque
 	if (!HasRevision(Request.Query.Revision))
 	{
 		return ESpatialStatus::StaleRevision;
+	}
+	const ESpatialStatus Input = FSpatialQueryJobData::ValidateInput(Request.Query, false);
+	if (Input != ESpatialStatus::Ready)
+	{
+		return Input;
 	}
 	std::size_t Free = Slots.size();
 	for (std::size_t Index = 0; Index < Slots.size(); ++Index)
@@ -121,6 +153,24 @@ ESpatialStatus FSpatialQueryServiceState::Submit(const FSpatialQueryServiceReque
 	if (Free == Slots.size())
 	{
 		return ESpatialStatus::Capacity;
+	}
+	Out = Free;
+	return ESpatialStatus::Ready;
+}
+
+ESpatialStatus FSpatialQueryServiceState::CanSubmit(const FSpatialQueryServiceRequest& Request) const noexcept
+{
+	std::size_t Slot = Slots.size();
+	return FindSubmissionSlot(Request, Slot);
+}
+
+ESpatialStatus FSpatialQueryServiceState::Submit(const FSpatialQueryServiceRequest& Request, FSpatialQueryServiceTicket& Out) noexcept
+{
+	std::size_t Free = Slots.size();
+	const ESpatialStatus Admission = FindSubmissionSlot(Request, Free);
+	if (Admission != ESpatialStatus::Ready)
+	{
+		return Admission;
 	}
 	FSpatialQueryServiceSlot& Slot = Slots[Free];
 	const ESpatialStatus Begun = Slot.Job.Begin(Nav, Slot.Port, Request.Query);
