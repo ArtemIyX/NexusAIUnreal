@@ -1,0 +1,125 @@
+#include "Spatial/NexusSpatialWorldSubsystem.h"
+#include "SpatialWorldState.h"
+#include <limits>
+
+using namespace Nexus::Spatial;
+
+class FSpatialWorldRevisionOrder
+{
+public:
+	[[nodiscard]] static bool CanFollow(const FSpatialRevision& Revision, const FSpatialRevision& Previous) noexcept
+	{
+		return Revision.Tile > Previous.Tile || (Revision.Tile == Previous.Tile
+			&& Revision.Navigation >= Previous.Navigation && Revision.Collision >= Previous.Collision);
+	}
+};
+
+ESpatialStatus UNexusSpatialWorldSubsystem::RegisterTile(const FSpatialTileKey& Key, FSpatialTileHandle& Out)
+{
+	if (!IsInGameThread() || !IsInitialized() || bIsCallingProviders || bIsStopping || !Key.IsValid())
+	{
+		return ESpatialStatus::InvalidInput;
+	}
+	const ESpatialStatus Status = ResolveProviders();
+	FinishProviderCalls();
+	if (Status != ESpatialStatus::Ready)
+	{
+		return Status;
+	}
+	FSpatialWorldTile* Free = nullptr;
+	std::uint32_t FreeIndex = 0;
+	for (std::uint32_t Index = 0; Index < State->Tiles.size(); ++Index)
+	{
+		FSpatialWorldTile& Tile = State->Tiles[Index];
+		if (Tile.Key == Key)
+		{
+			return Tile.bIsRetired ? ESpatialStatus::Capacity : ESpatialStatus::InvalidInput;
+		}
+		if (!Free && Tile.Generation == 0)
+		{
+			Free = &Tile;
+			FreeIndex = Index;
+		}
+	}
+	if (!Free || NextGeneration == std::numeric_limits<std::uint64_t>::max())
+	{
+		return ESpatialStatus::Capacity;
+	}
+	Free->Key = Key;
+	Free->Generation = NextGeneration++;
+	Out = {FreeIndex, Free->Generation, Key};
+	return ESpatialStatus::Ready;
+}
+
+ESpatialStatus UNexusSpatialWorldSubsystem::RequestTile(FSpatialTileHandle Handle, const FSpatialRevision& Revision)
+{
+	if (!IsInGameThread() || !Revision.IsValid())
+	{
+		return ESpatialStatus::InvalidInput;
+	}
+	FSpatialWorldTile* Tile = FindTile(Handle);
+	if (!Tile || Revision.Key != Tile->Key || !FSpatialWorldRevisionOrder::CanFollow(Revision, Tile->Observation.Requested))
+	{
+		return ESpatialStatus::StaleRevision;
+	}
+	if (Revision == Tile->Observation.Requested)
+	{
+		const ESpatialStatus Status = Tile->Observation.Status;
+		if (Status == ESpatialStatus::Pending || Status == ESpatialStatus::Ready || Status == ESpatialStatus::Empty)
+		{
+			return Status;
+		}
+	}
+	Tile->Observation.Requested = Revision;
+	Tile->Observation.Status = ESpatialStatus::Pending;
+	Tile->bIsQueued = true;
+	return ESpatialStatus::Pending;
+}
+
+ESpatialStatus UNexusSpatialWorldSubsystem::RetireTile(FSpatialTileHandle Handle)
+{
+	if (!IsInGameThread())
+	{
+		return ESpatialStatus::InvalidInput;
+	}
+	FSpatialWorldTile* Tile = FindTile(Handle);
+	if (!Tile)
+	{
+		return ESpatialStatus::StaleRevision;
+	}
+	if (!Tile->Job.IsBusy())
+	{
+		Tile->Release();
+		return ESpatialStatus::Ready;
+	}
+	Tile->bIsRetired = true;
+	Tile->bIsQueued = false;
+	Tile->Observation.Active.reset();
+	return ESpatialStatus::Pending;
+}
+
+ESpatialStatus UNexusSpatialWorldSubsystem::ObserveTile(FSpatialTileHandle Handle, FSpatialTileObservation& Out) const
+{
+	if (!IsInGameThread())
+	{
+		return ESpatialStatus::InvalidInput;
+	}
+	const FSpatialWorldTile* Tile = FindTile(Handle);
+	if (!Tile)
+	{
+		return ESpatialStatus::StaleRevision;
+	}
+	Out = Tile->Observation;
+	return ESpatialStatus::Ready;
+}
+
+FSpatialWorldTile* UNexusSpatialWorldSubsystem::FindTile(FSpatialTileHandle Handle) const
+{
+	if (!State || bIsCallingProviders || !CanContinueProviderCalls() || Handle.Generation == 0
+		|| Handle.Slot >= State->Tiles.size())
+	{
+		return nullptr;
+	}
+	FSpatialWorldTile& Tile = State->Tiles[Handle.Slot];
+	return Tile.Generation == Handle.Generation && Tile.Key == Handle.Key && !Tile.bIsRetired ? &Tile : nullptr;
+}

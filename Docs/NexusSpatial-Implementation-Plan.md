@@ -99,6 +99,8 @@ The provider plugins and portable TQS work can proceed in parallel once the cont
 - [ ] Handle tile unload, obstacle destruction, and nav revision changes. Cancel or drain old work and reject late results whose tile revision has been retired.
 - [ ] Test tile-ready ordering, partial provider readiness, unload during generation, invalidation, and failed rebuild through Unreal automation.
 
+The [world host](../Source/NexusAI/Public/Spatial/NexusSpatialWorldSubsystem.h) uses explicit tile registration, revision submission and retirement. Game worlds assemble one factory per provider role from the modular feature registry. Missing roles return `Unavailable`; ambiguous roles return `Failed`. The host supports 16 registered or draining tiles and admits up to two rebuilds per world tick in ascending slot order from a rotating cursor. Request arrival order does not affect that order. Physics pumps every active world tick, independently of admission. A full physics provider defers submission while keeping the job and previous output. Provider registration changes fence new calls and defer retirement until a synchronous provider call returns. Failed rebuilds preserve the prior active lease, and generation-tagged handles cannot observe a reused slot. Factory removal and world teardown cancel jobs, detach native work and consume terminal acknowledgments before the providers are released. Acquired cover leases own their data across replacement and teardown.
+
 **Exit gate** A streamed tile publishes cover, and tile reuse or invalidation cannot publish stale results.
 
 ### 3. Implement bounded TQS v1

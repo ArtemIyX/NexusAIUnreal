@@ -29,6 +29,7 @@ public class NexusAI : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"NexusUtility",
+				"NexusSpatial",
 				"NexusBeliefs",
 				"NexusVision",
 				"NexusAttention",

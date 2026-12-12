@@ -130,6 +130,10 @@ ESpatialStatus FSpatialCoverGenerator::Advance(const FSpatialRevision& Current, 
 	}
 	const FSpatialRayBatch Batch{Candidate->Revision, std::span{Rays}.first(BatchSamples * RaysPerSample)};
 	const ESpatialStatus Status = PhysicsProvider->SubmitRays(Batch, Pending);
+	if (Status == ESpatialStatus::Capacity)
+	{
+		return ESpatialStatus::Pending;
+	}
 	if (Status != ESpatialStatus::Pending)
 	{
 		return Finish(Status == ESpatialStatus::Ready || Status == ESpatialStatus::Empty ? ESpatialStatus::Failed : Status);
