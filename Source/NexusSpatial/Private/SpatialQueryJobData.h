@@ -38,9 +38,16 @@ private:
 	[[nodiscard]] ESpatialStatus BuildBlock(std::size_t CandidateIndex, FSpatialQueryRayBlock& Block) noexcept;
 	[[nodiscard]] ESpatialStatus AddPeek(const FSpatialQueryCandidate& Candidate, ESpatialQueryPose Pose, FSpatialQueryRayBlock& Block) noexcept;
 	[[nodiscard]] bool CouldRank(const FSpatialQueryCandidate& Candidate) const noexcept;
-	[[nodiscard]] bool ResolveBlock(const FSpatialQueryRayBlock& Block, std::span<const FSpatialRayHit> Hits,
+	[[nodiscard]] ESpatialQueryDisposition ResolveBlock(const FSpatialQueryRayBlock& Block, std::span<const FSpatialRayHit> Hits,
 		FSpatialQueryRow& Out) const noexcept;
 	void Rank(const FSpatialQueryRow& Row) noexcept;
+	[[nodiscard]] std::size_t RecordCandidate(const FSpatialQueryKey& Key, const FSpatialNavLocation& Location) noexcept;
+	void RecordDisposition(std::size_t Index, ESpatialQueryDisposition Disposition) noexcept;
+	void RecordNavigation(const FSpatialQueryCandidate& Candidate) noexcept;
+	void RecordBlock(const FSpatialQueryRayBlock& Block, std::span<const FSpatialRayHit> Results,
+		ESpatialQueryDisposition Disposition, double Score) noexcept;
+	void RecordPruned() noexcept;
+	void PublishDiagnostics() noexcept;
 	[[nodiscard]] ESpatialStatus Finish(ESpatialStatus Status, FSpatialQueryResult& Out) noexcept;
 
 	[[nodiscard]] static bool OrderCandidates(const FSpatialQueryCandidate& A, const FSpatialQueryCandidate& B) noexcept;
@@ -57,6 +64,7 @@ private:
 	std::array<FSpatialRay, FSpatialLimits::MaxRays> Rays;
 	std::array<FSpatialRayHit, FSpatialLimits::MaxRays> Hits;
 	FSpatialQueryResult Result;
+	RuntimeSupport::TShared<FSpatialQueryDiagnostics> Diagnostics;
 	INavQuery* Navigation = nullptr;
 	IPhysicsQuery* Physics = nullptr;
 	FSpatialTicket Ticket;

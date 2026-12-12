@@ -87,6 +87,16 @@ ESpatialStatus FSpatialQueryJobData::Begin(INavQuery& Nav, IPhysicsQuery& QueryP
 		return Valid;
 	}
 
+	RuntimeSupport::TShared<FSpatialQueryDiagnostics> Capture;
+	if (Input.bCollectDiagnostics)
+	{
+		Capture = RuntimeSupport::TryMakeShared<FSpatialQueryDiagnostics>();
+		if (!Capture)
+		{
+			return ESpatialStatus::AllocationFailure;
+		}
+	}
+	Diagnostics = std::move(Capture);
 	Request = Input;
 	std::ranges::copy(Input.ExcludedCover, Excluded.begin());
 	Request.ExcludedCover = std::span{Excluded}.first(Input.ExcludedCover.size());
@@ -166,8 +176,11 @@ ESpatialStatus FSpatialQueryJobData::Finish(ESpatialStatus Status, FSpatialQuery
 		Result.DefinitionId = Request.Definition.Id;
 		Result.Revision = Request.Revision;
 		Result.Stats = Stats;
+		PublishDiagnostics();
 		Out = Result;
+		Result.Diagnostics.reset();
 	}
+	Diagnostics.reset();
 	Request = {};
 	Navigation = nullptr;
 	Physics = nullptr;

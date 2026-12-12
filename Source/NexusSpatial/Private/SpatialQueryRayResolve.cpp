@@ -9,12 +9,12 @@ public:
 	[[nodiscard]] static bool IsBlocked(const FSpatialRayHit& Hit) noexcept { return Hit.bIsBlocking; }
 };
 
-bool FSpatialQueryJobData::ResolveBlock(const FSpatialQueryRayBlock& Block, std::span<const FSpatialRayHit> Results,
+ESpatialQueryDisposition FSpatialQueryJobData::ResolveBlock(const FSpatialQueryRayBlock& Block, std::span<const FSpatialRayHit> Results,
 	FSpatialQueryRow& Out) const noexcept
 {
 	if (std::ranges::any_of(Results.first(Block.Clearance), &FSpatialQueryClearance::IsBlocked))
 	{
-		return false;
+		return ESpatialQueryDisposition::ClearanceBlocked;
 	}
 	const FSpatialQueryCandidate& Candidate = Candidates[Block.Candidate];
 	FSpatialQueryRow Row = Candidate.Row;
@@ -29,7 +29,7 @@ bool FSpatialQueryJobData::ResolveBlock(const FSpatialQueryRayBlock& Block, std:
 			&& Hit.Distance + TargetClearance < Distance(ShelterEye, Request.Target);
 		if (!bIsSheltered && Block.bNeedsShelter)
 		{
-			return false;
+			return ESpatialQueryDisposition::ShelterFailed;
 		}
 		Row.Eye = ShelterEye;
 		if (bIsSheltered && Candidate.Row.Key.Source == ESpatialQuerySource::NavRing)
@@ -57,11 +57,11 @@ bool FSpatialQueryJobData::ResolveBlock(const FSpatialQueryRayBlock& Block, std:
 		}
 		if (!bHasPose)
 		{
-			return false;
+			return ESpatialQueryDisposition::FiringPoseBlocked;
 		}
 	}
 	Row.Score = std::clamp((Candidate.Known + Additional) / WeightTotal, 0.0, 1.0);
 	Out = Row;
-	return true;
+	return ESpatialQueryDisposition::Ranked;
 }
 }

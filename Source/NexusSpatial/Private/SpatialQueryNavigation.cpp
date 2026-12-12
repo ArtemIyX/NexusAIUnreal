@@ -38,8 +38,10 @@ ESpatialStatus FSpatialQueryJobData::AcceptNavigation(ESpatialStatus Status, std
 	for (std::size_t Index = 0; Index < CandidateCount; ++Index)
 	{
 		const FSpatialPathResult& Path = Results[Index];
+		FSpatialQueryCandidate& Candidate = Candidates[Index];
 		if (!Path.bIsReachable)
 		{
+			RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::Unreachable);
 			continue;
 		}
 		if (!std::isfinite(Path.Cost) || Path.Cost < 0.0)
@@ -48,11 +50,11 @@ ESpatialStatus FSpatialQueryJobData::AcceptNavigation(ESpatialStatus Status, std
 		}
 		if (Path.Cost > Definition.MaxPathCost)
 		{
+			RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::PathLimit);
 			continue;
 		}
 		const FSpatialQueryWeights& Weights = Definition.Weights;
 		const double PathScore = Definition.MaxPathCost == 0.0 ? 1.0 : 1.0 - Path.Cost / Definition.MaxPathCost;
-		FSpatialQueryCandidate& Candidate = Candidates[Index];
 		Candidate.Row.PathCost = Path.Cost;
 		Candidate.Known = Weights.Coverage * Candidate.Coverage + Weights.Protection * Candidate.Protection
 			+ Weights.Proximity * Candidate.Proximity + Weights.Path * PathScore;
@@ -60,6 +62,7 @@ ESpatialStatus FSpatialQueryJobData::AcceptNavigation(ESpatialStatus Status, std
 		const bool bCanGainCoverage = Candidate.Row.Key.Source == ESpatialQuerySource::NavRing;
 		const double Additional = (bCanGainCoverage ? Weights.Coverage : 0.0) + (bIsFiring ? Weights.FiringPose : 0.0);
 		Candidate.Upper = std::clamp((Candidate.Known + Additional) / WeightTotal, 0.0, 1.0);
+		RecordNavigation(Candidate);
 		Candidates[Accepted++] = Candidate;
 	}
 	CandidateCount = Accepted;

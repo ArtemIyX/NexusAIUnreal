@@ -1,5 +1,6 @@
 #include "Spatial/NexusSpatialWorldSubsystem.h"
 #include "SpatialWorldState.h"
+#include "Engine/World.h"
 #include "Templates/UnrealTemplate.h"
 #include <limits>
 
@@ -35,6 +36,36 @@ ESpatialStatus UNexusSpatialWorldSubsystem::SetPhysicsRevision(const FSpatialTil
 }
 
 ESpatialStatus UNexusSpatialWorldSubsystem::RegisterTile(const FSpatialTileKey& Key, FSpatialTileHandle& Out)
+{
+	if (!IsInGameThread())
+	{
+		return ESpatialStatus::InvalidInput;
+	}
+	const UWorld* World = GetWorld();
+	if (!IsValid(World) || World->WorldType == EWorldType::Editor)
+	{
+		return ESpatialStatus::Unavailable;
+	}
+	return RegisterTileInternal(Key, Out);
+}
+
+#if WITH_EDITOR
+ESpatialStatus UNexusSpatialWorldSubsystem::RegisterEditorPreviewTile(const FSpatialTileKey& Key, FSpatialTileHandle& Out)
+{
+	if (!IsInGameThread())
+	{
+		return ESpatialStatus::InvalidInput;
+	}
+	const UWorld* World = GetWorld();
+	if (!IsValid(World) || World->WorldType != EWorldType::Editor)
+	{
+		return ESpatialStatus::Unavailable;
+	}
+	return RegisterTileInternal(Key, Out);
+}
+#endif
+
+ESpatialStatus UNexusSpatialWorldSubsystem::RegisterTileInternal(const FSpatialTileKey& Key, FSpatialTileHandle& Out)
 {
 	if (!IsInGameThread() || !IsInitialized() || bIsCallingProviders || bIsStopping || !Key.IsValid())
 	{
@@ -116,6 +147,12 @@ ESpatialStatus UNexusSpatialWorldSubsystem::RetireTile(FSpatialTileHandle Handle
 	{
 		return ESpatialStatus::StaleRevision;
 	}
+#if WITH_EDITOR
+	if (Tile->PreviewHolders != 0)
+	{
+		return ESpatialStatus::Capacity;
+	}
+#endif
 	if (Tile->Observation.Requested.IsValid())
 	{
 		const ESpatialStatus PhysicsStatus = SetPhysicsRevision(Handle.Key, nullptr);

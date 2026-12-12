@@ -35,6 +35,11 @@ ESpatialStatus UNexusSpatialQuery::InstallCooked(TConstArrayView<uint8> Bytes)
 #if WITH_EDITOR
 ESpatialStatus UNexusSpatialQuery::RecookAuthoring()
 {
+	return CookAuthoring(Active);
+}
+
+ESpatialStatus UNexusSpatialQuery::CookAuthoring(FSpatialCookedQueryLease& Out) const
+{
 	if (QueryId <= 0 || (Kind != ENexusSpatialQueryKind::FindCover && Kind != ENexusSpatialQueryKind::FindFiringPosition)
 		|| CandidateLimit <= 0 || ResultLimit <= 0 || TopK <= 0 || RayLimit <= 0 || SearchNodeLimit <= 0)
 	{
@@ -53,6 +58,6 @@ ESpatialStatus UNexusSpatialQuery::RecookAuthoring()
 	Definition.RayLimit = static_cast<std::size_t>(RayLimit);
 	Definition.SearchNodeLimit = static_cast<std::size_t>(SearchNodeLimit);
 	Definition.bAllowsNavFallback = bAllowsNavFallback;
-	return FSpatialCookedQuery::Cook(Definition, Active);
+	return FSpatialCookedQuery::Cook(Definition, Out);
 }
 #endif

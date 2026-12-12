@@ -17,6 +17,7 @@ struct FSpatialWorldQueryRequest;
 struct FSpatialQueryResult;
 struct FSpatialQueryServiceStats;
 struct FSpatialQueryServiceRequest;
+struct FSpatialEditorPreviewTileLease;
 }
 
 UCLASS()
@@ -52,10 +53,22 @@ public:
 	[[nodiscard]] Nexus::Spatial::ESpatialStatus CancelQuery(const Nexus::Spatial::FSpatialWorldQueryTicket& Ticket);
 	[[nodiscard]] Nexus::Spatial::ESpatialStatus GetQueryTickStats(Nexus::Spatial::FSpatialQueryServiceStats& Out) const;
 
+#if WITH_EDITOR
+	[[nodiscard]] bool IsTickableInEditor() const override;
+	[[nodiscard]] Nexus::Spatial::ESpatialStatus RegisterEditorPreviewTile(const Nexus::Spatial::FSpatialTileKey& Key,
+		Nexus::Spatial::FSpatialTileHandle& Out);
+	[[nodiscard]] Nexus::Spatial::ESpatialStatus DiscardEditorQuery(const Nexus::Spatial::FSpatialWorldQueryTicket& Ticket);
+	[[nodiscard]] Nexus::Spatial::ESpatialStatus AcquireEditorPreviewTile(const Nexus::Spatial::FSpatialTileKey& Key,
+		Nexus::Spatial::FSpatialEditorPreviewTileLease& Out);
+	[[nodiscard]] Nexus::Spatial::ESpatialStatus ReleaseEditorPreviewTile(const Nexus::Spatial::FSpatialEditorPreviewTileLease& Lease);
+#endif
+
 protected:
 	[[nodiscard]] bool DoesSupportWorldType(EWorldType::Type Type) const override;
 
 private:
+	[[nodiscard]] Nexus::Spatial::ESpatialStatus RegisterTileInternal(const Nexus::Spatial::FSpatialTileKey& Key,
+		Nexus::Spatial::FSpatialTileHandle& Out);
 	[[nodiscard]] Nexus::Spatial::ESpatialStatus ResolveProviders();
 	[[nodiscard]] Nexus::Spatial::FSpatialWorldTile* FindTile(Nexus::Spatial::FSpatialTileHandle Handle) const;
 	friend class Nexus::Spatial::FSpatialWorldState;
@@ -72,6 +85,9 @@ private:
 		const Nexus::Spatial::FSpatialWorldTile& Tile, Nexus::Spatial::FSpatialQueryServiceRequest& Out);
 	[[nodiscard]] Nexus::Spatial::ESpatialStatus ValidateQueryTicket(const Nexus::Spatial::FSpatialWorldQueryTicket& Ticket) const;
 	void TickQueries();
+#if WITH_EDITOR
+	void RetireDiscardedEditorTiles();
+#endif
 	void DrainQueries(Nexus::Spatial::FSpatialWorldState& Retiring);
 
 	Nexus::RuntimeSupport::TShared<Nexus::Spatial::FSpatialWorldState> State;
@@ -79,6 +95,9 @@ private:
 	FDelegateHandle Unregistration;
 	std::uint64_t NextGeneration = 1;
 	std::uint64_t NextQueryGeneration = 1;
+#if WITH_EDITOR
+	std::uint64_t NextPreviewHolder = 1;
+#endif
 	bool bIsStopping = false;
 	bool bIsCallingProviders = false;
 	bool bIsProviderSetDirty = false;

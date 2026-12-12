@@ -17,6 +17,7 @@ add_library(NexusSpatial STATIC
     "${spatial}/Private/SpatialNavSnapshot.cpp"
     "${spatial}/Private/SpatialQueryCandidates.cpp"
     "${spatial}/Private/SpatialQueryDefinition.cpp"
+    "${spatial}/Private/SpatialQueryDiagnostics.cpp"
     "${spatial}/Private/SpatialQueryGeometry.cpp"
     "${spatial}/Private/SpatialQueryJob.cpp"
     "${spatial}/Private/SpatialQueryNavigation.cpp"

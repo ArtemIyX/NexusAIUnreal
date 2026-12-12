@@ -4,6 +4,10 @@
 #include "Spatial/NexusSpatialPhysicsFactory.h"
 #include "Spatial/NexusSpatialNavFactory.h"
 #include "Spatial/SpatialQueryService.h"
+#include "Spatial/SpatialTileHandle.h"
+#if WITH_EDITOR
+#include "Spatial/SpatialEditorPreviewTileLease.h"
+#endif
 
 class UNexusSpatialWorldSubsystem;
 
@@ -29,6 +33,12 @@ public:
 	RuntimeSupport::TShared<INexusSpatialPhysicsProvider> Physics;
 	std::array<FSpatialWorldTile, MaxTiles> Tiles;
 	RuntimeSupport::TUnique<FSpatialQueryService> Queries;
+#if WITH_EDITOR
+	std::array<FSpatialQueryServiceTicket, FSpatialQueryServiceLimits::MaxSlots> DiscardedQueries;
+	static constexpr std::size_t MaxPreviewHolders = MaxTiles * 2;
+	std::array<FSpatialEditorPreviewTileLease, MaxPreviewHolders> PreviewHolders;
+	std::array<FSpatialTileHandle, MaxTiles> DiscardedPreviewTiles;
+#endif
 	std::size_t AdmissionCursor = 0;
 	std::uint64_t QueryGeneration = 0;
 	bool bIsDraining = false;

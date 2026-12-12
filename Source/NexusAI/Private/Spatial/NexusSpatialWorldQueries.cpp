@@ -41,6 +41,9 @@ ESpatialStatus UNexusSpatialWorldSubsystem::SubmitQuery(const FSpatialWorldQuery
 	Candidate.Query.Target = Request.Target;
 	Candidate.Query.TargetObstacle = Request.TargetObstacle;
 	Candidate.Query.ExcludedCover = Request.ExcludedCover;
+#if WITH_EDITOR
+	Candidate.Query.bCollectDiagnostics = Request.bCollectDiagnostics;
+#endif
 	Candidate.Requester = Request.Requester;
 	Candidate.Sequence = Request.Sequence;
 	Candidate.Priority = Request.Priority;
@@ -154,6 +157,26 @@ ESpatialStatus UNexusSpatialWorldSubsystem::CancelQuery(const FSpatialWorldQuery
 	const ESpatialStatus Valid = ValidateQueryTicket(Ticket);
 	return Valid == ESpatialStatus::Ready ? State->Queries->RequestCancel(Ticket.Ticket) : Valid;
 }
+
+#if WITH_EDITOR
+ESpatialStatus UNexusSpatialWorldSubsystem::DiscardEditorQuery(const FSpatialWorldQueryTicket& Ticket)
+{
+	if (!IsInGameThread() || !Ticket.Ticket.IsValid() || Ticket.ServiceGeneration == 0)
+	{
+		return ESpatialStatus::InvalidInput;
+	}
+	if (!State || !State->Queries || Ticket.Owner != FObjectKey(this) || Ticket.ServiceGeneration != State->QueryGeneration)
+	{
+		return ESpatialStatus::StaleRevision;
+	}
+	FSpatialQueryServiceTicket& Queued = State->DiscardedQueries[Ticket.Ticket.Slot];
+	if (!Queued.IsValid() || Queued.Generation <= Ticket.Ticket.Generation)
+	{
+		Queued = Ticket.Ticket;
+	}
+	return ESpatialStatus::Ready;
+}
+#endif
 
 ESpatialStatus UNexusSpatialWorldSubsystem::GetQueryTickStats(FSpatialQueryServiceStats& Out) const
 {

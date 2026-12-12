@@ -32,8 +32,21 @@ void UNexusSpatialWorldSubsystem::Deinitialize()
 
 bool UNexusSpatialWorldSubsystem::DoesSupportWorldType(EWorldType::Type Type) const
 {
+#if WITH_EDITOR
+	if (Type == EWorldType::Editor)
+	{
+		return true;
+	}
+#endif
 	return Type == EWorldType::Game || Type == EWorldType::PIE || Type == EWorldType::GamePreview;
 }
+
+#if WITH_EDITOR
+bool UNexusSpatialWorldSubsystem::IsTickableInEditor() const
+{
+	return State && !bIsStopping;
+}
+#endif
 
 TStatId UNexusSpatialWorldSubsystem::GetStatId() const
 {

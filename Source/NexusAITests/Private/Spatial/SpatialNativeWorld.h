@@ -15,7 +15,7 @@ class FSpatialNativeWorld
 public:
 	~FSpatialNativeWorld();
 	static constexpr double DefaultWallHeightCm = 220.0;
-	[[nodiscard]] bool Start(double WallHeightCm = DefaultWallHeightCm);
+	[[nodiscard]] bool Start(double WallHeightCm = DefaultWallHeightCm, EWorldType::Type Type = EWorldType::Game);
 	void Step(int32 Count = 1);
 	[[nodiscard]] UWorld* GetWorld() const { return World; }
 	[[nodiscard]] ARecastNavMesh* GetMesh() const { return Mesh; }

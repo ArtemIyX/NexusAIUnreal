@@ -60,19 +60,26 @@ ESpatialStatus FSpatialQueryJobData::CollectCover() noexcept
 	for (const FSpatialCoverPoint& Point : Request.Cover->GetPoints())
 	{
 		++Stats.Generated;
-		if ((Request.Definition.Kind == ESpatialQueryKind::FindFiringPosition && Point.Peeks == 0)
-			|| std::ranges::find(Request.ExcludedCover, Point.Key) != Request.ExcludedCover.end())
+		FSpatialQueryCandidate Candidate;
+		Candidate.Row.Key = {ESpatialQuerySource::Cover, Point.Key};
+		Candidate.Row.Location = Point.Location;
+		Candidate.Diagnostic = RecordCandidate(Candidate.Row.Key, Point.Location);
+		if (std::ranges::find(Request.ExcludedCover, Point.Key) != Request.ExcludedCover.end())
 		{
+			RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::Excluded);
+			continue;
+		}
+		if (Request.Definition.Kind == ESpatialQueryKind::FindFiringPosition && Point.Peeks == 0)
+		{
+			RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::MissingPeek);
 			continue;
 		}
 		const double Coverage = FSpatialQueryCoverage::FromMask(Point, Request.Target);
 		if (Coverage < Request.Definition.MinCoverage)
 		{
+			RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::BelowCoverage);
 			continue;
 		}
-		FSpatialQueryCandidate Candidate;
-		Candidate.Row.Key = {ESpatialQuerySource::Cover, Point.Key};
-		Candidate.Row.Location = Point.Location;
 		Candidate.Normal = Point.WalkableNormal;
 		Candidate.Obstacle = Point.Obstacle;
 		Candidate.Peeks = Point.Peeks;
@@ -100,11 +107,15 @@ ESpatialStatus FSpatialQueryJobData::CollectRing() noexcept
 		const double DistanceFromOrigin = (Index % 2 == 0 ? MinRadiusFraction : MaxRadiusFraction) * Request.Definition.Radius;
 		const FSpatialPoint Desired{Origin.X + Direction.X * DistanceFromOrigin,
 			Origin.Y + Direction.Y * DistanceFromOrigin, Origin.Z};
+		FSpatialQueryCandidate Candidate;
+		Candidate.Row.Key = {ESpatialQuerySource::NavRing, {0, static_cast<std::uint32_t>(Index)}};
+		Candidate.Diagnostic = RecordCandidate(Candidate.Row.Key, {Desired, 0});
 		FSpatialNavLocation Location;
 		++Stats.Projections;
 		const ESpatialStatus Status = Navigation->Project(Request.Revision, {Desired, ProjectionLimit}, Location);
 		if (Status == ESpatialStatus::Empty)
 		{
+			RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::ProjectionRejected);
 			continue;
 		}
 		if (Status != ESpatialStatus::Ready)
@@ -115,8 +126,11 @@ ESpatialStatus FSpatialQueryJobData::CollectRing() noexcept
 		{
 			return ESpatialStatus::Failed;
 		}
+		Candidate.Row.Location = Location;
+		RecordNavigation(Candidate);
 		if (Distance(Desired, Location.Position) > ProjectionLimit)
 		{
+			RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::ProjectionRejected);
 			continue;
 		}
 		bool bIsDuplicate = false;
@@ -126,11 +140,9 @@ ESpatialStatus FSpatialQueryJobData::CollectRing() noexcept
 		}
 		if (bIsDuplicate)
 		{
+			RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::DuplicatePosition);
 			continue;
 		}
-		FSpatialQueryCandidate Candidate;
-		Candidate.Row.Key = {ESpatialQuerySource::NavRing, {0, static_cast<std::uint32_t>(Index)}};
-		Candidate.Row.Location = Location;
 		const ESpatialStatus Added = Append(Candidate);
 		if (Added != ESpatialStatus::Ready)
 		{
@@ -145,6 +157,7 @@ ESpatialStatus FSpatialQueryJobData::Append(const FSpatialQueryCandidate& Candid
 	const double Displacement = Distance(Request.Origin.Position, Candidate.Row.Location.Position);
 	if (Displacement > Request.Definition.Radius)
 	{
+		RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::OutsideRadius);
 		return ESpatialStatus::Ready;
 	}
 	if (CandidateCount == Request.Definition.CandidateLimit)

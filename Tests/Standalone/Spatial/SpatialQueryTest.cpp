@@ -1,4 +1,5 @@
 #include "SpatialQueryTestScene.h"
+#include "AttentionAllocationProbe.h"
 #include "NexusRuntimeSupport/AllocationFailureScope.h"
 #include <array>
 #include <cstdio>
@@ -18,6 +19,8 @@ public:
 	[[nodiscard]] static bool CheckRaySlices() noexcept;
 	[[nodiscard]] static bool CheckResultReuse() noexcept;
 	[[nodiscard]] static bool CheckCoverage() noexcept;
+	[[nodiscard]] static bool CheckDiagnostics() noexcept;
+	[[nodiscard]] static bool CheckPartialRayDiagnostics() noexcept;
 };
 
 bool FSpatialQueryTest::CheckRanking() noexcept
@@ -390,6 +393,87 @@ bool FSpatialQueryTest::CheckCoverage() noexcept
 	Scene.Physics.AcceptQueryShelterTo(Request.Target);
 	return Scene.Run(Request, Result) == ESpatialStatus::Ready && Result.Count == 1 && Result.Rows[0].Score == 1.0;
 }
+bool FSpatialQueryTest::CheckDiagnostics() noexcept
+{
+	FSpatialQueryTestScene Scene;
+	FSpatialQueryJob Job;
+	if (!Scene.Build() || Job.Prepare() != ESpatialStatus::Ready)
+	{
+		return false;
+	}
+	FSpatialQueryRequest Request = Scene.Input();
+	const std::array<FSpatialCoverKey, 1> Excluded{Scene.South};
+	Request.ExcludedCover = Excluded;
+	Request.bCollectDiagnostics = true;
+	{
+		const RuntimeSupport::FAllocationFailureScope Fault(0);
+		if (Job.Begin(Scene.Nav, Scene.Physics, Request) != ESpatialStatus::AllocationFailure
+			|| Job.GetStage() != ESpatialQueryStage::Idle)
+		{
+			return false;
+		}
+	}
+	if (Job.Begin(Scene.Nav, Scene.Physics, Request) != ESpatialStatus::Pending)
+	{
+		return false;
+	}
+	using FCppAllocation = Attention::Tests::FAttentionAllocationProbe;
+	using FRuntimeAllocation = RuntimeSupport::FFallibleAllocation;
+	const std::size_t BeforeCpp = FCppAllocation::GetCount();
+	const std::size_t BeforeRuntime = FRuntimeAllocation::AllocationAttempts();
+	FSpatialQueryResult Result;
+	if (Scene.Complete(Job, Scene.Physics, Scene.Initial, Result, 1) != ESpatialStatus::Ready || !Result.Diagnostics
+		|| Result.Count != 1 || Result.Rows[0].Key.Point != Scene.North)
+	{
+		return false;
+	}
+	const FSpatialQueryDiagnosticsLease Capture = Result.Diagnostics;
+	const std::span<const FSpatialQueryCandidateDiagnostic> Candidates = Capture->GetCandidates();
+	const std::span<const FSpatialQueryRayDiagnostic> Rays = Capture->GetRays();
+	if (Candidates.size() != 2 || Candidates[0].Key.Point != Scene.North
+		|| Candidates[0].Disposition != ESpatialQueryDisposition::Selected || Candidates[0].Score != Result.Rows[0].Score
+		|| Candidates[1].Key.Point != Scene.South || Candidates[1].Disposition != ESpatialQueryDisposition::Excluded
+		|| Rays.size() != 1 || !Rays[0].Hit.bIsBlocking || Rays[0].Key != Result.Rows[0].Key
+		|| FCppAllocation::GetCount() != BeforeCpp || FRuntimeAllocation::AllocationAttempts() != BeforeRuntime)
+	{
+		return false;
+	}
+	Request.bCollectDiagnostics = false;
+	return Job.Begin(Scene.Nav, Scene.Physics, Request) == ESpatialStatus::Pending
+		&& Scene.Complete(Job, Scene.Physics, Scene.Initial, Result) == ESpatialStatus::Ready
+		&& !Result.Diagnostics && Capture->GetCandidates()[1].Disposition == ESpatialQueryDisposition::Excluded;
+}
+bool FSpatialQueryTest::CheckPartialRayDiagnostics() noexcept
+{
+	FSpatialQueryTestScene Scene;
+	if (!Scene.Build())
+	{
+		return false;
+	}
+	FSpatialQueryRequest Request = Scene.Input();
+	Request.Definition.Kind = ESpatialQueryKind::FindFiringPosition;
+	Request.Definition.Weights = {0, 0, 0, 0, 1};
+	Request.Definition.TopK = 2;
+	const std::array<FSpatialCoverKey, 1> Excluded{Scene.South};
+	Request.ExcludedCover = Excluded;
+	FSpatialQueryResult Baseline;
+	if (Scene.Run(Request, Baseline) != ESpatialStatus::Ready || Baseline.Count != 1
+		|| Baseline.Rows[0].Key.Point != Scene.North || Baseline.Rows[0].Score != 1.0)
+	{
+		return false;
+	}
+	Request.ExcludedCover = {};
+	Request.bCollectDiagnostics = true;
+	FSpatialQueryResult Captured;
+	FSpatialQueryJob Job;
+	const std::size_t Quota = Baseline.Stats.RaysSubmitted + 1;
+	return Job.Prepare() == ESpatialStatus::Ready && Job.Begin(Scene.Nav, Scene.Physics, Request) == ESpatialStatus::Pending
+		&& Scene.Complete(Job, Scene.Physics, Scene.Initial, Captured, Quota) == ESpatialStatus::Ready
+		&& Captured.Diagnostics && Captured.Count == 1 && Captured.Rows[0].Key == Baseline.Rows[0].Key
+		&& Captured.Stats.RaysSubmitted == Quota && Captured.Stats.BoundPruned == 1
+		&& Captured.Diagnostics->GetRays().size() == Baseline.Stats.RaysSubmitted
+		&& Captured.Diagnostics->GetOmittedRays() == 1;
+}
 }
 
 int main()
@@ -428,6 +512,11 @@ int main()
 	if (!FTest::CheckResultReuse() || !FTest::CheckCoverage())
 	{
 		std::fputs("Spatial query result reuse or directional coverage failed.\n", stderr);
+		return 1;
+	}
+	if (!FTest::CheckDiagnostics() || !FTest::CheckPartialRayDiagnostics())
+	{
+		std::fputs("Spatial query optional diagnostics failed.\n", stderr);
 		return 1;
 	}
 	return 0;

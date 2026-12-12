@@ -40,6 +40,9 @@ ESpatialStatus UNexusSpatialWorldSubsystem::PrepareQueries()
 		}
 	}
 	State->Queries = MoveTemp(Candidate);
+#if WITH_EDITOR
+	State->DiscardedQueries.fill(FSpatialQueryServiceTicket{});
+#endif
 	State->QueryGeneration = NextQueryGeneration++;
 	return ESpatialStatus::Ready;
 }
@@ -50,12 +53,31 @@ void UNexusSpatialWorldSubsystem::TickQueries()
 	{
 		return;
 	}
+#if WITH_EDITOR
+	for (FSpatialQueryServiceTicket& Ticket : State->DiscardedQueries)
+	{
+		if (Ticket.IsValid() && State->Queries->RequestCancel(Ticket) != ESpatialStatus::Ready)
+		{
+			Ticket = {};
+		}
+	}
+#endif
 	constexpr FSpatialQueryServiceBudget QueryBudget{4, 2, 64};
 	const ESpatialStatus Status = State->Queries->Tick(State->QueryGeneration == 0 ? FSpatialQueryServiceBudget{} : QueryBudget);
 	if (Status != ESpatialStatus::Ready)
 	{
 		UE_LOG(LogNexusSpatialQueryWorld, Error, TEXT("Spatial query service failed to advance its world tick."));
 	}
+#if WITH_EDITOR
+	FSpatialQueryResult Discarded;
+	for (FSpatialQueryServiceTicket& Ticket : State->DiscardedQueries)
+	{
+		if (Ticket.IsValid() && State->Queries->Poll(Ticket, Discarded) != ESpatialStatus::Pending)
+		{
+			Ticket = {};
+		}
+	}
+#endif
 	if (State->QueryGeneration == 0 && State->Queries->IsDrained())
 	{
 		State->Queries.reset();
