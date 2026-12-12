@@ -32,7 +32,12 @@ add_library(NexusSpatial STATIC
     "${spatial}/Private/SpatialQueryServiceRays.cpp"
     "${spatial}/Private/SpatialQueryServiceTick.cpp"
     "${spatial}/Private/SpatialQueryWire.cpp"
-    "${spatial}/Private/SpatialReachabilityRequest.cpp")
+    "${spatial}/Private/SpatialReachabilityRequest.cpp"
+    "${spatial}/Private/SpatialTerrainAnalysis.cpp"
+    "${spatial}/Private/SpatialTerrainDirection.cpp"
+    "${spatial}/Private/SpatialTerrainQuantization.cpp"
+    "${spatial}/Private/SpatialTerrainTile.cpp"
+    "${spatial}/Private/SpatialTerrainWire.cpp")
 target_compile_features(NexusSpatial PUBLIC cxx_std_20)
 target_compile_definitions(NexusSpatial PUBLIC NEXUSSPATIAL_API=)
 target_include_directories(NexusSpatial PUBLIC "${spatial}/Public")
@@ -72,3 +77,8 @@ target_include_directories(SpatialCookedQueryTest PRIVATE "${allocation_probe}")
 target_link_libraries(SpatialCookedQueryTest PRIVATE NexusSpatial)
 nexus_compile_without_exceptions(SpatialCookedQueryTest)
 add_test(NAME SpatialCookedQueryTest COMMAND SpatialCookedQueryTest)
+
+add_executable(SpatialTerrainTest SpatialTerrainTest.cpp)
+target_link_libraries(SpatialTerrainTest PRIVATE NexusSpatial)
+nexus_compile_without_exceptions(SpatialTerrainTest)
+add_test(NAME SpatialTerrainTest COMMAND SpatialTerrainTest)

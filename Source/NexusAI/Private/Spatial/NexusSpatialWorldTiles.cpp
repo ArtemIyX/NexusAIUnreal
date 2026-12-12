@@ -173,6 +173,7 @@ ESpatialStatus UNexusSpatialWorldSubsystem::RetireTile(FSpatialTileHandle Handle
 	Tile->bIsQueued = false;
 	Tile->Observation.Active.reset();
 	Tile->QueryNavigation.reset();
+	Tile->Terrain.reset();
 	return ESpatialStatus::Pending;
 }
 
