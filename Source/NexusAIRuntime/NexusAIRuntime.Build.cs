@@ -1,0 +1,12 @@
+using UnrealBuildTool;
+
+public class NexusAIRuntime : ModuleRules
+{
+    public NexusAIRuntime(ReadOnlyTargetRules Target) : base(Target)
+    {
+        PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+        CppStandard = CppStandardVersion.Cpp20;
+        PrivateDependencyModuleNames.Add("Core");
+        PublicDependencyModuleNames.Add("NexusRuntimeSupport");
+    }
+}

@@ -1,0 +1,43 @@
+#pragma once
+
+#include <cstdint>
+
+namespace Nexus::AIRuntime
+{
+enum class ERuntimeStatus : std::uint8_t
+{
+	Ready,
+	NotPrepared,
+	InvalidConfiguration,
+	CapacityExceeded,
+	AllocationFailure,
+	InvalidTransition,
+	OwnerConflict,
+	StaleOwner,
+	Busy,
+	GenerationExhausted
+};
+
+enum class ERuntimeLifecycle : std::uint8_t
+{
+	Unprepared,
+	Prepared,
+	Running,
+	Stopped
+};
+
+class FRuntimeOwner
+{
+public:
+	FRuntimeOwner() noexcept = default;
+	bool operator==(const FRuntimeOwner&) const = default;
+
+private:
+	friend class FRuntimeInstance;
+
+	FRuntimeOwner(std::uint64_t InInstance, std::uint64_t InEpoch) noexcept : Instance(InInstance), Epoch(InEpoch) {}
+
+	std::uint64_t Instance = 0;
+	std::uint64_t Epoch = 0;
+};
+}
