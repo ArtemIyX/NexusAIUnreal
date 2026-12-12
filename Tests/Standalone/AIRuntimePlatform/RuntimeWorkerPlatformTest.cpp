@@ -2,6 +2,7 @@
 #include "NexusRuntimeSupport/AllocationFailureScope.h"
 
 #include <atomic>
+#include <barrier>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -276,6 +277,76 @@ bool ThreadsTest()
 	return true;
 }
 
+struct FConcurrentJoin
+{
+	FWorkerPlatform* Worker = nullptr;
+	FWaiter* Waiter = nullptr;
+	std::barrier<> Gate{2};
+	std::atomic_bool JoinEntered{false};
+	std::atomic_bool JoinDone{false};
+	EStatus Joined = EStatus::NotStarted;
+	bool bSignalsReady = false;
+	std::uint32_t Sent = 0;
+	static void Join(void* Raw) noexcept
+	{
+		auto& Self = *static_cast<FConcurrentJoin*>(Raw);
+		Self.Gate.arrive_and_wait();
+		Self.JoinEntered.store(true, std::memory_order_release);
+		Self.Joined = Self.Worker->Join();
+		Self.JoinDone.store(true, std::memory_order_release);
+	}
+	static void Signal(void* Raw) noexcept
+	{
+		auto& Self = *static_cast<FConcurrentJoin*>(Raw);
+		Self.Gate.arrive_and_wait();
+		Await(Self.JoinEntered);
+		bool bReady = true;
+		// Keep the worker alive while another controller enters its blocking join.
+		for (unsigned Index = 0; Index < 1000; ++Index)
+		{
+			bReady = Self.Worker->Signal() == EStatus::Ready && bReady;
+			++Self.Sent;
+		}
+		Self.Waiter->Stop.store(true, std::memory_order_release);
+		do
+		{
+			bReady = Self.Worker->Signal() == EStatus::Ready && bReady;
+			++Self.Sent;
+			FWorkerPlatform::Yield();
+		}
+		while (!Self.JoinDone.load(std::memory_order_acquire));
+		Self.bSignalsReady = bReady;
+	}
+};
+bool ConcurrentJoin()
+{
+	const auto Before = FAccess::ReadResources();
+	{
+		FWorkerPlatform Worker;
+		FWorkerPlatform Joiner;
+		FWorkerPlatform Signaler;
+		REQUIRE(Worker.Prepare() == EStatus::Ready && Joiner.Prepare() == EStatus::Ready
+			&& Signaler.Prepare() == EStatus::Ready);
+		FWaiter Waiter;
+		Waiter.Platform = &Worker;
+		FConcurrentJoin Context;
+		Context.Worker = &Worker;
+		Context.Waiter = &Waiter;
+		REQUIRE(Worker.Start(FWaiter::Run, &Waiter) == EStatus::Ready);
+		Await(Waiter.Entered);
+		REQUIRE(Joiner.Start(FConcurrentJoin::Join, &Context) == EStatus::Ready);
+		REQUIRE(Signaler.Start(FConcurrentJoin::Signal, &Context) == EStatus::Ready);
+		REQUIRE(Joiner.Join() == EStatus::Ready && Signaler.Join() == EStatus::Ready);
+		REQUIRE(Context.Joined == EStatus::Ready && Context.JoinDone.load(std::memory_order_acquire)
+			&& Context.bSignalsReady && Context.Sent >= 1001 && Waiter.Done.load(std::memory_order_acquire));
+		REQUIRE(Worker.Join() == EStatus::Ready && Worker.Signal() == EStatus::Ready);
+		Worker.CloseSignal();
+		REQUIRE(Worker.Signal() == EStatus::Closed);
+	}
+	REQUIRE(FAccess::ReadResources() == Before);
+	return true;
+}
+
 struct FSelf
 {
 	FWorkerPlatform* Platform = nullptr;
@@ -366,7 +437,7 @@ int main(int Argc, char** Argv)
 	const bool Passed = Case == "preparation" ? Preparation() : Case == "wake" ? Wake()
 		: Case == "deadlines" ? Deadlines() : Case == "faults" ? Faults()
 		: Case == "joinretry" ? JoinRetry() : Case == "threads" ? ThreadsTest() : Case == "self" ? SelfTest()
-		: Case == "allocations" ? AllocationTest() : false;
+		: Case == "concurrentjoin" ? ConcurrentJoin() : Case == "allocations" ? AllocationTest() : false;
 	return Passed ? 0 : 1;
 #endif
 }

@@ -12,7 +12,7 @@ namespace Nexus::AIRuntime
 namespace
 {
 using namespace AITransport;
-inline constexpr std::uint32_t MaxAdmissionStreams = 64;
+inline constexpr std::size_t MaxAdmissionStreams = MaxAdmissionStreamCount;
 inline constexpr std::uint32_t MaxAdmissionPending = 256;
 inline constexpr std::uint32_t MaxAdmissionRecords = 4096;
 inline constexpr std::uint32_t MaxAdmissionSnapshotBytes = 16 * 1024 * 1024;
@@ -489,14 +489,19 @@ ERuntimeStatus FRuntimeAdmissionState::FinishStage(bool bSuccess, std::uint64_t 
 	return Result;
 }
 
-void FRuntimeAdmissionState::EndTick(std::uint64_t Tick) noexcept
+void FRuntimeAdmissionState::EndTick(FInstanceState& Instance, std::uint64_t Tick) noexcept
 {
-	if (Replay) { Replay->AfterTick(*this, Tick); Replay->Verify(*this, Tick); }
+	if (Replay) { Replay->AfterTick(Instance, Tick); Replay->Verify(*this, Tick); }
 }
 
-ERuntimeStatus FRuntimeAdmissionState::Stop(std::uint64_t Tick, bool bRecordControl) noexcept
+void FRuntimeAdmissionState::CloseIngress() noexcept
 {
 	for (std::size_t Index = 0; Index < Streams.size(); ++Index) { if (Streams[Index].bAttached && !Streams[Index].bClosed) { Streams[Index].Writer.RequestClose(); } }
+}
+
+ERuntimeStatus FRuntimeAdmissionState::DrainForStop(std::uint64_t Tick, bool bRecordControl) noexcept
+{
+	const std::uint64_t PreviousFailures = Observation.TransportFailures;
 	bCaptured = false;
 	CaptureAll(Tick);
 	for (std::size_t Index = 0; Index < Streams.size(); ++Index)
@@ -512,10 +517,9 @@ ERuntimeStatus FRuntimeAdmissionState::Stop(std::uint64_t Tick, bool bRecordCont
 	}
 	if (bRecordControl && !Replay && !Controls.empty() && !Controls.back().bValid)
 	{
-		static_cast<void>(RecordControl({EAdmissionControlKind::Stop, Tick}));
+		if (RecordControl({EAdmissionControlKind::Stop, Tick}) != ERuntimeStatus::Ready) { ++Observation.TransportFailures; }
 	}
-	EndTick(Tick);
-	return ERuntimeStatus::Ready;
+	return Observation.TransportFailures == PreviousFailures ? ERuntimeStatus::Ready : ERuntimeStatus::AdmissionFailure;
 }
 
 ERuntimeStatus FRuntimeAdmissionState::Detach(std::uint64_t Source, std::uint64_t Tick, bool bRecordControl) noexcept

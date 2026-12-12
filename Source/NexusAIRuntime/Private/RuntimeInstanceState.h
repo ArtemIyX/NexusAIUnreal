@@ -3,6 +3,7 @@
 #include "AIRuntime/RuntimeConfig.h"
 #include "AIRuntime/RuntimeStage.h"
 #include "RuntimeAdmissionState.h"
+#include "AITransport/EndpointRegistry.h"
 #include "NexusRuntimeSupport/FallibleBuffer.h"
 #include "Scheduler/Scheduler.h"
 #include "Scheduler/Data/Structs/FSchedulerConfigView.h"
@@ -45,6 +46,8 @@ struct FInstanceState
 		std::span<const FStageEdge> Dependencies) noexcept;
 	[[nodiscard]] ERuntimeStatus ClaimStages(std::uint64_t Identity, FInstanceState* Previous) noexcept;
 	void TransferClaims(FInstanceState* Previous) noexcept;
+	void ArmStop() noexcept;
+	[[nodiscard]] ERuntimeStatus StopInstance(std::uint64_t Tick, bool bRecordControl = true) noexcept;
 	void RunTicks(FRuntimeAdvanceResult& Result) noexcept;
 	[[nodiscard]] std::size_t FindStage(std::uint64_t Id) const noexcept;
 	[[nodiscard]] std::span<std::byte> PublicationBuffer(std::size_t Index, std::uint8_t Buffer) noexcept;
@@ -54,6 +57,11 @@ struct FInstanceState
 	FRuntimeCapacity Capacity;
 	FRuntimeClock Clock;
 	FRuntimeAdmissionState Admission;
+	RuntimeSupport::TUnique<AITransport::FEndpointRegistry> OwnedRegistry;
+	FRuntimeStopDiagnostics StopDiagnostics;
+	ERuntimeStatus StopStatus = ERuntimeStatus::Ready;
+	bool bStopArmed = false;
+	bool bOwnedRegistryStopped = false;
 	RuntimeSupport::FBuffer<FInstanceAgentSlot> Agents;
 	RuntimeSupport::FBuffer<FInstanceStageSlot> Stages;
 	RuntimeSupport::FBuffer<FStageEdge> Edges;

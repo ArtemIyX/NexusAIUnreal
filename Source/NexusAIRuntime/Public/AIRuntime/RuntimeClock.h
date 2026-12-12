@@ -33,6 +33,7 @@ struct FRuntimeAdvanceResult
 	// Host replay stops consume only elapsed time needed to reach the final recorded integer tick.
 	// The unused tail is intentional and never contributes to overload counters or DiscardedSeconds.
 	double ReplayStopDiscardedSeconds = 0.0;
+	FRuntimeStopDiagnostics Stop;
 
 	bool operator==(const FRuntimeAdvanceResult&) const = default;
 };

@@ -1,5 +1,6 @@
 #include "AITransport/EndpointRegistry.h"
 #include "EndpointRegistryState.h"
+#include "RequestState.h"
 
 #include <algorithm>
 #include <limits>
@@ -213,6 +214,7 @@ ETransportStatus FEndpointRegistry::Prepare(const FEndpointRegistryConfig& Confi
 		return ETransportStatus::AllocationFailure;
 	}
 	Candidate->Config = Config;
+	Candidate->Capacity = Capacity;
 	for (std::size_t Index = 0; Index < Candidate->Pairs.size(); ++Index)
 	{
 		auto Pair = RuntimeSupport::TryMakeShared<FPairState>();
@@ -264,6 +266,54 @@ ETransportStatus FEndpointRegistry::Prepare(const FEndpointRegistryConfig& Confi
 		Candidate->Pairs[Index].Anchor = std::move(Pair);
 	}
 	State.swap(Candidate);
+	return ETransportStatus::Success;
+}
+
+ETransportStatus FEndpointRegistry::Describe(FEndpointRegistryDescription& Out) const noexcept
+{
+	if (!State)
+	{
+		return ETransportStatus::NotPrepared;
+	}
+	Out = {Identity, State->Config, State->Capacity, State->bShutdown};
+	return ETransportStatus::Success;
+}
+
+ETransportStatus FEndpointRegistry::ValidateOwnedRequestBindings(std::span<const FRequestBinding> ServerBindings) const noexcept
+{
+	if (!State)
+	{
+		return ETransportStatus::NotPrepared;
+	}
+	if (State->bShutdown)
+	{
+		return ETransportStatus::Closed;
+	}
+	for (const FPairEntry& Pair : State->Pairs)
+	{
+		for (const FRequestChannel* Channel : {&Pair.Anchor->ForwardRequests, &Pair.Anchor->ReverseRequests})
+		{
+			if (!Channel->State || !Channel->State->bRolesOpened
+				|| Channel->State->bServerClosed.load(std::memory_order_acquire))
+			{
+				continue;
+			}
+			const FRequestBinding Binding = Channel->State->Binding;
+			bool bFound = false;
+			for (const FRequestBinding& Server : ServerBindings)
+			{
+				if (Server.Pair.Registry == Identity && Server == Binding)
+				{
+					bFound = true;
+					break;
+				}
+			}
+			if (!bFound)
+			{
+				return ETransportStatus::InvalidConfiguration;
+			}
+		}
+	}
 	return ETransportStatus::Success;
 }
 

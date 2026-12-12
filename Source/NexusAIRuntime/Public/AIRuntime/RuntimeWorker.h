@@ -37,6 +37,7 @@ public:
 	[[nodiscard]] ERuntimeWorkerStatus Join() noexcept;
 	[[nodiscard]] ERuntimeWorkerStatus Reset() noexcept;
 	[[nodiscard]] ERuntimeWorkerStatus TryObserve(FRuntimeWorkerObservation& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus ReadStageObservation(std::uint64_t Id, FStageObservation& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyStagePublication(std::uint64_t Id, std::span<std::byte> Bytes, FStagePublication& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus TryExtractAdmissionTrace(std::uint64_t Source, FAdmissionTraceBuffers Buffers, FAdmissionTraceRecord& Out) noexcept;
 	[[nodiscard]] ERuntimeStatus TryExtractAdmissionControl(FAdmissionControlRecord& Out) noexcept;

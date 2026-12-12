@@ -3,14 +3,49 @@
 #include <algorithm>
 #include <cstdlib>
 #include <utility>
+#if defined(NEXUS_TRANSPORT_TEST_SEAMS)
+#include <thread>
+#endif
 
 namespace Nexus::AITransport
 {
 #if defined(NEXUS_TRANSPORT_TEST_SEAMS)
 namespace Tests
 {
+FRequestPublicationSeam RequestBeforePublish;
 FRequestPublicationSeam RequestPublished;
 FRequestPublicationSeam ReplyPublished;
+namespace RequestTestHooks
+{
+void ArmBeforePublish() noexcept
+{
+	RequestBeforePublish.Release.store(false, std::memory_order_relaxed);
+	RequestBeforePublish.Reached.store(false, std::memory_order_relaxed);
+	RequestBeforePublish.Enabled.store(true, std::memory_order_release);
+}
+bool BeforePublishReached() noexcept
+{
+	return RequestBeforePublish.Reached.load(std::memory_order_acquire);
+}
+bool AwaitBeforePublish(std::uint32_t MaxYields) noexcept
+{
+	for (std::uint32_t Attempt = 0; Attempt < MaxYields; ++Attempt)
+	{
+		if (BeforePublishReached())
+		{
+			return true;
+		}
+		std::this_thread::yield();
+	}
+	return BeforePublishReached();
+}
+void ReleaseBeforePublish() noexcept
+{
+	RequestBeforePublish.Enabled.store(false, std::memory_order_release);
+	RequestBeforePublish.Release.store(true, std::memory_order_release);
+	RequestBeforePublish.Release.notify_all();
+}
+}
 }
 #endif
 FAdmissionCredit::~FAdmissionCredit() noexcept { Reset(); }
@@ -221,6 +256,9 @@ ETransportStatus FRequestProducer::TryRequest(const FRequestSubmission& Submissi
 	Slot.CancelTick.reset();
 	Slot.bTraceReserved = bTrace;
 	Slot.Control.store(RequestWord(Generation, ERequestPhase::Queued), std::memory_order_release);
+#if defined(NEXUS_TRANSPORT_TEST_SEAMS)
+	Tests::RequestBeforePublish.Pause();
+#endif
 	const ETransportStatus Published = State->Requests.TryPush({Ticket});
 	if (Published != ETransportStatus::Success)
 	{

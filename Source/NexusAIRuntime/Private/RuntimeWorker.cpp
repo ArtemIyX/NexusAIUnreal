@@ -46,8 +46,10 @@ void Run(void* Context) noexcept
 			{
 				const ERuntimeStatus Stopped = State->Loop.Stop();
 				if (Stopped == ERuntimeStatus::Busy) { continue; }
-				State->LastDecision = {Fault == ERuntimeWorkerStatus::Ready ? ERuntimeHostDecision::Stopped : ERuntimeHostDecision::Fault,
-					0, false, {}, Stopped, Fault};
+				const ERuntimeWorkerStatus StopFault = Stopped == ERuntimeStatus::Ready ? Fault : ERuntimeWorkerStatus::RuntimeFailure;
+				State->Status.store(StopFault, std::memory_order_release);
+				State->LastDecision = {StopFault == ERuntimeWorkerStatus::Ready ? ERuntimeHostDecision::Stopped : ERuntimeHostDecision::Fault,
+					0, false, {}, Stopped, StopFault};
 				break;
 			}
 			std::uint64_t Now;
@@ -191,6 +193,15 @@ ERuntimeWorkerStatus FRuntimeWorker::TryObserve(FRuntimeWorkerObservation& Out) 
 	Candidate.bJoined = Current->bJoined;
 	Out = Candidate;
 	return ERuntimeWorkerStatus::Ready;
+}
+ERuntimeStatus FRuntimeWorker::ReadStageObservation(std::uint64_t Id, FStageObservation& Out) const noexcept
+{
+	const FGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.ReadStageObservation(Id, Out);
 }
 ERuntimeStatus FRuntimeWorker::CopyStagePublication(std::uint64_t Id, std::span<std::byte> Bytes, FStagePublication& Out) const noexcept
 {

@@ -45,7 +45,7 @@ struct FRequestState
 	std::atomic_uint32_t Outstanding{0};
 	std::atomic_uint32_t Records{0};
 	bool bRolesOpened = false;
-	bool bServerClosed = false;
+	std::atomic_bool bServerClosed{false};
 };
 
 #if defined(NEXUS_TRANSPORT_TEST_SEAMS)
@@ -69,6 +69,7 @@ struct FRequestPublicationSeam
 		}
 	}
 };
+extern FRequestPublicationSeam RequestBeforePublish;
 extern FRequestPublicationSeam RequestPublished;
 extern FRequestPublicationSeam ReplyPublished;
 }

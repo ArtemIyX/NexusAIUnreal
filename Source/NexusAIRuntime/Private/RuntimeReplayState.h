@@ -37,7 +37,7 @@ struct FAdmissionReplayState
 	void Inject(FRuntimeAdmissionState& Admission, FInstanceState& Instance, std::uint64_t Tick) noexcept;
 	void InjectRequests(FRuntimeAdmissionState& Admission, std::uint64_t Tick, EAdmissionBoundary Phase,
 		std::uint64_t Source = 0, std::uint64_t Generation = 0, std::uint64_t Connection = 0) noexcept;
-	void AfterTick(FRuntimeAdmissionState& Admission, std::uint64_t Tick) noexcept;
+	void AfterTick(FInstanceState& Instance, std::uint64_t Tick) noexcept;
 	void Verify(FRuntimeAdmissionState& Admission, std::uint64_t Tick) noexcept;
 	void VerifyCompletion(FRuntimeAdmissionState& Admission, const FAdmissionPending& Pending,
 		const FAdmissionTraceRecord& Actual) noexcept;

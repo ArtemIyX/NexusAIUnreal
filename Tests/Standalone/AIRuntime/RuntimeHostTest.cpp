@@ -5,6 +5,8 @@
 #include "../AITransport/TransportAllocationProbe.h"
 
 #include <barrier>
+#include <chrono>
+#include <cstdlib>
 #include <cstdio>
 #include <limits>
 #include <string_view>
@@ -18,10 +20,10 @@ struct FRuntimeWorkerTestAccess
 {
 	static bool ControllerHeld(FRuntimeWorker& Worker) noexcept
 	{
-		if (Worker.ControllerGate.test_and_set(std::memory_order_acquire)) { return true; }
-		Worker.ControllerGate.clear(std::memory_order_release);
-		return false;
+		return Worker.ControllerGate.test(std::memory_order_acquire);
 	}
+	static void HoldController(FRuntimeWorker& Worker) noexcept { static_cast<void>(Worker.ControllerGate.test_and_set(std::memory_order_acquire)); }
+	static void ReleaseController(FRuntimeWorker& Worker) noexcept { Worker.ControllerGate.clear(std::memory_order_release); }
 	static auto Pin(FRuntimeWorker& Worker) noexcept { return Worker.PinState(); }
 };
 
@@ -195,9 +197,27 @@ private:
 	std::barrier<>* Barrier;
 };
 
+class FNativeWatchdog
+{
+public:
+	FNativeWatchdog() : Thread([this]
+	{
+		const auto Deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+		while (!Done.load() && std::chrono::steady_clock::now() < Deadline) { std::this_thread::yield(); }
+		if (!Done.load()) { std::fprintf(stderr, "Native watchdog: %s\n", Phase.load()); std::fflush(stderr); std::_Exit(3); }
+	}) {}
+	~FNativeWatchdog() { Done.store(true); Thread.join(); }
+	void At(const char* Value) noexcept { Phase.store(Value); }
+private:
+	std::atomic_bool Done{false};
+	std::atomic<const char*> Phase{"setup"};
+	std::thread Thread;
+};
+
 bool Native() noexcept
 {
 	REQUIRE(AITransport::Tests::AllocationProbe::Calibrate());
+	FNativeWatchdog Watchdog;
 	std::barrier Barrier(2);
 	auto Instance = RuntimeSupport::TryMakeShared<FRuntimeInstance>();
 	auto Stage = RuntimeSupport::TryMakeShared<FNativeStage>(&Barrier);
@@ -208,24 +228,40 @@ bool Native() noexcept
 	FRuntimeWorker Worker;
 	REQUIRE(Worker.Start(Instance, Owner, {false}) == ERuntimeWorkerStatus::Ready);
 	FRuntimeWorkerObservation Observation;
+	Watchdog.At("initial observation");
 	while (Worker.TryObserve(Observation) == ERuntimeWorkerStatus::Busy) { FWorkerPlatform::Yield(); }
 	REQUIRE(Observation.Runtime.Clock.Tick == 0 && Observation.Runtime.Clock.bPaused && Worker.Notify() == ERuntimeWorkerStatus::Ready);
 	REQUIRE(Worker.RequestResume() == ERuntimeWorkerStatus::Ready);
+	Watchdog.At("waiting tick1 barrier");
 	Barrier.arrive_and_wait();
 	const std::size_t Before = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
 	Barrier.arrive_and_wait();
+	Watchdog.At("waiting tick2 barrier");
 	Barrier.arrive_and_wait();
-	REQUIRE(Stage->Allocations.load() == 0 && RuntimeSupport::FFallibleAllocation::AllocationAttempts() == Before);
+	const bool bSteady = Stage->Allocations.load() == 0 && RuntimeSupport::FFallibleAllocation::AllocationAttempts() == Before;
 	FRuntimeAdvanceResult Unchanged; Unchanged.EndTick = 99;
-	REQUIRE(Instance->StepTicks(Owner, 1, Unchanged) == ERuntimeStatus::StaleOwner && Unchanged.EndTick == 99);
+	const bool bOldOwnerRejected = Instance->StepTicks(Owner, 1, Unchanged) == ERuntimeStatus::StaleOwner && Unchanged.EndTick == 99;
 	Observation.Runtime.Clock.Tick = 99;
-	REQUIRE(Worker.TryObserve(Observation) == ERuntimeWorkerStatus::Busy && Observation.Runtime.Clock.Tick == 99);
+	const bool bOutputPreserved = Worker.TryObserve(Observation) == ERuntimeWorkerStatus::Busy && Observation.Runtime.Clock.Tick == 99;
+	Watchdog.At("checking retryable join contention");
+	FRuntimeWorkerTestAccess::HoldController(Worker);
+	ERuntimeWorkerStatus Contended = ERuntimeWorkerStatus::NotStarted;
+	std::thread Contender([&] { Contended = Worker.Join(); });
+	Contender.join();
+	FRuntimeWorkerTestAccess::ReleaseController(Worker);
 	ERuntimeWorkerStatus Joined = ERuntimeWorkerStatus::NotStarted;
 	std::thread Joiner([&] { Joined = Worker.Join(); });
+	Watchdog.At("waiting controller gate");
 	while (!FRuntimeWorkerTestAccess::ControllerHeld(Worker)) { FWorkerPlatform::Yield(); }
-	REQUIRE(Worker.RequestStop() == ERuntimeWorkerStatus::Ready);
+	const auto StopStatus = Worker.RequestStop();
 	Barrier.arrive_and_wait();
+	Watchdog.At("joining native owner");
 	Joiner.join();
+	REQUIRE(Contended == ERuntimeWorkerStatus::Busy);
+	REQUIRE(bSteady);
+	REQUIRE(bOldOwnerRejected);
+	REQUIRE(bOutputPreserved);
+	REQUIRE(StopStatus == ERuntimeWorkerStatus::Ready);
 	REQUIRE(Joined == ERuntimeWorkerStatus::Ready && Worker.TryObserve(Observation) == ERuntimeWorkerStatus::Ready
 		&& Observation.bJoined && Observation.Runtime.Clock.Tick >= 2
 		&& Observation.Runtime.Clock.Tick <= 2 + Observation.Runtime.Config.MaxCatchUpSteps - 1 && Observation.Runtime.Lifecycle == ERuntimeLifecycle::Stopped);

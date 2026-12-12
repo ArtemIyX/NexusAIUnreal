@@ -10,6 +10,7 @@ namespace Nexus::AIRuntime
 {
 struct FInstanceState;
 struct FAdmissionReplayState;
+inline constexpr std::size_t MaxAdmissionStreamCount = 64;
 inline constexpr std::size_t NoAdmissionIndex = std::numeric_limits<std::size_t>::max();
 
 struct FAdmissionPending
@@ -75,10 +76,11 @@ struct FRuntimeAdmissionState
 	[[nodiscard]] ERuntimeStatus Detach(std::uint64_t Source, std::uint64_t Tick, bool bRecordControl = true) noexcept;
 	void CaptureAll(std::uint64_t Tick) noexcept;
 	void BeginTick(FInstanceState& Instance, std::uint64_t Tick) noexcept;
-	void EndTick(std::uint64_t Tick) noexcept;
+	void EndTick(FInstanceState& Instance, std::uint64_t Tick) noexcept;
 	void PrepareStage(std::uint64_t Stage, std::uint64_t Tick) noexcept;
 	[[nodiscard]] ERuntimeStatus FinishStage(bool bSuccess, std::uint64_t Tick) noexcept;
-	[[nodiscard]] ERuntimeStatus Stop(std::uint64_t Tick, bool bRecordControl = true) noexcept;
+	void CloseIngress() noexcept;
+	[[nodiscard]] ERuntimeStatus DrainForStop(std::uint64_t Tick, bool bRecordControl = true) noexcept;
 	[[nodiscard]] std::span<const FRuntimeRequestView> Requests() const noexcept;
 	[[nodiscard]] AITransport::ETransportStatus CloneInput(FRuntimeRequestKey Key, AITransport::FSnapshotLease& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus Intent(FRuntimeRequestKey Key, std::uint32_t Schema, std::span<const std::byte> Bytes,

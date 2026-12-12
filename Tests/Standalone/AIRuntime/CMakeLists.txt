@@ -12,7 +12,7 @@ add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${ru
     "${runtime}/Private/RuntimeStagePrepare.cpp" "${runtime}/Private/RuntimeStages.cpp"
     "${runtime}/Private/RuntimeAdmission.cpp" "${runtime}/Private/RuntimeReplay.cpp"
     "${runtime}/Private/RuntimeExecutionSession.cpp" "${runtime}/Private/RuntimeHostLoop.cpp"
-    "${runtime}/Private/RuntimeWorker.cpp")
+    "${runtime}/Private/RuntimeWorker.cpp" "${runtime}/Private/RuntimeShutdown.cpp")
 if(WIN32)
     target_sources(NexusAIRuntime PRIVATE "${runtime}/Private/RuntimeWorkerPlatformWindows.cpp")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -88,6 +88,15 @@ if(BUILD_TESTING)
     foreach(host_case deadlines pause faults claims canonical rollback native pausedstop signalfailure admission history replayzero inputrollback nativefailures joinrollback)
         add_test(NAME RuntimeHost_${host_case} COMMAND RuntimeHostTest ${host_case})
         set_tests_properties(RuntimeHost_${host_case} PROPERTIES TIMEOUT 30)
+    endforeach()
+
+    add_executable(RuntimeShutdownTest RuntimeShutdownTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeShutdownTest PRIVATE NexusAIRuntime Threads::Threads)
+    target_include_directories(RuntimeShutdownTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeShutdownTest)
+    foreach(shutdown_case hooks candidates replay destructor owned history adoption budget unrelated cycles nativefailure)
+        add_test(NAME RuntimeShutdown_${shutdown_case} COMMAND RuntimeShutdownTest ${shutdown_case})
+        set_tests_properties(RuntimeShutdown_${shutdown_case} PROPERTIES TIMEOUT 30)
     endforeach()
 
     add_executable(RuntimeStageTest RuntimeStageTest.cpp)

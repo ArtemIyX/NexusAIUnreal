@@ -45,6 +45,9 @@ private:
 	// Called only after committed attachment; must be allocation-free and cannot fail.
 	virtual void ResetForInstance() noexcept = 0;
 	virtual ERuntimeStatus Execute(FStageContext& Context) noexcept = 0;
+	// Every return must leave work cancelled or safely detached with owned portable storage.
+	// No allocation, external callbacks, borrowed execution views or client acknowledgment.
+	virtual ERuntimeStatus StopForInstance() noexcept { return ERuntimeStatus::Ready; }
 	std::atomic_uint64_t OwnerIdentity{0};
 };
 
@@ -96,6 +99,7 @@ struct FStageObservation
 	std::uint64_t LastTick = 0;
 	std::uint64_t FirstEligibleTick = 0;
 	ERuntimeStatus LastStatus = ERuntimeStatus::Ready;
+	ERuntimeStatus LastStopStatus = ERuntimeStatus::Ready;
 	FStagePublication Publication;
 	bool bWakePending = true;
 	bool operator==(const FStageObservation&) const = default;

@@ -142,7 +142,7 @@ ERuntimeWorkerStatus FRuntimeHostLoop::Poll(std::uint64_t Now, FRuntimeHostContr
 ERuntimeStatus FRuntimeHostLoop::Stop() noexcept
 {
 	const ERuntimeStatus Status = Session.Stop();
-	if (Status == ERuntimeStatus::Ready) { bStopped = true; }
+	if (Status == ERuntimeStatus::Ready || Status == ERuntimeStatus::StageShutdownFailure || Status == ERuntimeStatus::AdmissionFailure) { bStopped = true; }
 	return Status;
 }
 ERuntimeStatus FRuntimeHostLoop::Release() noexcept { return Session.Release(); }

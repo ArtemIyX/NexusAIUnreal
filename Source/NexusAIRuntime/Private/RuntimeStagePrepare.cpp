@@ -262,7 +262,7 @@ ERuntimeStatus FInstanceState::PrepareStages(std::span<const FStageRegistration>
 
 FInstanceState::~FInstanceState() noexcept
 {
-	static_cast<void>(Admission.Stop(Clock.Observe().Tick));
+	static_cast<void>(StopInstance(Clock.Observe().Tick));
 	for (std::size_t Index = 0; Index < StageCount; ++Index)
 	{
 		if (Stages[Index].bOwnsClaim)

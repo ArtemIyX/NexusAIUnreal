@@ -62,6 +62,14 @@ struct FDuplexPort
 	FConsumerPort Receive;
 };
 
+struct FEndpointRegistryDescription
+{
+	std::uint64_t Identity = 0;
+	FEndpointRegistryConfig Config;
+	FChannelCapacity Capacity;
+	bool bShutdown = false;
+};
+
 // Controls are serialized by their caller, without thread-ID binding. Port calls may run concurrently.
 // No new references can appear after an anchor becomes unique: only this control owner mints ports and no weak/raw handles escape.
 // Acquire uniqueness observes completed role writes after acq_rel final release, permitting allocation-free slot reuse.
@@ -80,6 +88,9 @@ public:
 
 	[[nodiscard]] static ETransportStatus Measure(const FEndpointRegistryConfig& Config, FChannelCapacity& Out) noexcept;
 	[[nodiscard]] ETransportStatus Prepare(const FEndpointRegistryConfig& Config) noexcept;
+	// Describe succeeds after shutdown and reports bShutdown; unprepared failure preserves Out.
+	[[nodiscard]] ETransportStatus Describe(FEndpointRegistryDescription& Out) const noexcept;
+	[[nodiscard]] ETransportStatus ValidateOwnedRequestBindings(std::span<const FRequestBinding> ServerBindings) const noexcept;
 	[[nodiscard]] ETransportStatus RegisterEndpoint(std::uint64_t StableId, FEndpointHandle& Out) noexcept;
 	[[nodiscard]] ETransportStatus Connect(FEndpointHandle A, FEndpointHandle B, FPairHandle& OutPair,
 		FDuplexPort& OutA, FDuplexPort& OutB) noexcept;

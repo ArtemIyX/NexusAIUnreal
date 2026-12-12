@@ -25,7 +25,8 @@ struct FRuntimeConfig
 };
 
 // Payload reservations include state, prepared buffers, scheduler and stage-reported storage.
-// Allocator/shared-control metadata and the caller-owned instance are excluded.
+// Core allocator/shared-control metadata and the caller-owned instance are excluded.
+// An adopted registry includes its full reported Transport reservation plus its wrapper object.
 struct FRuntimeCapacity
 {
 	std::uint64_t StateBytes = 0;
@@ -37,6 +38,7 @@ struct FRuntimeCapacity
 	std::uint64_t SchedulerBytes = 0;
 	std::uint64_t RetainedStageBytes = 0;
 	std::uint64_t AdmissionBytes = 0;
+	std::uint64_t OwnedRegistryBytes = 0;
 
 	bool operator==(const FRuntimeCapacity&) const = default;
 };
@@ -49,6 +51,7 @@ struct FRuntimeObservation
 	std::uint64_t Generation = 0;
 	FRuntimeClockObservation Clock;
 	FAdmissionObservation Admission;
+	FRuntimeStopDiagnostics Stop;
 
 	bool operator==(const FRuntimeObservation&) const = default;
 };

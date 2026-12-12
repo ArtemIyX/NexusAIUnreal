@@ -7,6 +7,8 @@
 
 #include <atomic>
 
+namespace Nexus::AITransport { class FEndpointRegistry; }
+
 namespace Nexus::AIRuntime
 {
 struct FInstanceState;
@@ -38,6 +40,9 @@ public:
 	[[nodiscard]] ERuntimeStatus ReadStageObservation(FRuntimeOwner Owner, std::uint64_t Id, FStageObservation& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyStagePublication(FRuntimeOwner Owner, std::uint64_t Id,
 		std::span<std::byte> Bytes, FStagePublication& Out) const noexcept;
+	// Manual paused control transfer only. Caller relinquishes all raw control aliases on success.
+	// Owned transport shuts down permanently at Stop; restart requires fresh Prepare. Legacy unowned restart is unchanged.
+	[[nodiscard]] ERuntimeStatus AdoptEndpointRegistry(FRuntimeOwner Owner, RuntimeSupport::TUnique<AITransport::FEndpointRegistry>&& Registry) noexcept;
 	[[nodiscard]] ERuntimeStatus AttachRequestServer(FRuntimeOwner Owner, AITransport::FRequestReader&& Reader,
 		AITransport::FReplyWriter&& Writer) noexcept;
 	[[nodiscard]] ERuntimeStatus DetachRequestServer(FRuntimeOwner Owner, std::uint64_t Source) noexcept;
@@ -51,6 +56,7 @@ public:
 		std::span<const FAdmissionControlRecord> Controls = {}) noexcept;
 	[[nodiscard]] ERuntimeStatus Pause(FRuntimeOwner Owner) noexcept;
 	[[nodiscard]] ERuntimeStatus Resume(FRuntimeOwner Owner) noexcept;
+	// Always finishes safe shutdown. Hook errors map to StageShutdownFailure; exact failures remain observable.
 	[[nodiscard]] ERuntimeStatus Stop() noexcept;
 	[[nodiscard]] ERuntimeStatus Reset() noexcept;
 	[[nodiscard]] ERuntimeStatus TryObserve(FRuntimeObservation& Out) const noexcept;

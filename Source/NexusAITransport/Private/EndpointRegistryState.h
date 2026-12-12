@@ -92,6 +92,7 @@ struct FPairEntry
 struct FEndpointRegistryState
 {
 	FEndpointRegistryConfig Config;
+	FChannelCapacity Capacity;
 	RuntimeSupport::FBuffer<FEndpointHandle> Endpoints;
 	RuntimeSupport::FBuffer<FPairEntry> Pairs;
 	std::uint32_t ActivePairs = 0;

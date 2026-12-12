@@ -50,6 +50,7 @@ public:
 	[[nodiscard]] ERuntimeStatus Stop() noexcept;
 	[[nodiscard]] ERuntimeStatus Release() noexcept;
 	[[nodiscard]] ERuntimeStatus TryObserve(FRuntimeObservation& Out) const noexcept { return Session.TryObserve(Out); }
+	[[nodiscard]] ERuntimeStatus ReadStageObservation(std::uint64_t Id, FStageObservation& Out) const noexcept { return Session.ReadStageObservation(Id, Out); }
 	[[nodiscard]] ERuntimeStatus CopyStagePublication(std::uint64_t Id, std::span<std::byte> Bytes, FStagePublication& Out) const noexcept
 	{ return Session.CopyStagePublication(Id, Bytes, Out); }
 	[[nodiscard]] ERuntimeStatus TryExtractAdmissionTrace(std::uint64_t Source, FAdmissionTraceBuffers Buffers, FAdmissionTraceRecord& Out) noexcept

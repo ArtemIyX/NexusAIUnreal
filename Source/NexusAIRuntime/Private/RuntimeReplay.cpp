@@ -322,8 +322,9 @@ void FAdmissionReplayState::InjectRequests(FRuntimeAdmissionState& Admission, st
 	}
 }
 
-void FAdmissionReplayState::AfterTick(FRuntimeAdmissionState& Admission, std::uint64_t Tick) noexcept
+void FAdmissionReplayState::AfterTick(FInstanceState& Instance, std::uint64_t Tick) noexcept
 {
+	FRuntimeAdmissionState& Admission = Instance.Admission;
 	if (LastAfterTick && *LastAfterTick == Tick) { return; }
 	LastAfterTick = Tick;
 	for (std::size_t ControlIndex = 0; ControlIndex < Controls.size(); ++ControlIndex)
@@ -342,7 +343,7 @@ void FAdmissionReplayState::AfterTick(FRuntimeAdmissionState& Admission, std::ui
 		if (Control.Kind == EAdmissionControlKind::Stop && Control.Tick == Tick)
 		{
 			InjectRequests(Admission, Tick, EAdmissionBoundary::AfterTickStop);
-			static_cast<void>(Admission.Stop(Tick, false));
+			static_cast<void>(Instance.StopInstance(Tick, false));
 		}
 	}
 }
@@ -393,9 +394,7 @@ void FRuntimeAdmissionState::StartReplay(FInstanceState& Instance) noexcept
 {
 	if (!Replay) { return; }
 	Replay->Inject(*this, Instance, 0);
-	Replay->AfterTick(*this, 0);
-	if (ReplayStopsAt(0)) { static_cast<void>(Stop(0, false)); }
-	Replay->Verify(*this, 0);
+	EndTick(Instance, 0);
 }
 
 ERuntimeStatus FRuntimeAdmissionState::PrepareReplay(std::span<const FAdmissionReplayRecord> Records,

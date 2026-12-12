@@ -26,6 +26,7 @@ public:
 	[[nodiscard]] ERuntimeStatus Stop() noexcept;
 	[[nodiscard]] ERuntimeStatus Release() noexcept;
 	[[nodiscard]] ERuntimeStatus TryObserve(FRuntimeObservation& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus ReadStageObservation(std::uint64_t Id, FStageObservation& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyStagePublication(std::uint64_t Id, std::span<std::byte> Bytes, FStagePublication& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus TryExtractAdmissionTrace(std::uint64_t Source, FAdmissionTraceBuffers Buffers, FAdmissionTraceRecord& Out) noexcept;
 	[[nodiscard]] ERuntimeStatus TryExtractAdmissionControl(FAdmissionControlRecord& Out) noexcept;

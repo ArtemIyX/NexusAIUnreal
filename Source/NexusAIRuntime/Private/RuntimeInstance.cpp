@@ -140,7 +140,9 @@ ERuntimeStatus FRuntimeInstance::Start(FRuntimeOwner& Out) noexcept
 	{
 		return ERuntimeStatus::GenerationExhausted;
 	}
+	if (State->bOwnedRegistryStopped) { return ERuntimeStatus::InvalidTransition; }
 	++Epoch;
+	State->ArmStop();
 	Lifecycle = ERuntimeLifecycle::Running;
 	Out = FRuntimeOwner(Identity, Epoch);
 	return ERuntimeStatus::Ready;
@@ -205,10 +207,10 @@ ERuntimeStatus FRuntimeInstance::StopOwned(FRuntimeOwner Owner) noexcept
 	if (!Owner.bHost || !HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (Lifecycle != ERuntimeLifecycle::Stopped)
 	{
-		static_cast<void>(State->Admission.Stop(State->Clock.Observe().Tick));
+		static_cast<void>(State->StopInstance(State->Clock.Observe().Tick));
 		Lifecycle = ERuntimeLifecycle::Stopped;
 	}
-	return ERuntimeStatus::Ready;
+	return State->StopStatus;
 }
 
 ERuntimeStatus FRuntimeInstance::Advance(FRuntimeOwner Owner, double DeltaSeconds, FRuntimeAdvanceResult& Out) noexcept
@@ -236,9 +238,10 @@ ERuntimeStatus FRuntimeInstance::Advance(FRuntimeOwner Owner, double DeltaSecond
 		State->RunTicks(Result);
 		if (State->Admission.ReplayStopsAt(Result.EndTick))
 		{
-			static_cast<void>(State->Admission.Stop(Result.EndTick, false));
 			Lifecycle = ERuntimeLifecycle::Stopped;
 		}
+		Result.Stop = State->StopDiagnostics;
+		if (State->StopStatus != ERuntimeStatus::Ready && Result.FirstFailure == ERuntimeStatus::Ready) { Result.FirstFailure = State->StopStatus; }
 		Out = Result;
 	}
 	return Status;
@@ -266,9 +269,10 @@ ERuntimeStatus FRuntimeInstance::StepTicks(FRuntimeOwner Owner, std::uint64_t Co
 		State->RunTicks(Result);
 		if (State->Admission.ReplayStopsAt(Result.EndTick))
 		{
-			static_cast<void>(State->Admission.Stop(Result.EndTick, false));
 			Lifecycle = ERuntimeLifecycle::Stopped;
 		}
+		Result.Stop = State->StopDiagnostics;
+		if (State->StopStatus != ERuntimeStatus::Ready && Result.FirstFailure == ERuntimeStatus::Ready) { Result.FirstFailure = State->StopStatus; }
 		Out = Result;
 	}
 	return Status;
@@ -323,7 +327,7 @@ ERuntimeStatus FRuntimeInstance::ReadStageObservation(FRuntimeOwner Owner, std::
 	{
 		return ERuntimeStatus::Busy;
 	}
-	if (!HasOwner(Owner))
+	if (!HasHistoryOwner(Owner))
 	{
 		return ERuntimeStatus::StaleOwner;
 	}
@@ -372,6 +376,39 @@ ERuntimeStatus FRuntimeInstance::CopyPublicationOwned(FRuntimeOwner Owner, std::
 		std::copy(Source.begin(), Source.end(), Bytes.begin());
 	}
 	Out = Publication;
+	return ERuntimeStatus::Ready;
+}
+
+ERuntimeStatus FRuntimeInstance::AdoptEndpointRegistry(FRuntimeOwner Owner,
+	RuntimeSupport::TUnique<AITransport::FEndpointRegistry>&& Registry) noexcept
+{
+	if (HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::StaleOwner; }
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (Owner.bHost || !HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	if (!State->Clock.Observe().bPaused || State->OwnedRegistry) { return ERuntimeStatus::InvalidTransition; }
+	if (!Registry) { return ERuntimeStatus::InvalidConfiguration; }
+	AITransport::FEndpointRegistryDescription Description;
+	if (Registry->Describe(Description) != AITransport::ETransportStatus::Success || Description.bShutdown) { return ERuntimeStatus::InvalidConfiguration; }
+	std::array<AITransport::FRequestBinding, MaxAdmissionStreamCount> Bindings;
+	std::size_t Count = 0;
+	for (std::size_t Index = 0; Index < State->Admission.Streams.size(); ++Index)
+	{
+		const FAdmissionStream& Stream = State->Admission.Streams[Index];
+		if (Stream.bAttached && !Stream.bClosed) { Bindings[Count++] = Stream.Binding; }
+	}
+	if (Registry->ValidateOwnedRequestBindings(std::span{Bindings}.first(Count)) != AITransport::ETransportStatus::Success)
+	{
+		return ERuntimeStatus::InvalidConfiguration;
+	}
+	const std::uint64_t Budget = (std::min)(State->Config.MaxReservedBytes, static_cast<std::uint64_t>(std::numeric_limits<std::ptrdiff_t>::max()));
+	const std::uint64_t Available = Budget - State->Capacity.ReservedBytes;
+	if (sizeof(AITransport::FEndpointRegistry) > Available
+		|| Description.Capacity.ReservedBytes > Available - sizeof(AITransport::FEndpointRegistry)) { return ERuntimeStatus::CapacityExceeded; }
+	const std::uint64_t Bytes = sizeof(AITransport::FEndpointRegistry) + Description.Capacity.ReservedBytes;
+	State->OwnedRegistry = std::move(Registry);
+	State->Capacity.OwnedRegistryBytes = Bytes;
+	State->Capacity.ReservedBytes += Bytes;
 	return ERuntimeStatus::Ready;
 }
 
@@ -462,10 +499,10 @@ ERuntimeStatus FRuntimeInstance::Stop() noexcept
 	if (HostClaimEpoch.load(std::memory_order_acquire) != 0) { return ERuntimeStatus::OwnerConflict; }
 	if (State)
 	{
-		static_cast<void>(State->Admission.Stop(State->Clock.Observe().Tick));
+		static_cast<void>(State->StopInstance(State->Clock.Observe().Tick));
 		Lifecycle = ERuntimeLifecycle::Stopped;
 	}
-	return ERuntimeStatus::Ready;
+	return State ? State->StopStatus : ERuntimeStatus::Ready;
 }
 
 ERuntimeStatus FRuntimeInstance::Reset() noexcept
@@ -509,6 +546,7 @@ ERuntimeStatus FRuntimeInstance::ObserveOwned(FRuntimeOwner Owner, FRuntimeObser
 		Candidate.Capacity = State->Capacity;
 		Candidate.Clock = State->Clock.Observe();
 		Candidate.Admission = State->Admission.Observe();
+		Candidate.Stop = State->StopDiagnostics;
 	}
 	Out = Candidate;
 	return ERuntimeStatus::Ready;

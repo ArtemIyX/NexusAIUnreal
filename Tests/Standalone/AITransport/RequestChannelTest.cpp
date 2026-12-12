@@ -1,6 +1,7 @@
 #include "AITransport/EndpointRegistry.h"
 #include "RequestState.h"
 #include "TransportAllocationProbe.h"
+#include "RequestTestHooks.h"
 #include "NexusRuntimeSupport/AllocationFailureScope.h"
 
 #include <barrier>
@@ -28,6 +29,11 @@ struct FRequestTestAccess
 		auto Result = Data;
 		Result.Cancels = Control.Cancels;
 		return Result;
+	}
+	static bool CreditsReturned(const FRequestChannel& Channel) noexcept
+	{
+		return Channel.State->Outstanding.load(std::memory_order_acquire) == 0
+			&& Channel.State->Records.load(std::memory_order_acquire) == 0;
 	}
 	static void Exhaust(FRequestChannel& Channel) noexcept
 	{
@@ -631,6 +637,141 @@ bool CloneRollback()
 	return true;
 }
 
+bool Descriptions()
+{
+	FEndpointRegistry Registry;
+	FEndpointRegistryDescription Description;
+	Description.Identity = 123;
+	Description.Capacity = {456, 789};
+	REQUIRE(Registry.Describe(Description) == ETransportStatus::NotPrepared
+		&& Description.Identity == 123 && Description.Capacity.ReservedBytes == 456);
+	REQUIRE(Registry.ValidateOwnedRequestBindings({}) == ETransportStatus::NotPrepared);
+	FEndpointRegistryConfig Config;
+	Config.MaxEndpoints = 2;
+	Config.MaxActivePairs = 1;
+	Config.PairStorageSlots = 1;
+	Config.Channel = {2, 8, 65536};
+	Config.bEnableRequests = true;
+	Config.Requests = Limits();
+	FChannelCapacity Measured;
+	REQUIRE(FEndpointRegistry::Measure(Config, Measured) == ETransportStatus::Success);
+	Config.MaxReservedBytes = Measured.ReservedBytes - 1;
+	REQUIRE(Registry.Prepare(Config) == ETransportStatus::CapacityExceeded);
+	Config.MaxReservedBytes = Measured.ReservedBytes;
+	REQUIRE(Registry.Prepare(Config) == ETransportStatus::Success);
+	const auto Attempts = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
+	AllocationProbe::Begin();
+	bool Described = true;
+	for (unsigned Index = 0; Index < 1000; ++Index)
+	{
+		Described = Described && Registry.Describe(Description) == ETransportStatus::Success;
+	}
+	const auto Allocated = AllocationProbe::End();
+	REQUIRE(Described && Allocated == 0 && RuntimeSupport::FFallibleAllocation::AllocationAttempts() == Attempts);
+	REQUIRE(Description.Identity != 0 && !Description.bShutdown && Description.Capacity == Measured
+		&& Description.Config.MaxReservedBytes == Measured.ReservedBytes && Description.Config.bEnableRequests
+		&& Description.Config.Requests.InputSnapshotClones == Config.Requests.InputSnapshotClones);
+	FEndpointHandle First;
+	FEndpointHandle Second;
+	FPairHandle Bound;
+	FDuplexPort PortA;
+	FDuplexPort PortB;
+	REQUIRE(Registry.RegisterEndpoint(1, First) == ETransportStatus::Success);
+	REQUIRE(Registry.RegisterEndpoint(2, Second) == ETransportStatus::Success);
+	REQUIRE(Registry.Connect(First, Second, Bound, PortA, PortB) == ETransportStatus::Success);
+	REQUIRE(Registry.ValidateOwnedRequestBindings({}) == ETransportStatus::Success);
+	FRequestProducer Forward;
+	FReplyConsumer ForwardReplies;
+	FRequestReader ForwardReader;
+	FReplyWriter ForwardWriter;
+	REQUIRE(Registry.OpenRequestRoles(Bound, First, Forward, ForwardReplies, ForwardReader, ForwardWriter) == ETransportStatus::Success);
+	const auto ForwardBinding = ForwardReader.GetBinding();
+	auto Foreign = ForwardBinding;
+	++Foreign.Pair.Registry;
+	const std::array<FRequestBinding, 2> Bindings{Foreign, ForwardBinding};
+	REQUIRE(Registry.ValidateOwnedRequestBindings({}) == ETransportStatus::InvalidConfiguration);
+	REQUIRE(Registry.ValidateOwnedRequestBindings(std::span{&Foreign, 1}) == ETransportStatus::InvalidConfiguration);
+	REQUIRE(Registry.ValidateOwnedRequestBindings(Bindings) == ETransportStatus::Success);
+	auto Wrong = ForwardBinding;
+	++Wrong.Flow;
+	REQUIRE(Registry.ValidateOwnedRequestBindings(std::span{&Wrong, 1}) == ETransportStatus::InvalidConfiguration);
+	FRequestProducer Reverse;
+	FReplyConsumer ReverseReplies;
+	FRequestReader ReverseReader;
+	FReplyWriter ReverseWriter;
+	REQUIRE(Registry.OpenRequestRoles(Bound, Second, Reverse, ReverseReplies, ReverseReader, ReverseWriter) == ETransportStatus::Success);
+	REQUIRE(Registry.ValidateOwnedRequestBindings(Bindings) == ETransportStatus::InvalidConfiguration);
+	const std::array<FRequestBinding, 2> Both{ForwardBinding, ReverseReader.GetBinding()};
+	REQUIRE(Registry.ValidateOwnedRequestBindings(Both) == ETransportStatus::Success);
+	std::barrier Gate(2);
+	ETransportStatus Closed = ETransportStatus::InvalidConfiguration;
+	std::thread Server([&]
+	{
+		Gate.arrive_and_wait();
+		Closed = ReverseWriter.DrainAndClose(ERequestOutcome::Stopped, 1);
+	});
+	Gate.arrive_and_wait();
+	for (unsigned Index = 0; Index < 1000; ++Index)
+	{
+		const auto Valid = Registry.ValidateOwnedRequestBindings(Bindings);
+		REQUIRE(Valid == ETransportStatus::Success || Valid == ETransportStatus::InvalidConfiguration);
+	}
+	Server.join();
+	REQUIRE(Closed == ETransportStatus::Success && Registry.ValidateOwnedRequestBindings(Bindings) == ETransportStatus::Success);
+	REQUIRE(ForwardWriter.DrainAndClose(ERequestOutcome::Stopped, 1) == ETransportStatus::Success);
+	REQUIRE(Registry.ValidateOwnedRequestBindings({}) == ETransportStatus::Success);
+	Registry.Shutdown();
+	REQUIRE(Registry.ValidateOwnedRequestBindings({}) == ETransportStatus::Closed);
+	REQUIRE(Registry.Describe(Description) == ETransportStatus::Success && Description.bShutdown && Description.Capacity == Measured);
+	return true;
+}
+
+bool PrepublicationClose()
+{
+	FFixture Flow;
+	REQUIRE(Flow.Start());
+	FSnapshotStore Store;
+	REQUIRE(Store.Prepare({3, 8, 4, 4096}) == ETransportStatus::Success);
+	REQUIRE(Store.TryPublish(7, 44, Bytes) == ETransportStatus::Success);
+	FSnapshotLease Input;
+	REQUIRE(Store.TryAcquireLatest(Input) == ETransportStatus::Success);
+	FRequestTicket Accepted;
+	REQUIRE(Flow.Send(1, Accepted));
+	FRequestTicket Ticket{Pair, A, 123, 123, 123};
+	const auto Sentinel = Ticket;
+	ETransportStatus Submitted = ETransportStatus::Success;
+	RequestTestHooks::ArmBeforePublish();
+	std::thread Producer([&]
+	{
+		Submitted = Flow.Producer.TryRequest({2, 0, 77, 9, Bytes}, &Input, Ticket);
+	});
+	const bool Paused = RequestTestHooks::AwaitBeforePublish(1'000'000);
+	bool Drained = false;
+	bool OnlyAccepted = false;
+	bool QuotaReserved = false;
+	if (Paused)
+	{
+		FSnapshotLease Extra;
+		QuotaReserved = Input.TryClone(Extra) == ETransportStatus::LeaseLimit;
+		Drained = Flow.Writer.DrainAndClose(ERequestOutcome::Stopped, 3) == ETransportStatus::Success;
+		FRequestReply Reply;
+		OnlyAccepted = Flow.Replies.TryReceive(Reply) == ETransportStatus::Success
+			&& Reply.Metadata.Ticket == Accepted && Reply.Completion.Outcome == ERequestOutcome::Stopped
+			&& Flow.Replies.TryReceive(Reply) == ETransportStatus::Closed;
+	}
+	RequestTestHooks::ReleaseBeforePublish();
+	Producer.join();
+	REQUIRE(Paused && QuotaReserved && Drained && OnlyAccepted);
+	REQUIRE(Submitted == ETransportStatus::Closed && Ticket == Sentinel && Input.GetKey().Revision == 44);
+	REQUIRE(FRequestTestAccess::CreditsReturned(Flow.Channel));
+	std::array<FSnapshotLease, 3> Available;
+	for (auto& Lease : Available)
+	{
+		REQUIRE(Input.TryClone(Lease) == ETransportStatus::Success);
+	}
+	return true;
+}
+
 bool Allocations()
 {
 	FFixture Flow;
@@ -676,6 +817,7 @@ int main(int Argc, char** Argv)
 		: Case == "registry" ? Registry() : Case == "rollback" ? Rollback()
 		: Case == "channelcutoffs" ? ChannelCutoffs() : Case == "reclaim" ? Reclaim()
 		: Case == "clonebank" ? CloneBank() : Case == "clonerollback" ? CloneRollback()
+		: Case == "description" ? Descriptions() : Case == "prepublication" ? PrepublicationClose()
 		: Case == "allocations" ? Allocations() : false;
 	return Passed ? 0 : 1;
 }

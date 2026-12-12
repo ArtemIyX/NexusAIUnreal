@@ -56,6 +56,10 @@ ERuntimeStatus FRuntimeExecutionSession::TryObserve(FRuntimeObservation& Out) co
 {
 	return Instance ? Instance->ObserveOwned(Owner, Out) : ERuntimeStatus::NotPrepared;
 }
+ERuntimeStatus FRuntimeExecutionSession::ReadStageObservation(std::uint64_t Id, FStageObservation& Out) const noexcept
+{
+	return Instance ? Instance->ReadStageObservation(Owner, Id, Out) : ERuntimeStatus::NotPrepared;
+}
 ERuntimeStatus FRuntimeExecutionSession::CopyStagePublication(std::uint64_t Id, std::span<std::byte> Bytes, FStagePublication& Out) const noexcept
 {
 	return Instance ? Instance->CopyPublicationOwned(Owner, Id, Bytes, Out, true) : ERuntimeStatus::NotPrepared;

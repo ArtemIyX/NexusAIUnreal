@@ -136,7 +136,7 @@ void FInstanceState::RunTicks(FRuntimeAdvanceResult& Result) noexcept
 	{
 		const std::uint64_t Tick = Result.StartTick + Step + 1;
 		Admission.BeginTick(*this, Tick);
-		if (StageCount == 0) { Admission.EndTick(Tick); continue; }
+		if (StageCount == 0) { Admission.EndTick(*this, Tick); continue; }
 		for (std::size_t Index = 0; Index < StageCount; ++Index)
 		{
 			FInstanceStageSlot& Slot = Stages[Index];
@@ -158,7 +158,7 @@ void FInstanceState::RunTicks(FRuntimeAdvanceResult& Result) noexcept
 			{
 				Result.FirstFailure = ERuntimeStatus::SchedulerFailure;
 			}
-			Admission.EndTick(Tick);
+			Admission.EndTick(*this, Tick);
 			continue;
 		}
 		for (std::size_t Position = 0; Position < StageCount; ++Position)
@@ -233,7 +233,7 @@ void FInstanceState::RunTicks(FRuntimeAdvanceResult& Result) noexcept
 				Slot.Publications[Slot.Active] = Observation.Publication;
 			}
 		}
-		Admission.EndTick(Tick);
+		Admission.EndTick(*this, Tick);
 	}
 	const FAdmissionObservation AfterAdmission = Admission.Observe();
 	Result.AdmissionFailures = AfterAdmission.TransportFailures - BeforeAdmission.TransportFailures

@@ -24,7 +24,17 @@ enum class ERuntimeStatus : std::uint8_t
 	Empty,
 	UnknownRequest,
 	AdmissionFailure,
-	InvalidReplay
+	InvalidReplay,
+	StageShutdownFailure
+};
+
+struct FRuntimeStopDiagnostics
+{
+	std::uint32_t FailureCount = 0;
+	std::uint64_t FirstStageId = 0;
+	ERuntimeStatus FirstFailure = ERuntimeStatus::Ready;
+	ERuntimeStatus AdmissionStatus = ERuntimeStatus::Ready;
+	bool operator==(const FRuntimeStopDiagnostics&) const = default;
 };
 
 enum class ERuntimeLifecycle : std::uint8_t
