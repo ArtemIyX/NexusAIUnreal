@@ -7,6 +7,7 @@ void FSpatialWorldTile::Release() noexcept
 	Key = {};
 	Observation = {};
 	QueryNavigation.reset();
+	Terrain.reset();
 #if WITH_EDITOR
 	PreviewHolders = 0;
 	bIsManagedPreview = false;

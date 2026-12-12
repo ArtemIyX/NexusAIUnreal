@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Spatial/SpatialWorldQueryTicket.h"
+#include "Spatial/SpatialTerrainTile.h"
 #include "Spatial/SpatialTileHandle.h"
 #include "Spatial/SpatialTileObservation.h"
 #include "Spatial/SpatialWorldAutomationTiming.h"
@@ -45,6 +46,12 @@ public:
 	// Ready means the observation was copied. Its Status describes the requested build, and Active can be the prior good tile.
 	[[nodiscard]] Nexus::Spatial::ESpatialStatus ObserveTile(Nexus::Spatial::FSpatialTileHandle Handle,
 		Nexus::Spatial::FSpatialTileObservation& Out) const;
+
+	// Terrain may publish independently of cover. A source change fences acquisition, and acquired leases retain their data.
+	[[nodiscard]] Nexus::Spatial::ESpatialStatus PublishTerrain(Nexus::Spatial::FSpatialTileHandle Handle,
+		const Nexus::Spatial::FSpatialTerrainLease& Terrain);
+	[[nodiscard]] Nexus::Spatial::ESpatialStatus AcquireTerrain(Nexus::Spatial::FSpatialTileHandle Handle,
+		const Nexus::Spatial::FSpatialRevision& Source, Nexus::Spatial::FSpatialTerrainLease& Out) const;
 
 	// Game thread only. Submit copies caller context and pins the exact currently announced tile revision.
 	[[nodiscard]] Nexus::Spatial::ESpatialStatus SubmitQuery(const Nexus::Spatial::FSpatialWorldQueryRequest& Request,
