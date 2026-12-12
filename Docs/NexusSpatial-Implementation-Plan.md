@@ -1,0 +1,128 @@
+# NexusSpatial implementation plan
+
+**Status** Proposed for `AI-15`. Roadmap item 20 delivers per-tile tactical data and TQS v1 for cover and firing-position queries. The wider M4 exit adds terrain analysis, path-cost profiles, overwatch queries in procedural tiles, and a TQS editor preview. [Build order](Reference/20-roadmap/build-order.md#ordered-list-first-20-work-items) · [Milestones](Reference/20-roadmap/milestones.md#milestones)
+
+**Goal** Given a tile snapshot and a query context, generate stable cover data and return ranked cover or firing-position candidates through bounded, deterministic queries. Prove the same portable core headlessly with fake providers and in a streamed Unreal world through the two companion plugins.
+
+The reference describes two runtime pipelines. The checkpoints below turn their stages into an implementation order.
+
+## Dependency boundary
+
+- **`NexusSpatial`** builds from one portable C++20 core in both standalone CMake and Unreal Build Tool. It owns tactical data generation, TQS, its data contracts, and the collision and navigation interfaces. The standalone build requires no Unreal or Box3D headers or libraries. Public data contracts use portable C++ and core-owned data. In Unreal builds the shared RuntimeSupport diagnostics use Unreal’s check macros.
+- **`NexusPhysicsQueryUnreal`** implements `IPhysicsQuery` with Unreal world collision and batched traces. It handles physics-thread handoff, unit conversion, and mapping engine hit and material data to portable results.
+- **`NexusNavQueryUnreal`** implements `INavQuery` with Unreal's navigation system. It handles tile or polygon access, projection, reachability, and path costs. Each provider depends on Unreal and the portable interface contracts independently.
+- **`NexusAI`** assembles the providers, translates world streaming and agent context into portable inputs, and drives the core. `NexusAIEditor` owns Unreal asset authoring, cooker integration, and viewport preview. `NexusAITests` owns integration automation. A separate `NexusSpatialUnreal` plugin would be useful only if multiple Unreal projects need to reuse that integration. Other hosts can supply their own providers and wiring.
+- Host engine data stays behind the adapters. The core works with bounded inputs and immutable snapshots or explicit request and result contracts. Portable tests exercise the core through fake providers and run on machines without an Unreal installation.
+
+## Unreal plugin placement
+
+Install the two companions as sibling project plugins alongside `NexusAI` under `NexusAIExample/Plugins/`. Each companion has its own `.uplugin` descriptor. Unreal 5.7 stops its normal plugin scan below a directory where it has already found a plugin descriptor, so nesting the companions under `Plugins/NexusAI/` will leave them undiscovered by that scan. Register `NexusSpatial` as a `Runtime` module in the existing `NexusAI.uplugin`. The standalone CMake target requires no plugin descriptor. [Unreal Engine 5.7 plugin folders](https://dev.epicgames.com/documentation/en-us/unreal-engine/plugins-in-unreal-engine?application_version=5.7#plugin-folders)
+
+### Module registration and diagnostics
+
+- Add `NexusSpatial.Build.cs` and a small Unreal-only translation unit that registers the module with `IMPLEMENT_MODULE`. Exclude that translation unit from CMake and keep Unreal `Core` private in the module build rules.
+- Use `NEXUSSPATIAL_API` on entry points shared across Unreal modules. UBT supplies the macro in Unreal builds. The standalone build defines it as empty for static linking or uses standalone symbol visibility for a shared library. [Unreal module API specifiers](https://dev.epicgames.com/documentation/en-us/unreal-engine/module-api-specifiers-in-unreal-engine?application_version=5.7)
+- Use build-selected diagnostics. Private engine builds can map invariant checks to `checkf` and opt-in scopes to Unreal Insights. Compile detailed scopes out of Shipping and standalone builds. Use portable assertions in standalone builds. Required validation and recovery run in every configuration and return explicit statuses for missing providers, bad inputs, and stale revisions.
+- Keep provider plugins independent and avoid circular plugin dependencies. If they import the registered `NexusSpatial` module from `NexusAI`, the project enables them and the host receives their implementations through registration or injection. Keep concrete provider module dependencies out of `NexusAI` in that arrangement.
+
+## Pipeline stages from the reference
+
+### Per-tile tactical data
+
+- [ ] Collect walkable navmesh boundary edges adjacent to obstacles. Exclude drop-offs.
+- [ ] Sample and offset candidate positions along those edges.
+- [ ] Classify cover height with short collision probes.
+- [ ] Classify the protected directions with a directional ray fan.
+- [ ] Classify left, right, and over-cover peeks.
+- [ ] Read surface material or protection information from the collision adapter.
+- [ ] Merge nearby candidates with similar normals using a deterministic tie break.
+- [ ] Add corners from peek flags. Add door, window, and vantage markers when portal and terrain sources are available.
+- [ ] Build spatial and body-to-point indices, then publish the tile snapshot.
+
+[Tactical data generation pipeline](Reference/06-spatial-reasoning/tactical-data-generation.md#runtime)
+
+### Tactical Query System
+
+- [ ] Submit a request and resolve context from the agent snapshot, Blackboard, or beliefs.
+- [ ] Generate a bounded set of candidates.
+- [ ] Apply cheap filters and scores.
+- [ ] Run a bounded navigation search per context and use the results for navigation tests.
+- [ ] Prune candidates whose remaining score bounds cannot reach the top K.
+- [ ] Batch ray tests for the remaining top K.
+- [ ] Select and publish ranked results through the request ticket.
+
+[TQS pipeline](Reference/06-spatial-reasoning/tqs/tqs-overview.md#pipeline) · [Service batching and cache](Reference/06-spatial-reasoning/tqs/service-batching-cache.md#runtime)
+
+## Implementation checkpoints
+
+### 0. Verify contracts and freeze scope
+
+- [ ] Confirm which production APIs expose streamed tile IDs, collision geometry or material facts, and navmesh polygon or boundary data. Record the owner and thread rules for each.
+- [ ] Audit the reference contracts `INavQuery`, `IPhysicsQuery`, and the ticket service against current code. Reuse implementations that meet the contract. The existing [Recast adapter](../Source/NexusAI/Public/Perception/Beliefs/RecastBeliefNavigation.h) and [vision ray port](../Source/NexusVision/Public/Vision/VisionRayPort.h) provide concrete precedents. Verify their capabilities before depending on them.
+- [ ] Define two independently replaceable, core-owned interfaces for tile generation. The collision provider supplies stable obstacle identity, surfaces, batched probes, and material facts. The navigation provider supplies walkable boundaries, projection, and bounded reachability. If Unreal cannot export raw geometry through a supported API, its companion adapter can use navmesh boundaries with batched collision probes.
+- [ ] Define units, tile identity and revision identity, stable output ordering, request and result limits, cancellation ownership, and explicit missing-provider and missing-data outcomes.
+- [ ] Set the first acceptance scenario. Use a single procedural or synthetic tile with a wall, a drop-off, and an unreachable region. Add cover and firing-position golden fixtures before expanding scope.
+
+**Exit gate** A standalone CMake target builds and runs a fixture with fake providers without an Unreal SDK, headers, libraries, or build tools. An independent Unreal build loads the registered `NexusSpatial` runtime module and links a public API call from another module.
+
+#### Checkpoint 0 contract decisions
+
+- The [query contracts](../Source/NexusSpatial/Public/Spatial) use finite double-precision metre positions and opaque nonzero world/tile identities. A host supplies distinct tile, navigation and collision revisions. A result for the old tuple cannot stand in for the replacement. Polygon IDs belong to one nav revision. Portable outward-facing geometry is copied and directed boundary edges keep walkable space to the left when viewed from above.
+- [Navigation](../Source/NexusSpatial/Public/Spatial/INavQuery.h) returns an owned immutable boundary lease, projected locations by value, and one bounded search result per supplied destination in input order. A successful empty boundary snapshot represents a loaded tile. Reject boundary edges with no XY extent and validate every destination before search. One search is capped at up to 2,048 discovered nodes, including its frontier. Exhaustion leaves all results untouched and reports `SearchBudgetExhausted`. The host serializes calls on the provider's owning thread. A companion may expose a prepared worker-safe implementation when it has copied its engine data. Recast's tile references and polygon vertices, edges, wall segments and neighbours are the Unreal access points. The companion must use the navigation batch query lock and copy its results before publishing.
+- [Physics](../Source/NexusSpatial/Public/Spatial/IPhysicsQuery.h) accepts a borrowed batch and copies it before accepting a ticket. It returns one row per ray, including misses, and copies stable obstacle and optional material identities into portable results. The host serializes calls on the provider's owning thread. In the Unreal companion, trace submission and completion pumping run on the game thread. UE's previous-frame trace access window requires pumping every frame and retaining unread portable results.
+- Each provider owns its slots. A ticket identifies a slot and generation. Cancellation is idempotent and keeps the slot and referenced work alive until terminal poll. Stale generations cannot address a recycled slot. Statuses distinguish unavailable data, stale revision, capacity, allocation failure and terminal outcomes. Non-successful requests preserve caller buffers. [Limits](../Source/NexusSpatial/Public/Spatial/SpatialLimits.h) cap a navigation snapshot at 4,096 boundaries and 256 KiB of boundary payload, plus 256 rays or destination checks per batch and 64 outstanding physics slots per provider.
+- The [standalone fixture](../Tests/Standalone/Spatial/SpatialProviderTest.cpp) exercises a wall, a drop-off and a disconnected polygon through independent fake providers. It checks ordered owned boundaries, projection and reachability, retained leases, copied requests, short output, cancel/drain, and stale tickets. The Unreal smoke test links the exported snapshot function from `NexusAITests`. Tactical classification and query ranking are acceptance gates for later checkpoints.
+
+### 1. Generate deterministic cover in the portable module
+
+- [ ] Add bounded input, output, and scratch storage. Check counts and byte limits before allocation.
+- [ ] Implement edge filtering, sampling, walkable projection, and clearance checks.
+- [ ] Feed geometry and batched probe results into height, direction mask, peek, and protection classification. Treat missing material information conservatively.
+- [ ] Merge duplicate points with a stable tie break. Assign stable IDs and build spatial and obstacle-to-point indices.
+- [ ] Add golden tests for exact output and boundary tests for drop-offs, unwalkable points, missing inputs, capacity exhaustion, and shuffled input ordering.
+- [ ] Inject allocation and processing failures. Verify that candidate data is discarded and the caller's previous result stays valid.
+
+**Exit gate** Identical inputs produce byte-identical cover output in portable Debug and Release. The prepared processing interval makes zero measured allocations.
+
+### 2. Implement the two Unreal providers and wire tile lifecycle
+
+The provider plugins and portable TQS work can proceed in parallel once the contracts are stable. The standalone library can ship independently.
+
+- [ ] Implement `IPhysicsQuery` in `NexusPhysicsQueryUnreal` and `INavQuery` in `NexusNavQueryUnreal`. Build each independently. Gather engine data on the permitted threads, convert units at the adapter boundary, and copy bounded snapshots before starting worker work.
+- [ ] Verify Unreal discovers both sibling plugin descriptors. Confirm the dependency graph is acyclic, enable both provider plugins via the project, and wire their implementations into the existing `NexusAI` host. Route tile lifecycle notifications through the host.
+- [ ] Start generation when collision and navigation for the tile are ready. Batch collision requests through the appropriate engine-owned phase and process results at a defined stage boundary.
+- [ ] Publish an immutable candidate revision only after successful validation. Preserve the active revision on failed regeneration and keep older revisions alive for in-flight readers.
+- [ ] Handle tile unload, obstacle destruction, and nav revision changes. Cancel or drain old work and reject late results whose tile revision has been retired.
+- [ ] Test tile-ready ordering, partial provider readiness, unload during generation, invalidation, and failed rebuild through Unreal automation.
+
+**Exit gate** A streamed tile publishes cover, and tile reuse or invalidation cannot publish stale results.
+
+### 3. Implement bounded TQS v1
+
+- [ ] Add request, query definition, ticket, and result contracts. Resolve contexts through sanctioned snapshots or fixtures.
+- [ ] Implement `CoverPoints` and the navigation-based fallback. Keep candidate caps and stable candidate order.
+- [ ] Run cheap hard filters and normalized scores, then one bounded navigation search per shared context. Prune with an admissible score bound and batch the ray stage for top K.
+- [ ] Implement `FindCover` and `FindFiringPosition` using the reference queries. Include a deterministic best-result mode and stable ties. Compare pruned results against a reference evaluator on small fixtures.
+- [ ] Schedule work with explicit per-tick budgets and deterministic deferral. Exercise cancellation at each stage, empty results, missing tile data, nav/ray-provider failures, and deterministic replay.
+
+**Core exit gate** A headless scenario returns expected rankings for both v1 queries. Query ordering survives repeats, and cancellation releases its revision lease. The Unreal host separately verifies the same contracts in a streamed-world scenario.
+
+[Query catalogue](Reference/06-spatial-reasoning/tqs/query-catalogue.md#combat-individual) · [TQS tests](Reference/06-spatial-reasoning/tqs/tests.md)
+
+### 4. Authoring, preview, and verification
+
+- [ ] Add a minimal query authoring and cook path. Validate contexts, bounds, and cost order. Use the same cooked evaluator for editor preview and play.
+- [ ] Expose stage counts, rejected candidates and reasons, scores, selected points, and the tile revision in debug output. Add a viewport preview for cover and firing-position queries.
+- [ ] Run standalone CMake Debug and Release without Unreal installed or on the build path. For the Unreal integrations, build Development Editor and Win64 Shipping and run the new Unreal suites plus affected scheduler, world lifecycle, and decision suites.
+- [ ] Capture guarded Insights scopes for tile generation, invalidation, query stages, and whole update. Record workload, trace settings, worker core-time, phase and whole-update percentiles, memory, allocations, budgets, and deferral counts.
+- [ ] Compare the measured workload to the draft reference targets. Examples are 15 ms worker core-time per tile, 1 ms core-time per invalidation, and bounded candidate and ray counts. Treat machine-dependent timing as measured evidence and keep automation assertions independent of frame rate.
+
+**Exit gate** A designer can preview the two v1 queries using the same cooked runtime verified in automation. The report records timing and allocation boundaries. [TQS editor and preview](Reference/14-tools/editors/tqs-editor-and-preview.md) · [Performance budgets](Reference/16-performance/budgets.md)
+
+### 5. Close the wider M4 milestone
+
+- [ ] Add the terrain analysis inputs required by the first overwatch query, including the applicable height, crest, or viewshed signals.
+- [ ] Integrate path-cost profiles through the navigation adapter and add an overwatch query against procedural tiles.
+- [ ] Demonstrate cover, firing-position, and overwatch queries in procedural tiles with editor preview. Record golden outputs, diagnostics, and performance.
+
+**Exit gate** The procedural-tile demonstration satisfies the M4 exit criteria. [Terrain analysis](Reference/06-spatial-reasoning/terrain-analysis.md) · [Path-cost profiles](Reference/06-spatial-reasoning/path-cost-profiles.md) · [Milestones](Reference/20-roadmap/milestones.md#milestones)

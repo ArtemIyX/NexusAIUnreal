@@ -21,6 +21,7 @@ public class NexusAITests : ModuleRules
                 "Slate",
                 "SlateCore",
                 "NexusUtility",
+                "NexusSpatial",
                 "NexusGOAP",
                 "NexusHFSM",
                 "NexusHTN",
