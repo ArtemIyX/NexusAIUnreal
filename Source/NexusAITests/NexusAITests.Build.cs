@@ -33,6 +33,8 @@ public class NexusAITests : ModuleRules
         {
             PrivateDependencyModuleNames.Add("NexusAIEditor");
             PrivateDependencyModuleNames.Add("UnrealEd");
+            PrivateDependencyModuleNames.Add("AssetDefinition");
+            PrivateDependencyModuleNames.Add("AssetRegistry");
         }
         PrivateDependencyModuleNames.Add("NexusBeliefs");
         PrivateDependencyModuleNames.Add("NavigationSystem");

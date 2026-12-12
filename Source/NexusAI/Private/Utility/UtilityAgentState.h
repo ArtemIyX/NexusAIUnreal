@@ -5,6 +5,9 @@
 #include "UtilityAgentTargetFrame.h"
 #include "UtilityTargetGenerations.h"
 #include "Utility/UtilityRuntimeEvaluator.h"
+#if WITH_EDITOR
+#include "Utility/UtilityDecisionCapture.h"
+#endif
 
 class UNexusUtilityProfile;
 
@@ -16,6 +19,9 @@ class FUtilityAgentState
 {
 public:
 	FUtilityAgentState() noexcept = default;
+#if WITH_EDITOR
+	RuntimeSupport::TUnique<FUtilityDecisionCapture> Capture;
+#endif
 
 	[[nodiscard]] bool Start(const FUtilityRuntimeProfile& Profile, TConstArrayView<int32> HfsmBindings);
 	[[nodiscard]] bool CanUse(const FUtilityRuntimeProfile& Profile) const noexcept;

@@ -372,6 +372,64 @@ private:
 	FDelegateHandle Handle;
 };
 
+class FUtilityFitProposalClearer
+{
+public:
+	FUtilityFitProposalClearer(UNexusUtilityProfile& InProfile, FUtilityFitResult& InProposal)
+		: Profile(InProfile), Proposal(InProposal), Handle(FCoreUObjectDelegates::OnObjectModified.AddRaw(this, &FUtilityFitProposalClearer::Clear))
+	{
+	}
+
+	~FUtilityFitProposalClearer()
+	{
+		FCoreUObjectDelegates::OnObjectModified.Remove(Handle);
+	}
+
+private:
+	void Clear(UObject* Object)
+	{
+		if (Object == &Profile)
+		{
+			Proposal = {};
+		}
+	}
+
+	UNexusUtilityProfile& Profile;
+	FUtilityFitResult& Proposal;
+	FDelegateHandle Handle;
+};
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUtilityFitReentrantApplyTest, "NexusAI.Utility.Fit.ReentrantApply",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUtilityFitReentrantApplyTest::RunTest(const FString&)
+{
+	using FFit = FUtilityFitTestData;
+	UPackage* Package = CreatePackage(*FString::Printf(TEXT("/Game/NexusUtilityFitReentrant_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	UNexusUtilityProfile& Profile = *NewObject<UNexusUtilityProfile>(Package, TEXT("Profile"), RF_Public | RF_Transactional);
+	FUtilityFixtureVerification::AuthorProfile(Profile);
+	Profile.Options[2].Weight = 1.0F;
+	if (!TestFalse(TEXT("Initial authored state publishes"), static_cast<bool>(Profile.RecookAuthoring())))
+	{
+		return false;
+	}
+	const FUtilityRuntimeProfileLease Original = Profile.AcquireRevision();
+	const UNexusUtilityFixtureSet& Set = FFit::MakeSet(Profile);
+	FUtilityFitResult Proposal = FFit::Fit(Profile, Set);
+	if (!TestTrue(TEXT("Reentrant fixture has one owning proposal"), Proposal.Status == EUtilityFitStatus::VerifiedProposal))
+	{
+		return false;
+	}
+	const FUtilityFitProposalClearer Listener(Profile, Proposal);
+	const EUtilityFitApplyStatus Status = FFit::Apply(Profile, Set, Proposal);
+	const FUtilityRuntimeProfileLease Applied = Profile.AcquireRevision();
+	TestTrue(TEXT("Apply keeps verified evidence alive when the Modify callback clears its owner"),
+		Status == EUtilityFitApplyStatus::Applied && Proposal.Status == EUtilityFitStatus::Invalid && Proposal.Weights.IsEmpty()
+		&& Profile.Options[2].Weight != 1.0F && Applied && Applied.get() != Original.get());
+	Package->SetDirtyFlag(false);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUtilityFitApplyTest, "NexusAI.Utility.Fit.ApplyUndo",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

@@ -22,6 +22,9 @@ public class NexusAIEditor : ModuleRules
             {
                 "AssetRegistry",
                 "UnrealEd",
+                "AssetDefinition",
+                "PropertyEditor",
+                "InputCore",
                 "Slate",
                 "SlateCore",
                 "NexusFoliage",

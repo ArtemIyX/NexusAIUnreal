@@ -15,6 +15,9 @@ namespace Nexus::Utility
 class FUtilityAgentState;
 class FUtilityRuntimeEvaluator;
 struct FUtilityHostFrame;
+#if WITH_EDITOR
+struct FUtilityDecisionCapture;
+#endif
 }
 
 UCLASS(ClassGroup=(NexusAI), meta=(BlueprintSpawnableComponent))
@@ -50,6 +53,11 @@ public:
 	void WakeUtility();
 	void CompleteUtilityOption();
 	[[nodiscard]] Nexus::Utility::FUtilityAgentObservation GetUtilityObservation() const;
+#if WITH_EDITOR
+	// Capture the next admitted decision. Copy returns an owned snapshot once it has been recorded.
+	[[nodiscard]] bool RequestUtilityCapture();
+	[[nodiscard]] bool CopyUtilityCapture(Nexus::Utility::FUtilityDecisionCapture& Out) const;
+#endif
 
 protected:
 	void BeginPlay() override;
