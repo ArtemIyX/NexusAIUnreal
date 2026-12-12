@@ -1,6 +1,7 @@
 #include "SpatialQueryJobData.h"
 #include "Spatial/SpatialCoverPeek.h"
 #include <algorithm>
+#include <limits>
 
 namespace Nexus::Spatial
 {
@@ -106,6 +107,10 @@ ESpatialStatus FSpatialQueryJobData::BuildBlock(std::size_t CandidateIndex, FSpa
 	const bool bIsFallback = Candidate.Row.Key.Source == ESpatialQuerySource::NavRing;
 	Block = {};
 	Block.Candidate = CandidateIndex;
+	if (Request.Overwatch)
+	{
+		return BuildOverwatchBlock(Block);
+	}
 	Block.bNeedsShelter = !bIsFiring || !bIsFallback || Request.Definition.MinCoverage > 0.0;
 	Block.bChecksShelter = Block.bNeedsShelter || Request.Definition.Weights.Coverage > 0.0;
 	if (bIsFallback)
@@ -160,5 +165,31 @@ ESpatialStatus FSpatialQueryJobData::BuildBlock(std::size_t CandidateIndex, FSpa
 		}
 	}
 	return Block.PoseCount != 0 ? ESpatialStatus::Ready : ESpatialStatus::Empty;
+}
+
+ESpatialStatus FSpatialQueryJobData::BuildOverwatchBlock(FSpatialQueryRayBlock& Block) const noexcept
+{
+	static_assert(FSpatialOverwatchDefinition::MaxSamples <= FSpatialQueryLimits::MaxRaysPerCandidate);
+	static_assert(FSpatialOverwatchDefinition::MaxSamples <= std::numeric_limits<std::uint8_t>::digits);
+	const FSpatialOverwatchRequest& Overwatch = *Request.Overwatch;
+	Block.ObservationEye = FSpatialQueryGeometry::Eye(Candidates[Block.Candidate].Row.Location.Position,
+		Overwatch.Definition.EyeHeight);
+	if (!IsPositionValid(Block.ObservationEye))
+	{
+		return ESpatialStatus::Empty;
+	}
+	for (std::size_t Index = 0; Index < Overwatch.Samples.size(); ++Index)
+	{
+		const FSpatialPoint& Aim = Overwatch.Samples[Index].Aim;
+		if (Block.ObservationEye == Aim)
+		{
+			Block.CoincidentSampleMask |= static_cast<std::uint8_t>(1U << Index);
+		}
+		else
+		{
+			FSpatialQueryGeometry::Add(Block, Block.ObservationEye, Aim);
+		}
+	}
+	return ESpatialStatus::Ready;
 }
 }

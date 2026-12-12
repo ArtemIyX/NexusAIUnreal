@@ -215,6 +215,16 @@ int main()
 		std::fputs("Spatial service path profile batching or lease retention failed.\n", stderr);
 		return 1;
 	}
+	if (!FTest::CheckOverwatchAdmission() || !FTest::CheckOverwatchGrouping())
+	{
+		std::fputs("Overwatch service admission, retained context, or shared navigation failed.\n", stderr);
+		return 1;
+	}
+	if (!FTest::CheckOverwatchBudget() || !FTest::CheckOverwatchDrain(false) || !FTest::CheckOverwatchDrain(true))
+	{
+		std::fputs("Overwatch service allowance or terminal drain failed.\n", stderr);
+		return 1;
+	}
 	if (!FTest::CheckDispatchOrder())
 	{
 		std::fputs("Spatial service mixed-revision dispatch order failed.\n", stderr);

@@ -29,9 +29,18 @@ bool FSpatialQueryJobData::Precedes(const FSpatialQueryRow& A, const FSpatialQue
 	return FSpatialQueryRanking::Precedes(A.Score, A.Key, B.Score, B.Key);
 }
 
+bool FSpatialQueryJobData::PrecedesOverwatch(const FSpatialQueryRow& A, const FSpatialQueryRow& B) noexcept
+{
+	if (A.VisibleFraction == B.VisibleFraction && A.PathCost != B.PathCost)
+	{
+		return A.PathCost < B.PathCost;
+	}
+	return Precedes(A, B);
+}
+
 bool FSpatialQueryJobData::CouldRank(const FSpatialQueryCandidate& Candidate) const noexcept
 {
-	if (Result.Count < Request.Definition.ResultLimit)
+	if (Request.Overwatch || Result.Count < Request.Definition.ResultLimit)
 	{
 		return true;
 	}
@@ -44,7 +53,8 @@ void FSpatialQueryJobData::Rank(const FSpatialQueryRow& Row) noexcept
 	NEXUS_SPATIAL_SCOPE(NexusSpatial_QueryRank);
 	const std::size_t Limit = Request.Definition.ResultLimit;
 	const std::span<FSpatialQueryRow> Occupied = std::span{Result.Rows}.first(Result.Count);
-	const std::size_t Index = static_cast<std::size_t>(std::ranges::lower_bound(Occupied, Row, &Precedes) - Occupied.begin());
+	const std::size_t Index = static_cast<std::size_t>(
+		std::ranges::lower_bound(Occupied, Row, Request.Overwatch ? &PrecedesOverwatch : &Precedes) - Occupied.begin());
 	if (Index == Limit)
 	{
 		return;

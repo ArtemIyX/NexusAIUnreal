@@ -97,6 +97,15 @@ bool FSpatialFakePhysics::Owns(FSpatialTicket Ticket) const noexcept
 
 FSpatialRayHit FSpatialFakePhysics::Probe(const FSpatialRay& Ray) const noexcept
 {
+	if (bUsesOverwatchScene)
+	{
+		constexpr double RidgeThresholdY = 0.8;
+		constexpr double SouthSampleY = -1.0;
+		constexpr double NorthSampleY = 1.0;
+		const bool bIsRidge = Ray.Start.Y >= RidgeThresholdY;
+		const bool bIsBlocked = Ray.End.Y == (bIsRidge ? SouthSampleY : NorthSampleY);
+		return bIsBlocked ? FSpatialRayHit{Ray.Start, {-1, 0, 0}, 0, 7, 3, true} : FSpatialRayHit{};
+	}
 	if (bAcceptsQueryShelter && Ray.End == ShelterTarget)
 	{
 		return {Ray.Start, {-1, 0, 0}, 0, 7, 3, true};

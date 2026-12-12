@@ -16,6 +16,7 @@ public:
 	~FSpatialNativeWorld();
 	static constexpr double DefaultWallHeightCm = 220.0;
 	[[nodiscard]] bool Start(double WallHeightCm = DefaultWallHeightCm, EWorldType::Type Type = EWorldType::Game);
+	[[nodiscard]] bool StartOverwatch(EWorldType::Type Type = EWorldType::Game);
 	void Step(int32 Count = 1);
 	[[nodiscard]] UWorld* GetWorld() const { return World; }
 	[[nodiscard]] ARecastNavMesh* GetMesh() const { return Mesh; }
@@ -28,8 +29,11 @@ public:
 	void Stop();
 
 private:
-	[[nodiscard]] bool BuildNavigation(double WallHeightCm);
-	[[nodiscard]] static bool AddBox(AActor& Actor, const FVector& Position, const FVector& Extent, bool bIsObstacle);
+	[[nodiscard]] bool StartWorld(double WallHeightCm, EWorldType::Type Type, bool bHasRidge);
+	[[nodiscard]] bool BuildNavigation(double WallHeightCm, bool bHasRidge);
+	[[nodiscard]] bool AddRidge();
+	[[nodiscard]] static bool AddBox(AActor& Actor, const FVector& Position, const FVector& Extent, bool bIsObstacle,
+		const FRotator& Rotation = FRotator::ZeroRotator);
 	void PumpPhysics(UWorld* TickingWorld, ELevelTick TickType, float DeltaTime);
 
 	UWorld* World = nullptr;

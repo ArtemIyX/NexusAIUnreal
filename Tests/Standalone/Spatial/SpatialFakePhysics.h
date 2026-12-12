@@ -14,6 +14,7 @@ public:
 	void RequestCancel(FSpatialTicket Ticket) noexcept override;
 	void Finish() noexcept { bHasFinished = true; }
 	void EnableCoverScene() noexcept { bUsesCoverScene = true; }
+	void EnableOverwatchScene() noexcept { bUsesOverwatchScene = true; }
 	void RestrictCoverFanToAxis() noexcept { bUsesSparseFan = true; }
 	void BlockLateralPath(double Height = 1.0) noexcept { LateralBlockerHeight = Height; }
 	void MixStandingMaterial() noexcept { bMixesStandingMaterial = true; }
@@ -53,6 +54,7 @@ private:
 	bool bHasFinished = false;
 	bool bIsCancelled = false;
 	bool bUsesCoverScene = false;
+	bool bUsesOverwatchScene = false;
 	double LateralBlockerHeight = 0.0;
 	bool bMixesStandingMaterial = false;
 	bool bInjectsInvalidHit = false;

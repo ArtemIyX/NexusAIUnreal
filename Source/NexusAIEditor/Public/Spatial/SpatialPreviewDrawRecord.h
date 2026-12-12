@@ -15,5 +15,6 @@ struct FSpatialPreviewDrawRecord
 	ESpatialQueryDisposition Disposition = ESpatialQueryDisposition::Pending;
 	FSpatialQueryKey Key;
 	double Score = 0.0;
+	double PathCost = 0.0;
 };
 }

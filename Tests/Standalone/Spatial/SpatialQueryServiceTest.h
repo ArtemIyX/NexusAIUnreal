@@ -17,6 +17,10 @@ public:
 	[[nodiscard]] static bool CheckDestinationFailure(ESpatialStatus Failure) noexcept;
 	[[nodiscard]] static bool CheckSearchGrouping() noexcept;
 	[[nodiscard]] static bool CheckPathContexts() noexcept;
+	[[nodiscard]] static bool CheckOverwatchAdmission() noexcept;
+	[[nodiscard]] static bool CheckOverwatchGrouping() noexcept;
+	[[nodiscard]] static bool CheckOverwatchBudget() noexcept;
+	[[nodiscard]] static bool CheckOverwatchDrain(bool bUseStale) noexcept;
 	[[nodiscard]] static bool CheckDestinationLimit() noexcept;
 	[[nodiscard]] static bool CheckSlotLimit() noexcept;
 

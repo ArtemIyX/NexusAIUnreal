@@ -1,4 +1,5 @@
 #include "Spatial/SpatialEditorPreviewSession.h"
+#include <algorithm>
 
 namespace Nexus::Spatial::Editor
 {
@@ -18,6 +19,8 @@ const TCHAR* FSpatialPreviewReason::Text(ESpatialQueryDisposition Disposition)
 		return TEXT("Outside search radius");
 	case ESpatialQueryDisposition::BelowCoverage:
 		return TEXT("Insufficient directional cover");
+	case ESpatialQueryDisposition::BelowVisibility:
+		return TEXT("Insufficient sample visibility");
 	case ESpatialQueryDisposition::MissingPeek:
 		return TEXT("No baked firing pose");
 	case ESpatialQueryDisposition::ProjectionRejected:
@@ -54,14 +57,17 @@ void FSpatialEditorPreviewSession::BuildLabels()
 	{
 		if (Record.Kind == ESpatialPreviewDrawKind::Candidate && Record.Disposition == ESpatialQueryDisposition::Selected)
 		{
-			Labels[LabelCount++] = {Record, FString::Printf(TEXT("Selected | score %.3f"), Record.Score)};
+			Labels[LabelCount++] = {Record, bIsPublishedOverwatch
+				? FString::Printf(TEXT("Visible %.0f%% | Path cost %.3f"), Record.Score * 100.0, Record.PathCost)
+				: FString::Printf(TEXT("Selected | score %.3f"), Record.Score)};
 			if (LabelCount == MaxScoreLabels)
 			{
 				break;
 			}
 		}
 	}
-	std::array<bool, static_cast<std::size_t>(ESpatialQueryDisposition::Selected) + 1> Seen{};
+	std::array<ESpatialQueryDisposition, MaxLabels> Seen;
+	std::size_t SeenCount = 0;
 	for (const FSpatialPreviewDrawRecord& Record : GetDrawRecords())
 	{
 		if (LabelCount == Labels.size())
@@ -73,10 +79,10 @@ void FSpatialEditorPreviewSession::BuildLabels()
 			continue;
 		}
 		const TCHAR* Reason = FSpatialPreviewReason::Text(Record.Disposition);
-		const std::size_t Index = static_cast<std::size_t>(Record.Disposition);
-		if (Reason && !Seen[Index])
+		const std::span<const ESpatialQueryDisposition> Previous = std::span{Seen}.first(SeenCount);
+		if (Reason && std::ranges::find(Previous, Record.Disposition) == Previous.end())
 		{
-			Seen[Index] = true;
+			Seen[SeenCount++] = Record.Disposition;
 			Labels[LabelCount++] = {Record, Reason};
 		}
 	}

@@ -3,6 +3,7 @@
 #include "Spatial/SpatialWorldQueryRequest.h"
 #include "SpatialWorldState.h"
 #include "Templates/UnrealTemplate.h"
+#include <algorithm>
 #include <cmath>
 
 using namespace Nexus::Spatial;
@@ -11,9 +12,27 @@ ESpatialStatus UNexusSpatialWorldSubsystem::SubmitQuery(const FSpatialWorldQuery
 {
 	constexpr double MaxOriginProjection = 2.0;
 	if (!IsInGameThread() || bIsCallingProviders || !Request.Revision.IsValid()
-		|| !Request.Definition.IsValid() || Request.Requester == 0 || Request.Sequence == 0
+		|| Request.Requester == 0 || Request.Sequence == 0
 		|| !FSpatialUnrealCoordinates::Fits(Request.Origin, Request.OriginProjectionDistance)
-		|| !FSpatialUnrealCoordinates::Fits(Request.Target) || Request.OriginProjectionDistance > MaxOriginProjection)
+		|| Request.OriginProjectionDistance > MaxOriginProjection)
+	{
+		return ESpatialStatus::InvalidInput;
+	}
+	if (Request.Overwatch)
+	{
+		if (!Request.Overwatch->Definition.IsValid() || Request.Overwatch->GetWeightSum() <= 0.0)
+		{
+			return ESpatialStatus::InvalidInput;
+		}
+		for (const FSpatialObservationSample& Sample : Request.Overwatch->Samples)
+		{
+			if (!FSpatialUnrealCoordinates::Fits(Sample.Aim))
+			{
+				return ESpatialStatus::InvalidInput;
+			}
+		}
+	}
+	else if (!Request.Definition.IsValid() || !FSpatialUnrealCoordinates::Fits(Request.Target))
 	{
 		return ESpatialStatus::InvalidInput;
 	}
@@ -47,9 +66,8 @@ ESpatialStatus UNexusSpatialWorldSubsystem::SubmitQuery(const FSpatialWorldQuery
 	Candidate.Query.TargetObstacle = Request.TargetObstacle;
 	Candidate.Query.ExcludedCover = Request.ExcludedCover;
 	Candidate.Query.Path = Request.Path;
-#if WITH_EDITOR
+	Candidate.Query.Overwatch = Request.Overwatch;
 	Candidate.Query.bCollectDiagnostics = Request.bCollectDiagnostics;
-#endif
 	Candidate.Requester = Request.Requester;
 	Candidate.Sequence = Request.Sequence;
 	Candidate.Priority = Request.Priority;
@@ -57,7 +75,30 @@ ESpatialStatus UNexusSpatialWorldSubsystem::SubmitQuery(const FSpatialWorldQuery
 	{
 		Candidate.Query.Cover = Tile->Observation.Active;
 	}
-	if (!Candidate.Query.Cover && !Request.Definition.bAllowsNavFallback)
+	if (Candidate.Query.Overwatch)
+	{
+		FSpatialOverwatchRequest& Overwatch = *Candidate.Query.Overwatch;
+		const bool bHasCurrentTerrain = Tile->Terrain && Tile->Terrain->GetSource() == Request.Revision;
+		if (Overwatch.Terrain && (Overwatch.Terrain->GetSource() != Request.Revision || !bHasCurrentTerrain))
+		{
+			return ESpatialStatus::StaleRevision;
+		}
+		if (Overwatch.Terrain && Overwatch.Terrain.get() != Tile->Terrain.get()
+			&& (Overwatch.Terrain->GetContentId() != Tile->Terrain->GetContentId()
+				|| !std::ranges::equal(Overwatch.Terrain->GetBytes(), Tile->Terrain->GetBytes())))
+		{
+			return ESpatialStatus::InvalidInput;
+		}
+		if (bHasCurrentTerrain)
+		{
+			Overwatch.Terrain = Tile->Terrain;
+		}
+		if (!Overwatch.Terrain && !Candidate.Query.Cover)
+		{
+			return ESpatialStatus::Unavailable;
+		}
+	}
+	else if (!Candidate.Query.Cover && !Request.Definition.bAllowsNavFallback)
 	{
 		return ESpatialStatus::Unavailable;
 	}
@@ -103,7 +144,7 @@ ESpatialStatus UNexusSpatialWorldSubsystem::SubmitQuery(const FSpatialWorldQuery
 ESpatialStatus UNexusSpatialWorldSubsystem::ResolveQueryContext(const FSpatialWorldQueryRequest& Request,
 	const FSpatialWorldTile& Tile, FSpatialQueryServiceRequest& Out)
 {
-	if (!Out.Query.Cover)
+	if (Out.Query.Overwatch || !Out.Query.Cover)
 	{
 		if (Tile.QueryNavigation && Tile.QueryNavigation->GetRevision() == Request.Revision)
 		{

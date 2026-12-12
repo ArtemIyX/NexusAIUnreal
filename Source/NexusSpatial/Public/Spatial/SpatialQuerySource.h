@@ -8,5 +8,6 @@ enum class ESpatialQuerySource : std::uint8_t
 {
 	Cover,
 	NavRing,
+	TerrainCrest,
 };
 }

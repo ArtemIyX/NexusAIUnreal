@@ -27,8 +27,12 @@ private:
 	[[nodiscard]] ESpatialStatus Generate() noexcept;
 	[[nodiscard]] ESpatialStatus CollectCover() noexcept;
 	[[nodiscard]] ESpatialStatus CollectRing() noexcept;
+	[[nodiscard]] ESpatialStatus CollectOverwatch() noexcept;
+	[[nodiscard]] ESpatialStatus ProjectOverwatch(FSpatialQueryCandidate Candidate) noexcept;
+	void ConfigureOverwatch() noexcept;
 	[[nodiscard]] ESpatialStatus Append(const FSpatialQueryCandidate& Candidate) noexcept;
 	[[nodiscard]] ESpatialStatus SearchNavigation() noexcept;
+	void ScoreNavigation(FSpatialQueryCandidate& Candidate) const noexcept;
 	[[nodiscard]] ESpatialStatus RunRays(std::size_t DispatchRayQuota) noexcept;
 	[[nodiscard]] ESpatialStatus PollPacket() noexcept;
 	[[nodiscard]] ESpatialStatus PreparePacket() noexcept;
@@ -36,6 +40,9 @@ private:
 	void ResolvePacketPrefix() noexcept;
 	void ResetPacket() noexcept;
 	[[nodiscard]] ESpatialStatus BuildBlock(std::size_t CandidateIndex, FSpatialQueryRayBlock& Block) noexcept;
+	[[nodiscard]] ESpatialStatus BuildOverwatchBlock(FSpatialQueryRayBlock& Block) const noexcept;
+	[[nodiscard]] ESpatialQueryDisposition ResolveOverwatchBlock(const FSpatialQueryRayBlock& Block,
+		std::span<const FSpatialRayHit> Results, FSpatialQueryRow& Out) const noexcept;
 	[[nodiscard]] ESpatialStatus AddPeek(const FSpatialQueryCandidate& Candidate, ESpatialQueryPose Pose, FSpatialQueryRayBlock& Block) noexcept;
 	[[nodiscard]] bool CouldRank(const FSpatialQueryCandidate& Candidate) const noexcept;
 	[[nodiscard]] ESpatialQueryDisposition ResolveBlock(const FSpatialQueryRayBlock& Block, std::span<const FSpatialRayHit> Hits,
@@ -45,18 +52,20 @@ private:
 	void RecordDisposition(std::size_t Index, ESpatialQueryDisposition Disposition) noexcept;
 	void RecordNavigation(const FSpatialQueryCandidate& Candidate) noexcept;
 	void RecordBlock(const FSpatialQueryRayBlock& Block, std::span<const FSpatialRayHit> Results,
-		ESpatialQueryDisposition Disposition, double Score) noexcept;
+		ESpatialQueryDisposition Disposition, const FSpatialQueryRow& Row) noexcept;
 	void RecordPruned() noexcept;
 	void PublishDiagnostics() noexcept;
 	[[nodiscard]] ESpatialStatus Finish(ESpatialStatus Status, FSpatialQueryResult& Out) noexcept;
 
 	[[nodiscard]] static bool OrderCandidates(const FSpatialQueryCandidate& A, const FSpatialQueryCandidate& B) noexcept;
 	[[nodiscard]] static bool Precedes(const FSpatialQueryRow& A, const FSpatialQueryRow& B) noexcept;
+	[[nodiscard]] static bool PrecedesOverwatch(const FSpatialQueryRow& A, const FSpatialQueryRow& B) noexcept;
 	[[nodiscard]] static double Distance(const FSpatialPoint& A, const FSpatialPoint& B) noexcept;
 	[[nodiscard]] static bool IsPositionValid(const FSpatialPoint& Point) noexcept;
 
 	FSpatialQueryRequest Request;
 	std::array<FSpatialCoverKey, FSpatialQueryLimits::MaxExcluded> Excluded;
+	std::array<FSpatialObservationSample, FSpatialOverwatchDefinition::MaxSamples> ObservationSamples;
 	std::array<FSpatialQueryCandidate, FSpatialQueryLimits::MaxCandidates> Candidates;
 	std::array<FSpatialNavLocation, FSpatialQueryLimits::MaxCandidates> Destinations;
 	std::array<FSpatialPathResult, FSpatialQueryLimits::MaxCandidates> Paths;

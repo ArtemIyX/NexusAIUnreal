@@ -4,6 +4,7 @@
 #include "Spatial/SpatialNavLocation.h"
 #include "Spatial/SpatialQueryDisposition.h"
 #include "Spatial/SpatialQueryKey.h"
+#include <cstdint>
 
 namespace Nexus::Spatial
 {
@@ -18,5 +19,8 @@ struct FSpatialQueryCandidateDiagnostic
 	double PathDistance = 0.0;
 	double PathExposure = 0.0;
 	ESpatialExposureCoverage PathExposureCoverage = ESpatialExposureCoverage::StaticFallback;
+	double VisibleFraction = 0.0;
+	// These observation samples shared the eye point and required no trace.
+	std::uint8_t CoincidentSampleMask = 0;
 };
 }

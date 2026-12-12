@@ -33,7 +33,7 @@ ESpatialStatus FSpatialQueryJobData::RunRays(std::size_t DispatchRayQuota) noexc
 	if (ScoredBlocks == PacketCount)
 	{
 		const bool bCanDispatch = DispatchRayQuota != 0 || Stats.RaysSubmitted == Request.Definition.RayLimit;
-		if (Cursor < CandidateCount && CouldRank(Candidates[Cursor]) && !bCanDispatch)
+		if (!Request.Overwatch && Cursor < CandidateCount && CouldRank(Candidates[Cursor]) && !bCanDispatch)
 		{
 			return ESpatialStatus::Pending;
 		}
@@ -41,6 +41,14 @@ ESpatialStatus FSpatialQueryJobData::RunRays(std::size_t DispatchRayQuota) noexc
 		if (Prepared != ESpatialStatus::Ready)
 		{
 			return Prepared;
+		}
+		if (Request.Overwatch)
+		{
+			ResolvePacketPrefix();
+			if (ScoredBlocks == PacketCount && Cursor < CandidateCount)
+			{
+				return ESpatialStatus::Pending;
+			}
 		}
 	}
 	return DispatchSlice(DispatchRayQuota);
@@ -89,10 +97,10 @@ void FSpatialQueryJobData::ResolvePacketPrefix() noexcept
 			break;
 		}
 		FSpatialQueryRow Row;
-		++Stats.RayEvaluated;
+		Stats.RayEvaluated += Block.Count != 0;
 		const std::span<const FSpatialRayHit> Results = std::span{Hits}.subspan(ScoredRays, Block.Count);
 		const ESpatialQueryDisposition Disposition = ResolveBlock(Block, Results, Row);
-		RecordBlock(Block, Results, Disposition, Row.Score);
+		RecordBlock(Block, Results, Disposition, Row);
 		if (Disposition == ESpatialQueryDisposition::Ranked)
 		{
 			Rank(Row);

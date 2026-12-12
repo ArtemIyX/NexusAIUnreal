@@ -12,6 +12,10 @@ public:
 ESpatialQueryDisposition FSpatialQueryJobData::ResolveBlock(const FSpatialQueryRayBlock& Block, std::span<const FSpatialRayHit> Results,
 	FSpatialQueryRow& Out) const noexcept
 {
+	if (Request.Overwatch)
+	{
+		return ResolveOverwatchBlock(Block, Results, Out);
+	}
 	if (std::ranges::any_of(Results.first(Block.Clearance), &FSpatialQueryClearance::IsBlocked))
 	{
 		return ESpatialQueryDisposition::ClearanceBlocked;
@@ -63,5 +67,30 @@ ESpatialQueryDisposition FSpatialQueryJobData::ResolveBlock(const FSpatialQueryR
 	Row.Score = std::clamp((Candidate.Known + Additional) / WeightTotal, 0.0, 1.0);
 	Out = Row;
 	return ESpatialQueryDisposition::Ranked;
+}
+
+ESpatialQueryDisposition FSpatialQueryJobData::ResolveOverwatchBlock(const FSpatialQueryRayBlock& Block,
+	std::span<const FSpatialRayHit> Results, FSpatialQueryRow& Out) const noexcept
+{
+	const FSpatialOverwatchRequest& Overwatch = *Request.Overwatch;
+	double VisibleWeight = 0.0;
+	std::size_t RayIndex = 0;
+	for (std::size_t Index = 0; Index < Overwatch.Samples.size(); ++Index)
+	{
+		const bool bIsAtEye = (Block.CoincidentSampleMask & (1U << Index)) != 0;
+		const bool bIsVisible = bIsAtEye || !Results[RayIndex].bIsBlocking;
+		RayIndex += !bIsAtEye;
+		if (bIsVisible)
+		{
+			VisibleWeight += Overwatch.Samples[Index].Weight;
+		}
+	}
+	Out = Candidates[Block.Candidate].Row;
+	Out.Eye = Block.ObservationEye;
+	Out.Pose = ESpatialQueryPose::Upright;
+	Out.VisibleFraction = std::clamp(VisibleWeight / WeightTotal, 0.0, 1.0);
+	Out.Score = Out.VisibleFraction;
+	return Out.VisibleFraction >= Overwatch.Definition.MinVisibleFraction
+		? ESpatialQueryDisposition::Ranked : ESpatialQueryDisposition::BelowVisibility;
 }
 }
