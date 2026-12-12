@@ -7,9 +7,12 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 get_filename_component(runtime "../../../Source/NexusAIRuntime" ABSOLUTE)
 include(../Scheduler/NexusScheduler.cmake)
+include(../AITransport/NexusAITransport.cmake)
 add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${runtime}/Private/RuntimeClock.cpp"
-    "${runtime}/Private/RuntimeStagePrepare.cpp" "${runtime}/Private/RuntimeStages.cpp")
+    "${runtime}/Private/RuntimeStagePrepare.cpp" "${runtime}/Private/RuntimeStages.cpp"
+    "${runtime}/Private/RuntimeAdmission.cpp" "${runtime}/Private/RuntimeReplay.cpp")
 nexus_link_scheduler(NexusAIRuntime PRIVATE)
+nexus_link_ai_transport(NexusAIRuntime PUBLIC)
 target_compile_features(NexusAIRuntime PUBLIC cxx_std_20)
 target_include_directories(NexusAIRuntime PUBLIC "${runtime}/Public")
 nexus_link_runtime_support(NexusAIRuntime PUBLIC)
@@ -59,6 +62,13 @@ if(BUILD_TESTING)
     add_test(NAME RuntimeClockOverflow COMMAND RuntimeClockTest overflow)
     add_test(NAME RuntimeClockConfiguration COMMAND RuntimeClockTest configuration)
     add_test(NAME RuntimeClockInstances COMMAND RuntimeClockTest instances)
+
+    add_executable(RuntimeAdmissionTest RuntimeAdmissionTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeAdmissionTest PRIVATE NexusAIRuntime Threads::Threads)
+    nexus_compile_without_exceptions(RuntimeAdmissionTest)
+    foreach(admission_case scheduling rejections failure credits stop backend cutoff reconnect replay mutation faults snapshotreplay replayreconnect cutoffcompletion sameendpoint configuration intentlimits beforecancel emptyclose retainedcontrols extractedcontrol)
+        add_test(NAME RuntimeAdmission_${admission_case} COMMAND RuntimeAdmissionTest ${admission_case})
+    endforeach()
 
     add_executable(RuntimeStageTest RuntimeStageTest.cpp)
     target_link_libraries(RuntimeStageTest PRIVATE NexusAIRuntime)

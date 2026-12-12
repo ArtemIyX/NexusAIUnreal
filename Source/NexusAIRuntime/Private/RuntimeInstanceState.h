@@ -2,6 +2,7 @@
 
 #include "AIRuntime/RuntimeConfig.h"
 #include "AIRuntime/RuntimeStage.h"
+#include "RuntimeAdmissionState.h"
 #include "NexusRuntimeSupport/FallibleBuffer.h"
 #include "Scheduler/Scheduler.h"
 #include "Scheduler/Data/Structs/FSchedulerConfigView.h"
@@ -52,6 +53,7 @@ struct FInstanceState
 	FRuntimeConfig Config;
 	FRuntimeCapacity Capacity;
 	FRuntimeClock Clock;
+	FRuntimeAdmissionState Admission;
 	RuntimeSupport::FBuffer<FInstanceAgentSlot> Agents;
 	RuntimeSupport::FBuffer<FInstanceStageSlot> Stages;
 	RuntimeSupport::FBuffer<FStageEdge> Edges;

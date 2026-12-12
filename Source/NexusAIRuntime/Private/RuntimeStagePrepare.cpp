@@ -210,7 +210,13 @@ ERuntimeStatus FInstanceState::Measure(const FRuntimeConfig& Config, FRuntimeCap
 		return Measured;
 	}
 	Candidate.SchedulerBytes = SchedulerCapacity.ReservedBytes;
-	Candidate.ReservedBytes = Total + Candidate.SchedulerBytes;
+	Total += Candidate.SchedulerBytes;
+	const ERuntimeStatus AdmissionReady = FRuntimeAdmissionState::Measure(Config.Admission, Budget - Total, Candidate.AdmissionBytes);
+	if (AdmissionReady != ERuntimeStatus::Ready)
+	{
+		return AdmissionReady;
+	}
+	Candidate.ReservedBytes = Total + Candidate.AdmissionBytes;
 	Out = Candidate;
 	return ERuntimeStatus::Ready;
 }
@@ -256,6 +262,7 @@ ERuntimeStatus FInstanceState::PrepareStages(std::span<const FStageRegistration>
 
 FInstanceState::~FInstanceState() noexcept
 {
+	static_cast<void>(Admission.Stop(Clock.Observe().Tick));
 	for (std::size_t Index = 0; Index < StageCount; ++Index)
 	{
 		if (Stages[Index].bOwnsClaim)

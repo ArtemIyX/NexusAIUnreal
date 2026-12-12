@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AIRuntime/RuntimeClock.h"
+#include "AIRuntime/RuntimeAdmission.h"
 
 #include <cstdint>
 
@@ -18,6 +19,7 @@ struct FRuntimeConfig
 	// Zero permits stages that publish no bytes; nonempty publications then return CapacityExceeded.
 	std::uint64_t MaxStageOutputBytes = 256;
 	std::uint32_t StageBudget = 64;
+	FRuntimeAdmissionConfig Admission;
 
 	bool operator==(const FRuntimeConfig&) const = default;
 };
@@ -34,6 +36,7 @@ struct FRuntimeCapacity
 	std::uint64_t PublicationBytes = 0;
 	std::uint64_t SchedulerBytes = 0;
 	std::uint64_t RetainedStageBytes = 0;
+	std::uint64_t AdmissionBytes = 0;
 
 	bool operator==(const FRuntimeCapacity&) const = default;
 };
@@ -45,6 +48,7 @@ struct FRuntimeObservation
 	FRuntimeCapacity Capacity;
 	std::uint64_t Generation = 0;
 	FRuntimeClockObservation Clock;
+	FAdmissionObservation Admission;
 
 	bool operator==(const FRuntimeObservation&) const = default;
 };

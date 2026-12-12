@@ -20,7 +20,11 @@ enum class ERuntimeStatus : std::uint8_t
 	TickOverflow,
 	CounterOverflow,
 	UnknownStage,
-	SchedulerFailure
+	SchedulerFailure,
+	Empty,
+	UnknownRequest,
+	AdmissionFailure,
+	InvalidReplay
 };
 
 enum class ERuntimeLifecycle : std::uint8_t

@@ -2,6 +2,7 @@
 
 #include "AITransport/SpscChannel.h"
 #include "AITransport/SnapshotTypes.h"
+#include "AITransport/RequestLimits.h"
 
 namespace Nexus::AITransport
 {
@@ -40,5 +41,7 @@ struct FEndpointRegistryConfig
 	std::size_t MaxReservedBytes = 256 * 1024 * 1024;
 	bool bEnableSnapshots = false;
 	FSnapshotConfig Snapshots;
+	bool bEnableRequests = false;
+	FRequestLimits Requests;
 };
 }

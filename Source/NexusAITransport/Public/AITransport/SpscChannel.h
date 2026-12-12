@@ -39,7 +39,26 @@ enum class ETransportStatus : std::uint8_t
 	Busy,
 	SnapshotSlotsFull,
 	LeaseLimit,
-	RevisionNotIncreasing
+	RevisionNotIncreasing,
+	StaleCutoff,
+	StaleTicket,
+	AlreadyCompleted,
+	RequestCapacity,
+	RecordingFull,
+	RolesAlreadyOpened,
+	CloneBudgetExhausted
+};
+
+struct FChannelCutoff
+{
+	[[nodiscard]] bool IsClosed() const noexcept { return bClosed; }
+private:
+	template <typename, std::size_t> friend class TSpscChannel;
+	std::uint64_t Identity = 0;
+	std::uint64_t Generation = 0;
+	std::uint64_t Start = 0;
+	std::uint64_t End = 0;
+	bool bClosed = false;
 };
 
 struct FChannelConfig
@@ -62,6 +81,23 @@ template <typename THeader, std::size_t PayloadCapacity> struct TMessage
 	std::uint32_t PayloadBytes = 0;
 	std::array<std::byte, PayloadCapacity> Payload{};
 };
+
+namespace Detail
+{
+inline std::atomic_uint64_t NextChannelIdentity{1};
+[[nodiscard]] inline std::uint64_t AcquireChannelIdentity() noexcept
+{
+	std::uint64_t Candidate = NextChannelIdentity.load(std::memory_order_relaxed);
+	while (Candidate != (std::numeric_limits<std::uint64_t>::max)())
+	{
+		if (NextChannelIdentity.compare_exchange_weak(Candidate, Candidate + 1, std::memory_order_relaxed))
+		{
+			return Candidate;
+		}
+	}
+	return 0;
+}
+}
 
 // Header schemas must contain only pointer-free values, with no callbacks, engine objects or thread-affine ownership.
 // Traits cannot inspect nested pointer fields. Representations are copied without invoking header constructors or assignment.
@@ -116,6 +152,10 @@ public:
 		{
 			return Valid;
 		}
+		if (Identity == 0 || PrepareGeneration == (std::numeric_limits<std::uint64_t>::max)())
+		{
+			return ETransportStatus::IdentityExhausted;
+		}
 		RuntimeSupport::FBuffer<std::byte> Candidate;
 		if (!Candidate.TryResize(Capacity.ReservedBytes))
 		{
@@ -125,6 +165,7 @@ public:
 		Configuration = Config;
 		ReadCursor.store(0, std::memory_order_relaxed);
 		WriteState.store(0, std::memory_order_relaxed);
+		++PrepareGeneration;
 		bPrepared = true;
 		return ETransportStatus::Success;
 	}
@@ -154,6 +195,42 @@ public:
 		return ETransportStatus::Success;
 	}
 
+	[[nodiscard]] ETransportStatus CaptureCutoff(FChannelCutoff& Out) const noexcept
+	{
+		if (!bPrepared)
+		{
+			return ETransportStatus::NotPrepared;
+		}
+		FChannelCutoff Candidate;
+		Candidate.Identity = Identity;
+		Candidate.Generation = PrepareGeneration;
+		Candidate.Start = ReadCursor.load(std::memory_order_relaxed);
+		const std::uint64_t Published = WriteState.load(std::memory_order_acquire);
+		Candidate.End = Published & CursorMask;
+		Candidate.bClosed = (Published & ClosedBit) != 0;
+		Out = Candidate;
+		return ETransportStatus::Success;
+	}
+
+	[[nodiscard]] ETransportStatus TryPopThrough(const FChannelCutoff& Cutoff, FMessage& Out) noexcept
+	{
+		if (!bPrepared)
+		{
+			return ETransportStatus::NotPrepared;
+		}
+		const std::uint64_t Read = ReadCursor.load(std::memory_order_relaxed);
+		if (Cutoff.Identity != Identity || Cutoff.Generation != PrepareGeneration
+			|| ((Read - Cutoff.Start) & CursorMask) > ((Cutoff.End - Cutoff.Start) & CursorMask))
+		{
+			return ETransportStatus::StaleCutoff;
+		}
+		if (Read == Cutoff.End)
+		{
+			return Cutoff.bClosed ? ETransportStatus::Closed : ETransportStatus::Empty;
+		}
+		return TryPop(Out);
+	}
+
 	void Close() noexcept { WriteState.fetch_or(ClosedBit, std::memory_order_acq_rel); }
 
 	// All producer, consumer and control operations must be quiescent; retained storage/configuration are reused.
@@ -163,6 +240,11 @@ public:
 		{
 			return ETransportStatus::NotPrepared;
 		}
+		if (Identity == 0 || PrepareGeneration == (std::numeric_limits<std::uint64_t>::max)())
+		{
+			return ETransportStatus::IdentityExhausted;
+		}
+		++PrepareGeneration;
 		ReadCursor.store(0, std::memory_order_relaxed);
 		WriteState.store(0, std::memory_order_relaxed);
 		return ETransportStatus::Success;
@@ -170,6 +252,8 @@ public:
 
 private:
 	friend struct Tests::FChannelTestAccess;
+	friend class FReplyWriter;
+	friend class FRequestChannel;
 	static constexpr std::uint64_t ClosedBit = std::uint64_t{1} << 63;
 	static constexpr std::uint64_t CursorMask = ClosedBit - 1;
 
@@ -222,6 +306,8 @@ private:
 	FChannelConfig Configuration;
 	std::atomic_uint64_t WriteState{0};
 	std::atomic_uint64_t ReadCursor{0};
+	const std::uint64_t Identity = Detail::AcquireChannelIdentity();
+	std::uint64_t PrepareGeneration = 0;
 	bool bPrepared = false;
 };
 }

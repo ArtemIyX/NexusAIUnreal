@@ -2,6 +2,7 @@
 
 #include "AITransport/EndpointTypes.h"
 #include "AITransport/SnapshotStore.h"
+#include "AITransport/RequestPorts.h"
 #include "NexusRuntimeSupport/FallibleOwner.h"
 
 namespace Nexus::AITransport
@@ -17,15 +18,27 @@ struct FPairState
 	std::size_t PayloadLimit = 0;
 	FSnapshotStore ForwardSnapshots;
 	FSnapshotStore ReverseSnapshots;
+	FRequestChannel ForwardRequests;
+	FRequestChannel ReverseRequests;
+	bool bRequestsEnabled = false;
 
-	[[nodiscard]] bool HasExternalSnapshots() const noexcept
+	[[nodiscard]] bool HasExternalSnapshots() noexcept
 	{
+		if (ForwardRequests.HasExternalReferences() || ReverseRequests.HasExternalReferences())
+		{
+			return true;
+		}
+		// Ledger leases belong to this retired pair; drop them before testing child-pool uniqueness.
+		ForwardRequests.ClearQuiescentLeases();
+		ReverseRequests.ClearQuiescentLeases();
 		return ForwardSnapshots.HasExternalReferences() || ReverseSnapshots.HasExternalReferences();
 	}
 	void Close() noexcept
 	{
 		Forward.Close();
 		Reverse.Close();
+		ForwardRequests.RequestClose();
+		ReverseRequests.RequestClose();
 		ForwardSnapshots.Close();
 		ReverseSnapshots.Close();
 	}
@@ -34,6 +47,15 @@ struct FPairState
 		if (HasExternalSnapshots())
 		{
 			return ETransportStatus::Busy;
+		}
+		if (bRequestsEnabled)
+		{
+			const auto ForwardRequest = ForwardRequests.ResetQuiescent();
+			const auto ReverseRequest = ReverseRequests.ResetQuiescent();
+			if (ForwardRequest != ETransportStatus::Success || ReverseRequest != ETransportStatus::Success)
+			{
+				return ForwardRequest != ETransportStatus::Success ? ForwardRequest : ReverseRequest;
+			}
 		}
 		const ETransportStatus First = ForwardSnapshots.ResetQuiescent();
 		if (First != ETransportStatus::Success && First != ETransportStatus::NotPrepared)

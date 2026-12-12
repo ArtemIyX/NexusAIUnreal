@@ -37,6 +37,17 @@ public:
 	[[nodiscard]] ERuntimeStatus ReadStageObservation(FRuntimeOwner Owner, std::uint64_t Id, FStageObservation& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyStagePublication(FRuntimeOwner Owner, std::uint64_t Id,
 		std::span<std::byte> Bytes, FStagePublication& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus AttachRequestServer(FRuntimeOwner Owner, AITransport::FRequestReader&& Reader,
+		AITransport::FReplyWriter&& Writer) noexcept;
+	[[nodiscard]] ERuntimeStatus DetachRequestServer(FRuntimeOwner Owner, std::uint64_t Source) noexcept;
+	[[nodiscard]] ERuntimeStatus TryExtractAdmissionTrace(FRuntimeOwner Owner, std::uint64_t Source,
+		FAdmissionTraceBuffers Buffers, FAdmissionTraceRecord& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus TryExtractAdmissionControl(FRuntimeOwner Owner, FAdmissionControlRecord& Out) noexcept;
+	// Cold replay requires tick zero with no live bindings, matching stages and initial configuration.
+	// Records and controls are copied transactionally and must cover a complete bounded Start-to-first-Stop
+	// session, including ordered close/stop controls. History after a post-Stop restart is excluded.
+	[[nodiscard]] ERuntimeStatus PrepareAdmissionReplay(FRuntimeOwner Owner, std::span<const FAdmissionReplayRecord> Records,
+		std::span<const FAdmissionControlRecord> Controls = {}) noexcept;
 	[[nodiscard]] ERuntimeStatus Pause(FRuntimeOwner Owner) noexcept;
 	[[nodiscard]] ERuntimeStatus Resume(FRuntimeOwner Owner) noexcept;
 	[[nodiscard]] ERuntimeStatus Stop() noexcept;

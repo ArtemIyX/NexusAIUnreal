@@ -103,7 +103,7 @@ static_assert(!std::is_copy_constructible_v<FRuntimeInstance> && !std::is_move_c
 	if (!Check(FRuntimeInstance::Measure(Config, Measured) == ERuntimeStatus::Ready
 		&& Measured.StateBytes != 0 && Measured.AgentBytes != 0 && Measured.StageBytes != 0
 		&& Measured.ReservedBytes == Measured.StateBytes + Measured.AgentBytes + Measured.StageBytes
-			+ Measured.EdgeBytes + Measured.PublicationBytes + Measured.SchedulerBytes + Measured.RetainedStageBytes,
+			+ Measured.EdgeBytes + Measured.PublicationBytes + Measured.SchedulerBytes + Measured.RetainedStageBytes + Measured.AdmissionBytes,
 		"capacity includes one state allocation and actual slot payload storage"))
 	{
 		return false;

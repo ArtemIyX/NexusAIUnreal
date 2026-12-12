@@ -28,6 +28,7 @@ struct FRuntimeAdvanceResult
 	bool bPaused = false;
 	std::uint32_t StageFailures = 0;
 	std::uint32_t SchedulerFailures = 0;
+	std::uint64_t AdmissionFailures = 0;
 	ERuntimeStatus FirstFailure = ERuntimeStatus::Ready;
 
 	bool operator==(const FRuntimeAdvanceResult&) const = default;

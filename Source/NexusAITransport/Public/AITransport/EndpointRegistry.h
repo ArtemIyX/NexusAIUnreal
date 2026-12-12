@@ -2,6 +2,7 @@
 
 #include "AITransport/EndpointTypes.h"
 #include "AITransport/SnapshotStore.h"
+#include "AITransport/RequestPorts.h"
 #include "AITransport/TransportApi.h"
 #include "NexusRuntimeSupport/FallibleOwner.h"
 
@@ -82,6 +83,8 @@ public:
 	[[nodiscard]] ETransportStatus RegisterEndpoint(std::uint64_t StableId, FEndpointHandle& Out) noexcept;
 	[[nodiscard]] ETransportStatus Connect(FEndpointHandle A, FEndpointHandle B, FPairHandle& OutPair,
 		FDuplexPort& OutA, FDuplexPort& OutB) noexcept;
+	[[nodiscard]] ETransportStatus OpenRequestRoles(FPairHandle Pair, FEndpointHandle Requester,
+		FRequestProducer& OutProducer, FReplyConsumer& OutReplies, FRequestReader& OutReader, FReplyWriter& OutWriter) noexcept;
 	[[nodiscard]] ETransportStatus DisconnectEndpoint(FEndpointHandle Endpoint) noexcept;
 	[[nodiscard]] ETransportStatus DisconnectPair(FPairHandle Pair) noexcept;
 	[[nodiscard]] std::uint32_t ReclaimRetired() noexcept;

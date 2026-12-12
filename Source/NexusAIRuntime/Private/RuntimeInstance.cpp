@@ -100,6 +100,8 @@ ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config, std::span
 	{
 		return StagesReady;
 	}
+	const ERuntimeStatus AdmissionReady = Candidate->Admission.Prepare(Config.Admission);
+	if (AdmissionReady != ERuntimeStatus::Ready) { return AdmissionReady; }
 	const ERuntimeStatus Claimed = Candidate->ClaimStages(Identity, State.get());
 	if (Claimed != ERuntimeStatus::Ready)
 	{
@@ -167,10 +169,18 @@ ERuntimeStatus FRuntimeInstance::Advance(FRuntimeOwner Owner, double DeltaSecond
 		return ERuntimeStatus::StaleOwner;
 	}
 	FRuntimeAdvanceResult Result;
-	const ERuntimeStatus Status = State->Clock.Advance(DeltaSeconds, Result);
+	FRuntimeClock Candidate = State->Clock;
+	const ERuntimeStatus Status = Candidate.Advance(DeltaSeconds, Result);
 	if (Status == ERuntimeStatus::Ready)
 	{
+		if (!State->Admission.ReplayRangeValid(Result.EndTick)) { return ERuntimeStatus::InvalidReplay; }
+		State->Clock = Candidate;
 		State->RunTicks(Result);
+		if (State->Admission.ReplayStopsAt(Result.EndTick))
+		{
+			static_cast<void>(State->Admission.Stop(Result.EndTick, false));
+			Lifecycle = ERuntimeLifecycle::Stopped;
+		}
 		Out = Result;
 	}
 	return Status;
@@ -188,10 +198,18 @@ ERuntimeStatus FRuntimeInstance::StepTicks(FRuntimeOwner Owner, std::uint64_t Co
 		return ERuntimeStatus::StaleOwner;
 	}
 	FRuntimeAdvanceResult Result;
-	const ERuntimeStatus Status = State->Clock.StepTicks(Count, Result);
+	FRuntimeClock Candidate = State->Clock;
+	const ERuntimeStatus Status = Candidate.StepTicks(Count, Result);
 	if (Status == ERuntimeStatus::Ready)
 	{
+		if (!State->Admission.ReplayRangeValid(Result.EndTick)) { return ERuntimeStatus::InvalidReplay; }
+		State->Clock = Candidate;
 		State->RunTicks(Result);
+		if (State->Admission.ReplayStopsAt(Result.EndTick))
+		{
+			static_cast<void>(State->Admission.Stop(Result.EndTick, false));
+			Lifecycle = ERuntimeLifecycle::Stopped;
+		}
 		Out = Result;
 	}
 	return Status;
@@ -213,6 +231,8 @@ ERuntimeStatus FRuntimeInstance::WakeStage(FRuntimeOwner Owner, std::uint64_t Id
 	{
 		return ERuntimeStatus::UnknownStage;
 	}
+	const ERuntimeStatus Recorded = State->Admission.RecordWake(Id, State->Clock.Observe().Tick);
+	if (Recorded != ERuntimeStatus::Ready) { return Recorded; }
 	State->Stages[Index].Observation.bWakePending = true;
 	return ERuntimeStatus::Ready;
 }
@@ -228,6 +248,8 @@ ERuntimeStatus FRuntimeInstance::SetStageBudget(FRuntimeOwner Owner, std::uint32
 	{
 		return ERuntimeStatus::StaleOwner;
 	}
+	const ERuntimeStatus Recorded = State->Admission.RecordBudget(Budget, State->Clock.Observe().Tick);
+	if (Recorded != ERuntimeStatus::Ready) { return Recorded; }
 	State->Config.StageBudget = Budget;
 	return ERuntimeStatus::Ready;
 }
@@ -284,6 +306,57 @@ ERuntimeStatus FRuntimeInstance::CopyStagePublication(FRuntimeOwner Owner, std::
 	return ERuntimeStatus::Ready;
 }
 
+ERuntimeStatus FRuntimeInstance::AttachRequestServer(FRuntimeOwner Owner, AITransport::FRequestReader&& Reader,
+	AITransport::FReplyWriter&& Writer) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	return State->Admission.Attach(std::move(Reader), std::move(Writer));
+}
+
+ERuntimeStatus FRuntimeInstance::DetachRequestServer(FRuntimeOwner Owner, std::uint64_t Source) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	if (State->Admission.Observe().bReplay) { return ERuntimeStatus::InvalidReplay; }
+	return State->Admission.Detach(Source, State->Clock.Observe().Tick);
+}
+
+ERuntimeStatus FRuntimeInstance::TryExtractAdmissionTrace(FRuntimeOwner Owner, std::uint64_t Source,
+	FAdmissionTraceBuffers Buffers, FAdmissionTraceRecord& Out) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!State || Owner.Instance != Identity || Owner.Epoch != Epoch
+		|| (Lifecycle != ERuntimeLifecycle::Running && Lifecycle != ERuntimeLifecycle::Stopped)) { return ERuntimeStatus::StaleOwner; }
+	return State->Admission.Extract(Source, Buffers, Out);
+}
+
+ERuntimeStatus FRuntimeInstance::TryExtractAdmissionControl(FRuntimeOwner Owner, FAdmissionControlRecord& Out) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!State || Owner.Instance != Identity || Owner.Epoch != Epoch
+		|| (Lifecycle != ERuntimeLifecycle::Running && Lifecycle != ERuntimeLifecycle::Stopped)) { return ERuntimeStatus::StaleOwner; }
+	return State->Admission.ExtractControl(Out);
+}
+
+ERuntimeStatus FRuntimeInstance::PrepareAdmissionReplay(FRuntimeOwner Owner, std::span<const FAdmissionReplayRecord> Records,
+	std::span<const FAdmissionControlRecord> Controls) noexcept
+{
+	const FInstanceOperation Guard(Operation);
+	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
+	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	if (State->Clock.Observe().Tick != 0) { return ERuntimeStatus::InvalidTransition; }
+	const ERuntimeStatus Status = State->Admission.PrepareReplay(Records, Controls);
+	if (Status != ERuntimeStatus::Ready) { return Status; }
+	State->Admission.StartReplay(*State);
+	if (State->Admission.ReplayStopsAt(0)) { Lifecycle = ERuntimeLifecycle::Stopped; }
+	return ERuntimeStatus::Ready;
+}
+
 ERuntimeStatus FRuntimeInstance::Pause(FRuntimeOwner Owner) noexcept
 {
 	const FInstanceOperation Guard(Operation);
@@ -313,6 +386,7 @@ ERuntimeStatus FRuntimeInstance::Stop() noexcept
 	}
 	if (State)
 	{
+		static_cast<void>(State->Admission.Stop(State->Clock.Observe().Tick));
 		Lifecycle = ERuntimeLifecycle::Stopped;
 	}
 	return ERuntimeStatus::Ready;
@@ -349,6 +423,7 @@ ERuntimeStatus FRuntimeInstance::TryObserve(FRuntimeObservation& Out) const noex
 		Candidate.Config = State->Config;
 		Candidate.Capacity = State->Capacity;
 		Candidate.Clock = State->Clock.Observe();
+		Candidate.Admission = State->Admission.Observe();
 	}
 	Out = Candidate;
 	return ERuntimeStatus::Ready;

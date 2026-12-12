@@ -2,6 +2,7 @@
 
 #include "AIRuntime/RuntimeApi.h"
 #include "AIRuntime/RuntimeTypes.h"
+#include "AIRuntime/RuntimeAdmission.h"
 #include "NexusRuntimeSupport/FallibleOwner.h"
 
 #include <atomic>
@@ -109,6 +110,14 @@ public:
 	[[nodiscard]] std::uint32_t RateDenominator() const noexcept;
 	[[nodiscard]] ERuntimeStatus Read(std::uint64_t Producer, FStageReadView& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus Publish(std::span<const std::byte> Bytes) noexcept;
+	[[nodiscard]] std::span<const FRuntimeRequestView> Requests() const noexcept;
+	// Moves one clone reserved before acceptance. The lifetime budget never replenishes on release or retry.
+	[[nodiscard]] AITransport::ETransportStatus CloneInputSnapshot(FRuntimeRequestKey Key, AITransport::FSnapshotLease& Out) const noexcept;
+	// Copies reply bytes and consumes Snapshot only on Ready. Failed execution discards intents and their owned leases.
+	// Any rejected intent makes that execution fail, even if a later intent is valid.
+	[[nodiscard]] ERuntimeStatus CompleteRequest(FRuntimeRequestKey Key, std::uint32_t Schema, std::span<const std::byte> Reply,
+		AITransport::FSnapshotLease&& Snapshot = {},
+		AITransport::ERequestOutcome Outcome = AITransport::ERequestOutcome::Completed) noexcept;
 
 private:
 	friend struct FInstanceState;

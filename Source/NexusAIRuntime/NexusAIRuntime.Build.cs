@@ -9,5 +9,6 @@ public class NexusAIRuntime : ModuleRules
         PrivateDependencyModuleNames.Add("Core");
         PrivateDependencyModuleNames.Add("NexusScheduler");
         PublicDependencyModuleNames.Add("NexusRuntimeSupport");
+        PublicDependencyModuleNames.Add("NexusAITransport");
     }
 }

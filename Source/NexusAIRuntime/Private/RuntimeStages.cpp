@@ -37,6 +37,19 @@ std::span<const std::byte> FInstanceState::PublicationBuffer(std::size_t Index, 
 	return {Publications.data() + (2 * Index + Buffer) * Size, Size};
 }
 
+std::span<const FRuntimeRequestView> FStageContext::Requests() const noexcept { return State.Admission.Requests(); }
+
+AITransport::ETransportStatus FStageContext::CloneInputSnapshot(FRuntimeRequestKey Key, AITransport::FSnapshotLease& Out) const noexcept
+{
+	return State.Admission.CloneInput(Key, Out);
+}
+
+ERuntimeStatus FStageContext::CompleteRequest(FRuntimeRequestKey Key, std::uint32_t Schema, std::span<const std::byte> Reply,
+	AITransport::FSnapshotLease&& Snapshot, AITransport::ERequestOutcome Outcome) noexcept
+{
+	return State.Admission.Intent(Key, Schema, Reply, std::move(Snapshot), Outcome);
+}
+
 std::uint32_t FStageContext::RateNumerator() const noexcept { return State.Config.RateNumerator; }
 std::uint32_t FStageContext::RateDenominator() const noexcept { return State.Config.RateDenominator; }
 
@@ -118,9 +131,12 @@ void RecordFailure(FRuntimeAdvanceResult& Result, ERuntimeStatus Status) noexcep
 
 void FInstanceState::RunTicks(FRuntimeAdvanceResult& Result) noexcept
 {
-	for (std::uint32_t Step = 0; Step < Result.Steps && StageCount != 0; ++Step)
+	const FAdmissionObservation BeforeAdmission = Admission.Observe();
+	for (std::uint32_t Step = 0; Step < Result.Steps; ++Step)
 	{
 		const std::uint64_t Tick = Result.StartTick + Step + 1;
+		Admission.BeginTick(*this, Tick);
+		if (StageCount == 0) { Admission.EndTick(Tick); continue; }
 		for (std::size_t Index = 0; Index < StageCount; ++Index)
 		{
 			FInstanceStageSlot& Slot = Stages[Index];
@@ -142,6 +158,7 @@ void FInstanceState::RunTicks(FRuntimeAdvanceResult& Result) noexcept
 			{
 				Result.FirstFailure = ERuntimeStatus::SchedulerFailure;
 			}
+			Admission.EndTick(Tick);
 			continue;
 		}
 		for (std::size_t Position = 0; Position < StageCount; ++Position)
@@ -178,6 +195,7 @@ void FInstanceState::RunTicks(FRuntimeAdvanceResult& Result) noexcept
 			Slot.PendingBytes = 0;
 			Slot.PublishStatus = ERuntimeStatus::Ready;
 			Observation.LastTick = Tick;
+			Admission.PrepareStage(Slot.Definition.Id, Tick);
 			FStageContext Context(*this, Index, Tick);
 			ERuntimeStatus Status = Slot.Stage->Execute(Context);
 			if (Status == ERuntimeStatus::Ready)
@@ -189,6 +207,9 @@ void FInstanceState::RunTicks(FRuntimeAdvanceResult& Result) noexcept
 			{
 				Status = ERuntimeStatus::CounterOverflow;
 			}
+			if (Status == ERuntimeStatus::Ready) { Status = Admission.IntentStatus; }
+			const ERuntimeStatus Completed = Admission.FinishStage(Status == ERuntimeStatus::Ready, Tick);
+			if (Status == ERuntimeStatus::Ready) { Status = Completed; }
 			Observation.LastStatus = Status;
 			if (Status != ERuntimeStatus::Ready)
 			{
@@ -212,6 +233,11 @@ void FInstanceState::RunTicks(FRuntimeAdvanceResult& Result) noexcept
 				Slot.Publications[Slot.Active] = Observation.Publication;
 			}
 		}
+		Admission.EndTick(Tick);
 	}
+	const FAdmissionObservation AfterAdmission = Admission.Observe();
+	Result.AdmissionFailures = AfterAdmission.TransportFailures - BeforeAdmission.TransportFailures
+		+ AfterAdmission.ReplayMismatches - BeforeAdmission.ReplayMismatches;
+	if (Result.AdmissionFailures != 0 && Result.FirstFailure == ERuntimeStatus::Ready) { Result.FirstFailure = ERuntimeStatus::AdmissionFailure; }
 }
 }

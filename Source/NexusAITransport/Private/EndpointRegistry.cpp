@@ -166,6 +166,20 @@ ETransportStatus FEndpointRegistry::Measure(const FEndpointRegistryConfig& Confi
 		}
 		Allocations += static_cast<std::size_t>(Config.PairStorageSlots) * 2 * Snapshots.AllocationCount;
 	}
+	if (Config.bEnableRequests)
+	{
+		FChannelCapacity Requests;
+		const ETransportStatus RequestValid = FRequestChannel::Measure(Config.Requests, Requests);
+		if (RequestValid != ETransportStatus::Success)
+		{
+			return RequestValid;
+		}
+		if (!Add(Config.PairStorageSlots, Requests.ReservedBytes) || !Add(Config.PairStorageSlots, Requests.ReservedBytes))
+		{
+			return ETransportStatus::CapacityExceeded;
+		}
+		Allocations += static_cast<std::size_t>(Config.PairStorageSlots) * 2 * Requests.AllocationCount;
+	}
 	Out = {Total, Allocations};
 	return ETransportStatus::Success;
 }
@@ -229,6 +243,23 @@ ETransportStatus FEndpointRegistry::Prepare(const FEndpointRegistryConfig& Confi
 			{
 				return SecondSnapshot;
 			}
+		}
+		if (Config.bEnableRequests)
+		{
+			const FPairHandle PlaceholderPair{Identity, 1, static_cast<std::uint32_t>(Index)};
+			const FEndpointHandle PlaceholderA{Identity, 1, 1};
+			const FEndpointHandle PlaceholderB{Identity, 2, 1};
+			const auto ForwardRequests = Pair->ForwardRequests.Prepare(Config.Requests, PlaceholderPair, PlaceholderA, PlaceholderB);
+			if (ForwardRequests != ETransportStatus::Success)
+			{
+				return ForwardRequests;
+			}
+			const auto ReverseRequests = Pair->ReverseRequests.Prepare(Config.Requests, PlaceholderPair, PlaceholderB, PlaceholderA);
+			if (ReverseRequests != ETransportStatus::Success)
+			{
+				return ReverseRequests;
+			}
+			Pair->bRequestsEnabled = true;
 		}
 		Candidate->Pairs[Index].Anchor = std::move(Pair);
 	}
@@ -358,6 +389,20 @@ ETransportStatus FEndpointRegistry::Connect(FEndpointHandle A, FEndpointHandle B
 	{
 		return Reset;
 	}
+	if (State->Config.bEnableRequests)
+	{
+		const FPairHandle Binding{Identity, PairEpoch + 1, static_cast<std::uint32_t>(Free)};
+		const auto Forward = Pair.Anchor->ForwardRequests.BindQuiescent(Binding, A, B);
+		if (Forward != ETransportStatus::Success)
+		{
+			return Forward;
+		}
+		const auto Reverse = Pair.Anchor->ReverseRequests.BindQuiescent(Binding, B, A);
+		if (Reverse != ETransportStatus::Success)
+		{
+			return Reverse;
+		}
+	}
 	Pair.Anchor->A = A;
 	Pair.Anchor->B = B;
 	FDuplexPort CandidateA{FProducerPort(Pair.Anchor, true), FConsumerPort(Pair.Anchor, false)};
@@ -369,6 +414,30 @@ ETransportStatus FEndpointRegistry::Connect(FEndpointHandle A, FEndpointHandle B
 	OutB = std::move(CandidateB);
 	OutPair = {Identity, Pair.Generation, static_cast<std::uint32_t>(Free)};
 	return ETransportStatus::Success;
+}
+
+ETransportStatus FEndpointRegistry::OpenRequestRoles(FPairHandle Pair, FEndpointHandle Requester,
+	FRequestProducer& OutProducer, FReplyConsumer& OutReplies, FRequestReader& OutReader, FReplyWriter& OutWriter) noexcept
+{
+	if (!State || Pair.Registry != Identity || Pair.Generation == 0 || Pair.Slot >= State->Pairs.size())
+	{
+		return ETransportStatus::StalePair;
+	}
+	FPairEntry& Entry = State->Pairs[Pair.Slot];
+	if (Entry.Status != EPairStorage::Active || Entry.Generation != Pair.Generation)
+	{
+		return ETransportStatus::StalePair;
+	}
+	if (!State->Config.bEnableRequests)
+	{
+		return ETransportStatus::NotPrepared;
+	}
+	if (!IsCurrent(Requester) || (Requester != Entry.Anchor->A && Requester != Entry.Anchor->B))
+	{
+		return ETransportStatus::StaleEndpoint;
+	}
+	return (Requester == Entry.Anchor->A ? Entry.Anchor->ForwardRequests : Entry.Anchor->ReverseRequests)
+		.OpenRoles(OutProducer, OutReplies, OutReader, OutWriter);
 }
 
 ETransportStatus FEndpointRegistry::DisconnectPair(FPairHandle Pair) noexcept
