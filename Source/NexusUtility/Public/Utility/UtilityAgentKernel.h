@@ -6,6 +6,7 @@
 
 namespace Nexus::Utility
 {
+struct FUtilityDecisionCapture;
 namespace Tests { struct FUtilityAgentKernelTestAccess; }
 // Serialized, bounded per-registration state. Prepared profile leases have portable final release.
 // No profile cooking, generic state-machine program or heap scratch is created by these operations.
@@ -29,12 +30,14 @@ public:
 	[[nodiscard]] bool HasWake(FUtilityTick Tick, const FUtilityRuntimeProfileLease& Preferred) const noexcept;
 	[[nodiscard]] bool IsTargetLost(FUtilityTick Tick) const noexcept;
 
-	// Failure preserves state, Out and the shared evaluator's row/diagnostic bytes.
+	// Failure preserves state, Out, OutCapture and the shared evaluator's row/diagnostic bytes.
+	// Capture owns the successful revision and evaluator inputs before choice transition or input promotion.
 	// Evaluator views expire after its next successful kernel evaluation or direct evaluator call.
 	// Copy any rows/diagnostics retained beyond that boundary.
 	[[nodiscard]] FUtilityProfileError Evaluate(FUtilityRuntimeEvaluator& Evaluator,
 		const FUtilityRuntimeProfileLease& Preferred, FUtilityTick Tick, std::uint64_t Seed,
-		FUtilityTick FirstEligible, bool bWoke, FUtilityRuntimeResult& Out, bool bExplain = false) noexcept;
+		FUtilityTick FirstEligible, bool bWoke, FUtilityRuntimeResult& Out, bool bExplain = false,
+		FUtilityDecisionCapture* OutCapture = nullptr) noexcept;
 	[[nodiscard]] FUtilityAgentObservation ReadObservation() const noexcept { return Observation; }
 	[[nodiscard]] FUtilityRuntimeProfileLease GetActiveProfile() const noexcept { return Active; }
 	[[nodiscard]] std::span<const FUtilityOptionCooldown> GetCooldowns() const noexcept
@@ -72,11 +75,12 @@ private:
 	[[nodiscard]] FUtilityProfileError BuildTargets(const FUtilityRuntimeProfile& Profile, FUtilityTick Tick,
 		FEvaluationInputs& Out) const noexcept;
 	[[nodiscard]] FUtilityProfileError EvaluateRevision(FUtilityRuntimeEvaluator& Evaluator,
-		const FUtilityRuntimeProfile& Profile, FUtilityTick Tick, std::uint64_t Seed,
-		FUtilityRuntimeResult& Out, bool bExplain) const noexcept;
+		const FUtilityRuntimeProfileLease& Revision, FUtilityTick Tick, std::uint64_t Seed,
+		FUtilityRuntimeResult& Out, bool bExplain, FUtilityDecisionCapture* OutCapture) const noexcept;
 	[[nodiscard]] FUtilityProfileError EvaluateCandidate(FUtilityRuntimeEvaluator& Evaluator,
 		const FUtilityRuntimeProfileLease& Preferred, FUtilityTick Tick, std::uint64_t Seed,
-		FUtilityTick FirstEligible, bool bWoke, FUtilityRuntimeResult& Out, bool bExplain) noexcept;
+		FUtilityTick FirstEligible, bool bWoke, FUtilityRuntimeResult& Out, bool bExplain,
+		FUtilityDecisionCapture* OutCapture) noexcept;
 	void PurgeCooldowns(FUtilityTick Tick) noexcept;
 	void PromoteInputs(const FUtilityRuntimeProfile& Profile) noexcept;
 	[[nodiscard]] bool Supports(std::uint32_t Binding) const noexcept;

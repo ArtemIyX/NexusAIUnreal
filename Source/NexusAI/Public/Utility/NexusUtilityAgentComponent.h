@@ -1,24 +1,16 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
-#include "Utility/UtilityAgentObservation.h"
-#include "Utility/UtilityTargetSample.h"
-#include "Utility/Profile/UtilityProfileError.h"
-#include "NexusRuntimeSupport/FallibleOwner.h"
+#include "AIRuntime/UtilityClientSession.h"
 #include "NexusUtilityAgentComponent.generated.h"
 
 class UNexusUtilityProfile;
-class UNexusUtilityWorldSubsystem;
 
-namespace Nexus::Utility
+struct FNexusUtilityClientHandle
 {
-class FUtilityAgentState;
-class FUtilityRuntimeEvaluator;
-struct FUtilityHostFrame;
-#if WITH_EDITOR
-struct FUtilityDecisionCapture;
-#endif
-}
+	Nexus::RuntimeSupport::TShared<Nexus::Utility::FUtilityClientSession> Session;
+	Nexus::Utility::FUtilityClientToken Token;
+};
 
 UCLASS(ClassGroup=(NexusAI), meta=(BlueprintSpawnableComponent))
 class NEXUSAI_API UNexusUtilityAgentComponent : public UActorComponent
@@ -32,29 +24,25 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Utility")
 	TObjectPtr<UNexusUtilityProfile> Profile;
 
-	// Leave empty to bind the initial profile's leaves. Specify additional leaves to allow later options after a recook.
+	// Leave empty to bind the initial profile's leaves. Add leaves to allow later options after a recook.
 	UPROPERTY(EditAnywhere, Category = "Utility")
 	TArray<int32> HfsmBindings;
 
 	UPROPERTY(EditAnywhere, Category = "Utility")
 	bool bUseFarCadence = false;
 
-	// Runtime methods are game-thread only. Off-thread mutations are rejected and observation returns an empty value.
-	// Copy samples taken by the owning body provider. Personality samples may accompany own-body values.
+	// Game-thread external client calls. Success means queued; read the mirror for asynchronous server rejection.
 	[[nodiscard]] Nexus::Utility::FUtilityProfileError SetOwnBodyFacts(
 		std::span<const Nexus::Utility::FUtilityFactSample> Samples, bool bWake = false);
-
-	// A completed empty frame revokes all targets. Admit at most 16 sanitized subjects per frame.
-	// Generation history covers 256 distinct subjects per registration, including revoked and pruned observations.
-	// EndPlay followed by a new registration is required to reset that history.
 	[[nodiscard]] Nexus::Utility::FUtilityProfileError PublishTargets(
 		std::uint64_t Sequence, std::span<const Nexus::Utility::FUtilityTargetSample> Targets);
-
 	void WakeUtility();
 	void CompleteUtilityOption();
 	[[nodiscard]] Nexus::Utility::FUtilityAgentObservation GetUtilityObservation() const;
+	[[nodiscard]] FNexusUtilityClientHandle GetUtilityClientHandle() const;
+	[[nodiscard]] Nexus::Utility::FUtilityClientResult GetLastUtilitySubmission() const;
 #if WITH_EDITOR
-	// Capture the next admitted decision. Copy returns an owned snapshot once it has been recorded.
+	// Queue an arm without waking Utility; copy stays unreadable until its matching natural decision arrives.
 	[[nodiscard]] bool RequestUtilityCapture();
 	[[nodiscard]] bool CopyUtilityCapture(Nexus::Utility::FUtilityDecisionCapture& Out) const;
 #endif
@@ -62,14 +50,22 @@ public:
 protected:
 	void BeginPlay() override;
 	void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
-	friend class UNexusUtilityWorldSubsystem;
+	void RefreshExternalInputs();
+	void RecordSubmission(Nexus::Utility::FUtilityClientResult Result);
+	[[nodiscard]] Nexus::Utility::FUtilityProfileError SubmissionError(Nexus::Utility::FUtilityClientResult Result);
+	[[nodiscard]] bool PullMirror() const;
 
-	[[nodiscard]] bool HasWake(Nexus::Utility::FUtilityTick Tick) const;
-	[[nodiscard]] bool RunUtility(Nexus::Utility::FUtilityRuntimeEvaluator& Evaluator,
-		Nexus::Utility::FUtilityHostFrame& Frame, std::uint64_t AgentId, Nexus::Utility::FUtilityTick Due, bool bWoke,
-		bool bMeasure);
-
-	Nexus::RuntimeSupport::TShared<Nexus::Utility::FUtilityAgentState> State;
+	Nexus::RuntimeSupport::TShared<Nexus::Utility::FUtilityClientSession> Session;
+	Nexus::Utility::FUtilityClientToken Token;
+	mutable Nexus::Utility::FUtilityClientMirror Mirror;
+	Nexus::Utility::FUtilityClientResult LastSubmission;
+	Nexus::AIRuntime::FUtilityRevisionKey SubmittedProfile;
+	bool bSubmittedFar = false;
+	bool bHasSubmittedProfile = false;
+	std::uint64_t DesiredCaptureGeneration = 0;
+	mutable std::uint64_t ReportedUserOperation = 0;
+	Nexus::Utility::EUtilityClientStatus ReportedRejection = Nexus::Utility::EUtilityClientStatus::Ready;
 };

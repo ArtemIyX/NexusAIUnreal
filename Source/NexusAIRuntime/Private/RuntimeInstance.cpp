@@ -620,7 +620,7 @@ ERuntimeStatus FRuntimeInstance::BeginUtilityRecording(FRuntimeOwner Owner) noex
 	{
 		if (State->Agents[Index].bOccupied) { return ERuntimeStatus::InvalidTransition; }
 	}
-	Utility.Setup = {State->NextAgentOrdinal, State->Config.Utility, 0};
+	Utility.Setup = {State->NextAgentOrdinal, State->Config.Utility, 0, Utility.Captures ? Utility.Captures->NextOrdinal : 1};
 	Utility.Mode = FRuntimeUtilityState::EMode::Recording;
 	return ERuntimeStatus::Ready;
 }
@@ -688,7 +688,8 @@ ERuntimeStatus FRuntimeInstance::PrepareUtilityReplay(FRuntimeOwner Owner, const
 		if (State->Agents[Index].bOccupied) { return ERuntimeStatus::InvalidTransition; }
 	}
 	if (!(Setup.InitialUtility == State->Config.Utility) || Setup.NextAgentOrdinal < State->NextAgentOrdinal
-		|| Setup.NextAgentOrdinal == UINT64_MAX || Setup.ManifestCount != Manifest.size()
+		|| Setup.NextAgentOrdinal == UINT64_MAX || Setup.NextCaptureOrdinal == UINT64_MAX
+		|| Setup.NextCaptureOrdinal < (Utility.Captures ? Utility.Captures->NextOrdinal : 1) || Setup.ManifestCount != Manifest.size()
 		|| Manifest.size() > State->Config.Utility.Catalog.MaxRevisions || Visibility.size() > Utility.Visibility.size())
 	{
 		return ERuntimeStatus::InvalidReplay;
@@ -732,6 +733,7 @@ ERuntimeStatus FRuntimeInstance::PrepareUtilityReplay(FRuntimeOwner Owner, const
 	Utility.ReplayVisibility = 0;
 	Utility.Mode = FRuntimeUtilityState::EMode::Replay;
 	State->NextAgentOrdinal = Setup.NextAgentOrdinal;
+	if (Utility.Captures) { Utility.Captures->NextOrdinal = Setup.NextCaptureOrdinal; }
 	State->Admission.StartReplay(*State);
 	if (State->Admission.ReplayStopsAt(0)) { Lifecycle = ERuntimeLifecycle::Stopped; }
 	return ERuntimeStatus::Ready;

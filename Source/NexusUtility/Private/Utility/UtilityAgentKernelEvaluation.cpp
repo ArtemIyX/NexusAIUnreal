@@ -1,4 +1,5 @@
 #include "Utility/UtilityAgentKernel.h"
+#include "Utility/UtilityDecisionCapture.h"
 
 #include <limits>
 #include <utility>
@@ -6,9 +7,10 @@
 namespace Nexus::Utility
 {
 FUtilityProfileError FUtilityAgentKernel::EvaluateRevision(FUtilityRuntimeEvaluator& Evaluator,
-	const FUtilityRuntimeProfile& Profile, FUtilityTick Tick, std::uint64_t Seed,
-	FUtilityRuntimeResult& Out, bool bExplain) const noexcept
+	const FUtilityRuntimeProfileLease& Revision, FUtilityTick Tick, std::uint64_t Seed,
+	FUtilityRuntimeResult& Out, bool bExplain, FUtilityDecisionCapture* OutCapture) const noexcept
 {
+	const FUtilityRuntimeProfile& Profile = *Revision;
 	FEvaluationInputs Inputs{};
 	if (const auto Error = BuildInputs(Profile, Tick, Inputs))
 	{
@@ -20,11 +22,17 @@ FUtilityProfileError FUtilityAgentKernel::EvaluateRevision(FUtilityRuntimeEvalua
 		.bHasTargetSnapshot = Inputs.bHasTargets, .Tick = Tick, .Seed = Seed,
 		.Current = bSameProfile && !bCompleted ? Choice.Identity : FUtilityChoiceIdentity{},
 		.Entered = Choice.Entered, .Cooldowns = std::span{Cooldowns}.first(bSameProfile ? CooldownCount : 0)};
-	return Evaluator.Evaluate(Profile, Input, Out, bExplain);
+	const auto Error = Evaluator.Evaluate(Profile, Input, Out, bExplain);
+	if (!Error && OutCapture)
+	{
+		OutCapture->Record(Revision, Input, Out);
+	}
+	return Error;
 }
 FUtilityProfileError FUtilityAgentKernel::EvaluateCandidate(FUtilityRuntimeEvaluator& Evaluator,
 	const FUtilityRuntimeProfileLease& Preferred, FUtilityTick Tick, std::uint64_t Seed,
-	FUtilityTick FirstEligible, bool bWoke, FUtilityRuntimeResult& Out, bool bExplain) noexcept
+	FUtilityTick FirstEligible, bool bWoke, FUtilityRuntimeResult& Out, bool bExplain,
+	FUtilityDecisionCapture* OutCapture) noexcept
 {
 	PurgeCooldowns(Tick);
 	auto Revision = Preferred;
@@ -42,12 +50,12 @@ FUtilityProfileError FUtilityAgentKernel::EvaluateCandidate(FUtilityRuntimeEvalu
 		Revision = Active;
 	}
 	FUtilityRuntimeResult Result;
-	auto Error = EvaluateRevision(Evaluator, *Revision, Tick, Seed, Result, bExplain);
+	auto Error = EvaluateRevision(Evaluator, Revision, Tick, Seed, Result, bExplain, OutCapture);
 	if (Error && Revision.get() != Active.get())
 	{
 		SuppressedRemovalWake = Revision->GetCooked().GetRevision();
 		Revision = Active;
-		Error = EvaluateRevision(Evaluator, *Revision, Tick, Seed, Result, bExplain);
+		Error = EvaluateRevision(Evaluator, Revision, Tick, Seed, Result, bExplain, OutCapture);
 	}
 	if (Error)
 	{
@@ -112,7 +120,8 @@ FUtilityProfileError FUtilityAgentKernel::EvaluateCandidate(FUtilityRuntimeEvalu
 }
 FUtilityProfileError FUtilityAgentKernel::Evaluate(FUtilityRuntimeEvaluator& Evaluator,
 	const FUtilityRuntimeProfileLease& Preferred, FUtilityTick Tick, std::uint64_t Seed,
-	FUtilityTick FirstEligible, bool bWoke, FUtilityRuntimeResult& Out, bool bExplain) noexcept
+	FUtilityTick FirstEligible, bool bWoke, FUtilityRuntimeResult& Out, bool bExplain,
+	FUtilityDecisionCapture* OutCapture) noexcept
 {
 	if (!Active)
 	{
@@ -124,15 +133,20 @@ FUtilityProfileError FUtilityAgentKernel::Evaluate(FUtilityRuntimeEvaluator& Eva
 	}
 	FUtilityAgentKernel Candidate = *this;
 	FUtilityRuntimeEvaluator CandidateEvaluator{};
+	FUtilityDecisionCapture Capture;
 	FUtilityRuntimeResult Result;
 	if (const auto Error = Candidate.EvaluateCandidate(CandidateEvaluator, Preferred, Tick, Seed,
-		FirstEligible, bWoke, Result, bExplain))
+		FirstEligible, bWoke, Result, bExplain, OutCapture ? &Capture : nullptr))
 	{
 		return Error;
 	}
 	*this = std::move(Candidate);
 	Evaluator = std::move(CandidateEvaluator);
 	Out = Result;
+	if (OutCapture)
+	{
+		*OutCapture = std::move(Capture);
+	}
 	return {};
 }
 }

@@ -67,14 +67,14 @@ class FManagementRelease final : public FRunnable
 {
 public:
 	RuntimeSupport::TShared<FUnrealRuntimeHost> Host;
-	RuntimeSupport::TShared<FUnrealRuntimeClientEndpoint> Client;
-	AITransport::FSnapshotLease Lease;
+	RuntimeSupport::TShared<Utility::FUtilityClientSession> Client;
+	FUtilityCaptureArtifact Capture;
 	bool bReleased = false;
 	uint32 Run() override
 	{
 		Host.reset();
 		Client.reset();
-		Lease.Reset();
+		Capture = {};
 		bReleased = !IsInGameThread();
 		return 0;
 	}
@@ -102,7 +102,7 @@ bool FRuntimeWorldFixture::Start(EWorldType::Type Type)
 	World->SetBegunPlay(true);
 	Subsystem = World->GetSubsystem<UNexusAIWorldSubsystem>();
 	return Subsystem != nullptr && static_cast<bool>(Subsystem->GetHostHandle())
-		&& static_cast<bool>(Subsystem->GetClientEndpoint());
+		&& static_cast<bool>(Subsystem->GetClientSession());
 }
 void FRuntimeWorldFixture::Stop()
 {
@@ -114,6 +114,53 @@ void FRuntimeWorldFixture::Stop()
 		World = nullptr;
 		Subsystem = nullptr;
 	}
+}
+
+bool CaptureRuntimeClient(RuntimeSupport::TShared<Utility::FUtilityClientSession> Client,
+	Utility::FUtilityClientToken& OutToken, FUtilityCaptureArtifact& OutCapture)
+{
+	if (!Client)
+	{
+		return false;
+	}
+	const Utility::FUtilityProfileSettings Settings{.Id = 717, .FallbackOptionId = 99, .LayoutAbi = 1, .LayoutHash = 1};
+	const std::array<Utility::FUtilityProfileBucket, 1> Buckets{{{1, 0, 0.0}}};
+	const std::array<Utility::FUtilityProfileOption, 1> Options{{{.Id = 99, .BucketId = 1, .HfsmStateId = 99}}};
+	Utility::FUtilityRuntimeProfileLease Profile;
+	if (Utility::FUtilityRuntimeProfile::Cook({Settings, {}, Buckets, Options}, Profile))
+	{
+		return false;
+	}
+	const std::array<std::uint32_t, 1> Bindings{99};
+	Utility::FUtilityClientToken Token;
+	if (Client->TryRegister({Profile, Bindings, true}, Token).Status != Utility::EUtilityClientStatus::Queued)
+	{
+		return false;
+	}
+	const double Deadline = FPlatformTime::Seconds() + WatchdogSeconds;
+	bool bArmed = false;
+	while (FPlatformTime::Seconds() < Deadline)
+	{
+		Utility::FUtilityClientProgress Progress;
+		static_cast<void>(Client->Pump({}, Progress));
+		Utility::FUtilityClientMirror Mirror;
+		if (Client->ReadMirror(Token, Mirror).Status == Utility::EUtilityClientStatus::Ready
+			&& Mirror.bRegistered && !bArmed)
+		{
+			std::uint64_t Generation = 0;
+			bArmed = Client->TryArmCapture(Token, Generation).Status == Utility::EUtilityClientStatus::Queued;
+		}
+		FUtilityCaptureArtifact Candidate;
+		if (bArmed && Client->CopyCapture(Token, Candidate).Status == Utility::EUtilityClientStatus::Ready)
+		{
+			OutToken = Token;
+			OutCapture = std::move(Candidate);
+			return true;
+		}
+		std::this_thread::yield();
+	}
+	static_cast<void>(Client->RequestRetire(Token));
+	return false;
 }
 
 bool ObserveRuntimeHost(RuntimeSupport::TShared<FUnrealRuntimeHost> Host, FRuntimeWorkerObservation& Out, bool bRequirePaused)
@@ -182,18 +229,18 @@ bool ProveRuntimeProgressDuringStall(RuntimeSupport::TShared<FUnrealRuntimeHost>
 }
 
 bool ReleaseRuntimeHandlesOffGameThread(RuntimeSupport::TShared<FUnrealRuntimeHost>& Host,
-	RuntimeSupport::TShared<FUnrealRuntimeClientEndpoint>& Client, AITransport::FSnapshotLease& Lease)
+	RuntimeSupport::TShared<Utility::FUtilityClientSession>& Client, FUtilityCaptureArtifact& Capture)
 {
 	FManagementRelease Release;
 	Release.Host = std::move(Host);
 	Release.Client = std::move(Client);
-	Release.Lease = std::move(Lease);
+	Release.Capture = std::move(Capture);
 	FRunnableThread* Thread = FRunnableThread::Create(&Release, TEXT("NexusAI.Runtime.ManagementRelease"));
 	if (!Thread)
 	{
 		Host = std::move(Release.Host);
 		Client = std::move(Release.Client);
-		Lease = std::move(Release.Lease);
+		Capture = std::move(Release.Capture);
 		return false;
 	}
 	Thread->WaitForCompletion();

@@ -101,13 +101,17 @@ ERuntimeStatus FRuntimeUtilityState::Measure(const FRuntimeConfig& Config, std::
 		return true;
 	};
 	if (!Add(1, CatalogBytes) || !Add(Config.Utility.Catalog.MaxRevisions, sizeof(FUtilityCatalogVisibility))
-		|| !Add(static_cast<std::uint64_t>(Config.Admission.MaxStreams) * Config.Admission.MaxPendingPerStream, sizeof(FUtilityCommandReply))
+		|| !Add(static_cast<std::uint64_t>(Config.Admission.MaxStreams) * Config.Admission.MaxPendingPerStream, sizeof(FRuntimeUtilityCommandReply))
 		|| !Add(Config.MaxAgents, sizeof(FRuntimeUtilitySlot) + sizeof(std::size_t)
 		+ sizeof(Scheduler::FSchedulerRequest) + sizeof(Scheduler::FSchedulerDecision))
 		|| !Add(Config.MaxAgents, static_cast<std::uint64_t>(Config.Utility.HistoryPerAgent) * sizeof(FUtilityDecisionRecord)))
 	{
 		return ERuntimeStatus::CapacityExceeded;
 	}
+	std::uint64_t CaptureBytes = 0;
+	const auto CaptureReady = FRuntimeUtilityCaptureState::Measure(Config.Utility.Capture, Budget - Total, CaptureBytes);
+	if (CaptureReady != ERuntimeStatus::Ready) { return CaptureReady; }
+	Total += CaptureBytes;
 	std::array<Scheduler::FSchedulerOptionalPolicy, 2> Policies;
 	std::array<Scheduler::FSchedulerSliceView, 2> Slices;
 	Scheduler::FSchedulerPreparation Capacity;
@@ -126,6 +130,13 @@ ERuntimeStatus FRuntimeUtilityState::Prepare(const FRuntimeConfig& Config, std::
 	{
 		return ERuntimeStatus::AllocationFailure;
 	}
+	if (Config.Utility.Capture.MaxCaptures != 0)
+	{
+		Captures = RuntimeSupport::TryMakeUnique<FRuntimeUtilityCaptureState>();
+		if (!Captures) { return ERuntimeStatus::AllocationFailure; }
+		const auto CaptureReady = Captures->Prepare(Config.Utility.Capture);
+		if (CaptureReady != ERuntimeStatus::Ready) { return CaptureReady; }
+	}
 	const std::size_t Count = static_cast<std::size_t>(Config.MaxAgents);
 	if (Count != 0 && (!Slots.TryResize(Count) || !Indices.TryResize(Count) || !Requests.TryResize(Count)
 		|| !Decisions.TryResize(Count)
@@ -141,6 +152,7 @@ ERuntimeStatus FRuntimeUtilityState::Prepare(const FRuntimeConfig& Config, std::
 }
 void FRuntimeUtilityState::Remove(std::size_t Index) noexcept
 {
+	if (Captures) { Captures->Remove(Index); }
 	Slots[Index] = FRuntimeUtilitySlot{};
 }
 
@@ -205,8 +217,10 @@ ERuntimeStatus FRuntimeUtilityState::Execute(FInstanceState& State, std::uint64_
 		}
 		++Frame.Admitted;
 		Utility::FUtilityRuntimeResult Result;
+		const std::size_t CaptureIndex = Captures ? Captures->Pending(Index) : FRuntimeUtilityCaptureState::NotFound;
 		Slot.LastError = Slot.Kernel.Evaluate(Evaluator, Slot.Preferred, Tick, State.Agents[Index].Key.Incarnation ^ Tick,
-			Due, Requests[Position].DispatchKind == Scheduler::ESchedulerDispatchKind::ExplicitEvent, Result);
+			Due, Requests[Position].DispatchKind == Scheduler::ESchedulerDispatchKind::ExplicitEvent, Result, false,
+			CaptureIndex == FRuntimeUtilityCaptureState::NotFound ? nullptr : &Captures->Scratch);
 		if (Slot.LastError)
 		{
 			++Frame.Failures;
@@ -218,6 +232,11 @@ ERuntimeStatus FRuntimeUtilityState::Execute(FInstanceState& State, std::uint64_
 		Frame.Candidates += static_cast<std::uint32_t>(Evaluator.GetRows().size());
 		Slot.LastDecision = {State.Agents[Index].Key, Slot.Kernel.ReadObservation(), Result.Evaluation.Status,
 			Result.Evaluation.Selection ? Result.Evaluation.Selection->AdjustedScore : 0.0};
+		if (CaptureIndex != FRuntimeUtilityCaptureState::NotFound)
+		{
+			const auto Error = Captures->Complete(CaptureIndex, Slot.LastDecision);
+			if (Error) { Slot.LastError = Error; ++Frame.Failures; }
+		}
 		const std::uint32_t HistoryCapacity = State.Config.Utility.HistoryPerAgent;
 		if (HistoryCapacity != 0)
 		{

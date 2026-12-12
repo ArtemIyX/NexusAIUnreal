@@ -2,6 +2,7 @@
 
 #include "AIRuntime/RuntimeUtility.h"
 #include "AIRuntime/RuntimeUtilityCatalog.h"
+#include "AIRuntime/RuntimeUtilityCapture.h"
 
 #include <array>
 
@@ -17,7 +18,10 @@ enum class EUtilityCommand : std::uint8_t
 	Wake,
 	Complete,
 	ReadObservation,
-	SetFar
+	SetFar,
+	ArmCapture,
+	ReadCaptureChunk,
+	ReleaseCapture
 };
 enum class EUtilityWireSchema : std::uint32_t
 {
@@ -45,6 +49,9 @@ struct FUtilityCommandView
 	std::uint64_t TargetSequence = 0;
 	bool bFar = false;
 	bool bWake = true;
+	std::uint64_t CaptureGeneration = 0;
+	std::uint32_t CaptureOffset = 0;
+	std::uint16_t CaptureLength = 0;
 };
 struct FUtilityCommandScratch
 {
@@ -66,6 +73,7 @@ struct FUtilityCommandReply
 	Utility::FUtilityProfileError Detail;
 	std::uint64_t Tick = 0;
 	FUtilityDecisionRecord Decision;
+	FUtilityCaptureReply Capture;
 };
 
 [[nodiscard]] inline bool IsUtilityReplyFor(const FUtilityCommandReply& Reply, FAgentLogicalKey CurrentAgent) noexcept

@@ -9,6 +9,7 @@ struct FUtilityReplaySetup
 	std::uint64_t NextAgentOrdinal = 1;
 	FRuntimeUtilityConfig InitialUtility;
 	std::uint32_t ManifestCount = 0;
+	std::uint64_t NextCaptureOrdinal = 1;
 };
 struct FUtilityCatalogVisibility
 {

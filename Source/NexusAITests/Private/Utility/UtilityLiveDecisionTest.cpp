@@ -1,6 +1,6 @@
 #include "UtilityLiveProfileFixture.h"
 
-#include "UtilityWorldFixture.h"
+#include "UtilityManualFixture.h"
 #include "NexusRuntimeSupport/FallibleAllocation.h"
 #include "Misc/AutomationTest.h"
 
@@ -18,12 +18,12 @@ bool FUtilityLiveDecisionTest::RunTest(const FString&)
 	{
 		return false;
 	}
-	FUtilityWorldFixture World;
-	if (!TestTrue(TEXT("Start a real game world"), World.Start()))
+	FUtilityManualFixture World;
+	if (!TestTrue(TEXT("Start the portable manual service"), World.Start()))
 	{
 		return false;
 	}
-	UNexusUtilityAgentComponent* Agent = World.Spawn(Asset);
+	FUtilityManualAgent* Agent = World.Spawn(Asset);
 	if (!TestNotNull(TEXT("Agent registers"), Agent))
 	{
 		return false;
@@ -98,7 +98,7 @@ bool FUtilityLiveDecisionTest::RunTest(const FString&)
 	World.Step();
 	const FUtilityAgentObservation Cooling = Agent->GetUtilityObservation();
 	TestEqual(TEXT("Completion cooldown chooses Idle"), Cooling.Choice.Identity.Option, static_cast<uint32>(FFixture::IdleOption));
-	World.Step(UNexusUtilityWorldSubsystem::NearPeriod + 7);
+	World.Step(FUtilityManualFixture::NearPeriod + 7);
 	TestEqual(TEXT("Heal can enter after authored cooldown"),
 		Agent->GetUtilityObservation().Choice.Identity.Option, static_cast<uint32>(FFixture::HealOption));
 	AddInfo(FString::Printf(TEXT("Live own-body Health=0.25, Heal Exit -> Rest Enter, deferral %llu ticks, revision %llu"),

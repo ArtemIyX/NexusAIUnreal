@@ -53,6 +53,8 @@ public:
 	FSnapshotStore& operator=(FSnapshotStore&&) = delete;
 	[[nodiscard]] static ETransportStatus Measure(const FSnapshotConfig& Config, FChannelCapacity& Out) noexcept;
 	[[nodiscard]] ETransportStatus Prepare(const FSnapshotConfig& Config) noexcept;
+	// Immutable pool configuration; may overlap Close and preserves Out when unprepared.
+	[[nodiscard]] ETransportStatus Describe(FSnapshotConfig& Out) const noexcept;
 	[[nodiscard]] ETransportStatus TryPublish(std::uint32_t Schema, std::uint64_t Revision, std::span<const std::byte> Bytes) noexcept;
 	[[nodiscard]] ETransportStatus TryAcquireLatest(FSnapshotLease& Out) const noexcept;
 	void Close() noexcept;

@@ -15,6 +15,16 @@ struct FEndpointRegistryState;
 namespace Tests { struct FEndpointTestAccess; }
 class FEndpointRegistry;
 
+struct FProducerPortDescription
+{
+	FPairHandle Pair;
+	FEndpointHandle Source;
+	FEndpointHandle Destination;
+	std::size_t PayloadLimit = 0;
+	bool bSnapshotsEnabled = false;
+	FSnapshotConfig Snapshots;
+};
+
 // Each port owns one execution role. Moves/destruction require that role's operations to have returned.
 // A port retains portable pair storage independently of registry lifetime; Close alone is not a reclamation proof.
 // Snapshot acquire methods permit concurrent readers of a stable port; queue roles and snapshot publication remain single-owner.
@@ -26,6 +36,8 @@ public:
 	FProducerPort& operator=(FProducerPort&&) noexcept = default;
 	FProducerPort(const FProducerPort&) = delete;
 	FProducerPort& operator=(const FProducerPort&) = delete;
+	// Immutable identity/capacity only; succeeds for retained closed ports and does not imply fresh queues.
+	[[nodiscard]] ETransportStatus Describe(FProducerPortDescription& Out) const noexcept;
 	[[nodiscard]] ETransportStatus TrySend(std::uint32_t Schema, std::span<const std::byte> Payload) noexcept;
 	[[nodiscard]] ETransportStatus TryPublishSnapshot(std::uint32_t Schema, std::uint64_t Revision, std::span<const std::byte> Bytes) noexcept;
 	[[nodiscard]] ETransportStatus TryAcquirePublishedSnapshot(FSnapshotLease& Out) const noexcept;

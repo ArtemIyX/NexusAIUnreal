@@ -1,5 +1,5 @@
 #include "UtilityLiveProfileFixture.h"
-#include "UtilityWorldFixture.h"
+#include "UtilityManualFixture.h"
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
 
@@ -24,14 +24,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUtilityCadenceBaselineTest, "NexusAI.Utility.R
 bool FUtilityCadenceBaselineTest::RunTest(const FString&)
 {
 	UNexusUtilityProfile& Asset = FUtilityLiveProfileFixture::Make();
-	FUtilityWorldFixture World;
+	FUtilityManualFixture World;
 	if (!TestFalse(TEXT("Baseline profile cooks"), static_cast<bool>(Asset.RecookAuthoring()))
 		|| !TestTrue(TEXT("Baseline world starts"), World.Start()))
 	{
 		return false;
 	}
-	const std::array<UNexusUtilityAgentComponent*, 2> Agents{{World.Spawn(Asset), World.Spawn(Asset, true)}};
-	for (UNexusUtilityAgentComponent* Agent : Agents)
+	const std::array<FUtilityManualAgent*, 2> Agents{{World.Spawn(Asset), World.Spawn(Asset, true)}};
+	for (FUtilityManualAgent* Agent : Agents)
 	{
 		if (!TestNotNull(TEXT("Baseline agent registers"), Agent))
 		{
@@ -107,14 +107,14 @@ bool FUtilityDecisionBaselineTest::RunTest(const FString&)
 {
 	using FFixture = FUtilityLiveProfileFixture;
 	UNexusUtilityProfile& Asset = FFixture::Make();
-	FUtilityWorldFixture World;
+	FUtilityManualFixture World;
 	if (!TestFalse(TEXT("Baseline profile cooks"), static_cast<bool>(Asset.RecookAuthoring()))
 		|| !TestTrue(TEXT("Baseline world starts"), World.Start()))
 	{
 		return false;
 	}
 	const std::uint64_t InitialRevision = Asset.AcquireRevision()->GetCooked().GetRevision();
-	UNexusUtilityAgentComponent* Agent = World.Spawn(Asset, true);
+	FUtilityManualAgent* Agent = World.Spawn(Asset, true);
 	if (!TestNotNull(TEXT("Far baseline agent registers"), Agent))
 	{
 		return false;
@@ -128,9 +128,9 @@ bool FUtilityDecisionBaselineTest::RunTest(const FString&)
 	auto StepAndRecord = [&World, Agent, &Actual](std::size_t Index)
 	{
 		World.Step();
-		const FUtilityHostFrame Frame = World.Host().GetUtilityFrame();
+		const AIRuntime::FUtilityServiceFrame Frame = World.Host().GetUtilityFrame();
 		const FUtilityAgentObservation Observation = Agent->GetUtilityObservation();
-		Actual[Index] = {Frame.Tick, Frame.Runs, Frame.Deferred, Observation.EvaluationCount,
+		Actual[Index] = {Frame.Tick, Frame.Admitted, Frame.Deferred, Observation.EvaluationCount,
 			Observation.LastEvaluation, Observation.LastWakeDelay, Observation.Choice.Identity.Option,
 			Observation.Choice.Identity.Target.Subject, Observation.Choice.Revision, Observation.EnterCount, Observation.ExitCount};
 	};
@@ -177,7 +177,7 @@ bool FUtilityDecisionBaselineTest::RunTest(const FString&)
 		TestTrue(FString::Printf(TEXT("Decision trace tick %llu matches fixed baseline"),
 			static_cast<unsigned long long>(Index + 1)), Actual[Index] == Expected[Index]);
 	}
-	TestTrue(TEXT("Owner destruction unregisters the traced agent"), Agent->GetOwner()->Destroy());
+	TestTrue(TEXT("Explicit owner removal unregisters the traced agent"), Agent->Remove());
 	World.Step();
 	TestEqual(TEXT("Removed agent produces no request or output at tick eight"), World.Host().GetUtilityFrame().Requests, 0U);
 	TestEqual(TEXT("Removal preserves fixed-step progress"), World.Host().GetUtilityFrame().Tick, FUtilityTick{8});

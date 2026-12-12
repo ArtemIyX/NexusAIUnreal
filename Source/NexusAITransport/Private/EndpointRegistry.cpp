@@ -67,6 +67,23 @@ FProducerPort::FProducerPort(RuntimeSupport::TShared<FPairState> InState, bool b
 FConsumerPort::FConsumerPort(RuntimeSupport::TShared<FPairState> InState, bool bInForward) noexcept
 	: State(std::move(InState)), bForward(bInForward) {}
 
+ETransportStatus FProducerPort::Describe(FProducerPortDescription& Out) const noexcept
+{
+	if (!State)
+	{
+		return ETransportStatus::NotPrepared;
+	}
+	FProducerPortDescription Description;
+	Description.Pair = State->Handle;
+	Description.Source = bForward ? State->A : State->B;
+	Description.Destination = bForward ? State->B : State->A;
+	Description.PayloadLimit = State->PayloadLimit;
+	Description.bSnapshotsEnabled = (bForward ? State->ForwardSnapshots : State->ReverseSnapshots)
+		.Describe(Description.Snapshots) == ETransportStatus::Success;
+	Out = Description;
+	return ETransportStatus::Success;
+}
+
 ETransportStatus FProducerPort::TrySend(std::uint32_t Schema, std::span<const std::byte> Payload) noexcept
 {
 	if (!State)
@@ -453,6 +470,7 @@ ETransportStatus FEndpointRegistry::Connect(FEndpointHandle A, FEndpointHandle B
 			return Reverse;
 		}
 	}
+	Pair.Anchor->Handle = {Identity, PairEpoch + 1, static_cast<std::uint32_t>(Free)};
 	Pair.Anchor->A = A;
 	Pair.Anchor->B = B;
 	FDuplexPort CandidateA{FProducerPort(Pair.Anchor, true), FConsumerPort(Pair.Anchor, false)};

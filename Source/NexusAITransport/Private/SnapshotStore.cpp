@@ -58,6 +58,16 @@ ETransportStatus FSnapshotStore::Measure(const FSnapshotConfig& Config, FChannel
 	return ETransportStatus::Success;
 }
 
+ETransportStatus FSnapshotStore::Describe(FSnapshotConfig& Out) const noexcept
+{
+	if (!State)
+	{
+		return ETransportStatus::NotPrepared;
+	}
+	Out = State->Config;
+	return ETransportStatus::Success;
+}
+
 bool FSnapshotStore::HasExternalReferences() const noexcept { return State && !State.IsUnique(); }
 
 ETransportStatus FSnapshotStore::Prepare(const FSnapshotConfig& Config) noexcept

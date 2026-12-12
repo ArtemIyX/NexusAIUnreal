@@ -4,6 +4,7 @@
 #include "AIRuntime/RuntimeUtilityReplay.h"
 #include "AIRuntime/RuntimeUtilityProtocol.h"
 #include "RuntimeUtilityCatalogState.h"
+#include "RuntimeUtilityCaptureState.h"
 #include "AIRuntime/RuntimeStage.h"
 #include "Utility/UtilityAgentKernel.h"
 #include "Utility/UtilityRuntimeEvaluator.h"
@@ -46,6 +47,13 @@ struct FRuntimeUtilitySlot
 	FUtilityDecisionRecord LastDecision;
 };
 
+struct FRuntimeUtilityCommandReply
+{
+	FUtilityCommandReply Reply;
+	std::uint32_t CaptureOffset = 0;
+	std::uint16_t CaptureLength = 0;
+};
+
 struct FRuntimeUtilityState
 {
 	[[nodiscard]] static ERuntimeStatus Measure(const FRuntimeConfig& Config, std::uint64_t Budget, std::uint64_t& Out) noexcept;
@@ -68,7 +76,8 @@ struct FRuntimeUtilityState
 	RuntimeSupport::FBuffer<FRuntimeUtilitySlot> Slots;
 	RuntimeSupport::FBuffer<FUtilityDecisionRecord> History;
 	RuntimeSupport::FBuffer<std::size_t> Indices;
-	RuntimeSupport::FBuffer<FUtilityCommandReply> CommandReplies;
+	RuntimeSupport::FBuffer<FRuntimeUtilityCommandReply> CommandReplies;
+	RuntimeSupport::TUnique<FRuntimeUtilityCaptureState> Captures;
 	RuntimeSupport::FBuffer<Scheduler::FSchedulerRequest> Requests;
 	RuntimeSupport::FBuffer<Scheduler::FSchedulerDecision> Decisions;
 	Utility::FUtilityRuntimeEvaluator Evaluator;

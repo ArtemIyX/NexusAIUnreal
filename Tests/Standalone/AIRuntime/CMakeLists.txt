@@ -16,7 +16,9 @@ add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${ru
     "${runtime}/Private/RuntimeWorker.cpp" "${runtime}/Private/RuntimeShutdown.cpp"
     "${runtime}/Private/RuntimeAgents.cpp" "${runtime}/Private/RuntimeUtility.cpp"
     "${runtime}/Private/RuntimeUtilityProtocol.cpp" "${runtime}/Private/RuntimeUtilityCatalogState.cpp"
-    "${runtime}/Private/RuntimeUtilityCommands.cpp")
+    "${runtime}/Private/RuntimeUtilityCommands.cpp" "${runtime}/Private/RuntimeUtilityCapture.cpp"
+    "${runtime}/Private/UtilityClientSession.cpp" "${runtime}/Private/UtilityClientCommands.cpp"
+    "${runtime}/Private/UtilityClientReplies.cpp" "${runtime}/Private/UtilityClientCapture.cpp")
 if(WIN32)
     target_sources(NexusAIRuntime PRIVATE "${runtime}/Private/RuntimeWorkerPlatformWindows.cpp")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -110,7 +112,7 @@ if(BUILD_TESTING)
     nexus_link_scheduler(RuntimeUtilityEndpointTest PRIVATE)
     target_include_directories(RuntimeUtilityEndpointTest PRIVATE "${runtime}/Private")
     nexus_compile_without_exceptions(RuntimeUtilityEndpointTest)
-    foreach(utility_endpoint_case visibility close accounting large hot cutoff recordworker)
+    foreach(utility_endpoint_case visibility close accounting large hot cutoff recordworker capture capturetick capturetokens capturequota capturecapacity capturereplay capturenohold capturehot capturepressure capturelarge captureclose)
         add_test(NAME RuntimeUtilityEndpoint_${utility_endpoint_case} COMMAND RuntimeUtilityEndpointTest ${utility_endpoint_case})
         set_tests_properties(RuntimeUtilityEndpoint_${utility_endpoint_case} PROPERTIES TIMEOUT 30)
     endforeach()

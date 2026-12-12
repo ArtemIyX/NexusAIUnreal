@@ -1,123 +1,298 @@
 #include "Utility/NexusUtilityAgentComponent.h"
 
-#include "UtilityAgentState.h"
 #include "Utility/NexusUtilityProfile.h"
-#include "Utility/NexusUtilityWorldSubsystem.h"
+#include "Utility/Profile/UtilityProfileLimits.h"
+#include "Runtime/NexusAIWorldSubsystem.h"
+#include "Engine/World.h"
+#if !UE_BUILD_SHIPPING
+#include "Runtime/UtilityPackageSmoke.h"
+#endif
+
+#include <array>
 
 DEFINE_LOG_CATEGORY_STATIC(LogNexusUtilityAgent, Log, All);
 
-UNexusUtilityAgentComponent::UNexusUtilityAgentComponent() = default;
+namespace
+{
+bool IsAccepted(Nexus::Utility::FUtilityClientResult Result)
+{
+	return Result.Status == Nexus::Utility::EUtilityClientStatus::Ready
+		|| Result.Status == Nexus::Utility::EUtilityClientStatus::Queued;
+}
+}
+
+UNexusUtilityAgentComponent::UNexusUtilityAgentComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+}
+
 UNexusUtilityAgentComponent::~UNexusUtilityAgentComponent() = default;
 
 void UNexusUtilityAgentComponent::BeginPlay()
 {
 	Super::BeginPlay();
-	using namespace Nexus::Utility;
-	UNexusUtilityWorldSubsystem* WorldHost = GetWorld() ? GetWorld()->GetSubsystem<UNexusUtilityWorldSubsystem>() : nullptr;
-	if (!IsValid(Profile.Get()) || !WorldHost)
+	if (!IsInGameThread())
 	{
-		UE_LOG(LogNexusUtilityAgent, Error, TEXT("%s needs a Utility profile and a game world scheduler"), *GetPathName());
+		UE_LOG(LogNexusUtilityAgent, Error, TEXT("Utility component BeginPlay requires the game-thread external client"));
 		return;
 	}
-	FUtilityRuntimeProfileLease Revision = Profile->AcquireRevision();
-	if (!Revision)
+	UNexusAIWorldSubsystem* WorldHost = GetWorld() ? GetWorld()->GetSubsystem<UNexusAIWorldSubsystem>() : nullptr;
+	Session = WorldHost ? WorldHost->GetClientSession()
+		: Nexus::RuntimeSupport::TShared<Nexus::Utility::FUtilityClientSession>{};
+	if (!Session)
 	{
-		UE_LOG(LogNexusUtilityAgent, Error, TEXT("%s has no valid cooked Utility revision"), *GetPathName());
+		UE_LOG(LogNexusUtilityAgent, Error, TEXT("%s cannot acquire a Utility client session"), *GetPathName());
 		return;
 	}
-	State = Nexus::RuntimeSupport::TryMakeShared<FUtilityAgentState>();
-	if (!State || !State->Start(*Revision, HfsmBindings) || !WorldHost->RegisterAgent(*this))
-	{
-		UE_LOG(LogNexusUtilityAgent, Error, TEXT("%s failed to register a bounded Utility agent"), *GetPathName());
-		if (State)
-		{
-			State->Hfsm.Stop();
-			State.reset();
-		}
-		return;
-	}
-	State->Active = MoveTemp(Revision);
+	RefreshExternalInputs();
 }
 
-void UNexusUtilityAgentComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+void UNexusUtilityAgentComponent::EndPlay(EEndPlayReason::Type EndPlayReason)
 {
-	if (State)
+	if (Session && Token.Generation != 0)
 	{
-		UWorld* World = GetWorld();
-		UNexusUtilityWorldSubsystem* WorldHost = World ? World->GetSubsystem<UNexusUtilityWorldSubsystem>() : nullptr;
-		if (WorldHost)
-		{
-			WorldHost->UnregisterAgent(*this);
-		}
-		State->Hfsm.Stop();
-		State.reset();
+		RecordSubmission(Session->RequestRetire(Token));
 	}
+	Session.reset();
+	Token = {};
+	DesiredCaptureGeneration = 0;
+	Mirror = {};
+	bHasSubmittedProfile = false;
+	SubmittedProfile = {};
 	Super::EndPlay(EndPlayReason);
+}
+
+void UNexusUtilityAgentComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	RefreshExternalInputs();
+	static_cast<void>(PullMirror());
+}
+
+void UNexusUtilityAgentComponent::RefreshExternalInputs()
+{
+	using namespace Nexus::Utility;
+	if (!IsInGameThread() || !Session)
+	{
+		return;
+	}
+	const FUtilityRuntimeProfileLease Revision = IsValid(Profile.Get()) ? Profile->AcquireRevision() : FUtilityRuntimeProfileLease{};
+	if (IsValid(Profile.Get()) && !Revision)
+	{
+		RecordSubmission({EUtilityClientStatus::InvalidInput});
+		return;
+	}
+	const Nexus::AIRuntime::FUtilityRevisionKey Key = Revision
+		? Nexus::AIRuntime::FUtilityRevisionKey{Revision->GetCooked().GetSettings().Id, Revision->GetCooked().GetRevision()}
+		: Nexus::AIRuntime::FUtilityRevisionKey{};
+	if (Token.Generation == 0)
+	{
+		if (!Revision || HfsmBindings.Num() > static_cast<int32>(FUtilityProfileLimits::MaxOptions))
+		{
+			RecordSubmission({EUtilityClientStatus::InvalidInput});
+			return;
+		}
+		std::array<std::uint32_t, FUtilityProfileLimits::MaxOptions> Bindings;
+		std::size_t Count = 0;
+		for (int32 Binding : HfsmBindings)
+		{
+			if (Binding <= 0)
+			{
+				RecordSubmission({EUtilityClientStatus::InvalidInput});
+				return;
+			}
+			Bindings[Count++] = static_cast<std::uint32_t>(Binding);
+		}
+		const auto Result = Session->TryRegister({Revision, std::span{Bindings}.first(Count), bUseFarCadence}, Token);
+		RecordSubmission(Result);
+		if (!IsAccepted(Result))
+		{
+			return;
+		}
+		SubmittedProfile = Key;
+		bHasSubmittedProfile = true;
+		bSubmittedFar = bUseFarCadence;
+	}
+	if (!bHasSubmittedProfile || !(SubmittedProfile == Key))
+	{
+		const auto Result = Session->TrySelectProfile(Token, Revision);
+		RecordSubmission(Result);
+		if (IsAccepted(Result))
+		{
+			SubmittedProfile = Key;
+			bHasSubmittedProfile = true;
+		}
+	}
+	if (bSubmittedFar != bUseFarCadence)
+	{
+		const auto Result = Session->TrySetFar(Token, bUseFarCadence);
+		RecordSubmission(Result);
+		if (IsAccepted(Result))
+		{
+			bSubmittedFar = bUseFarCadence;
+		}
+	}
+}
+
+void UNexusUtilityAgentComponent::RecordSubmission(Nexus::Utility::FUtilityClientResult Result)
+{
+	using namespace Nexus::Utility;
+	LastSubmission = Result;
+	if (IsAccepted(Result))
+	{
+		ReportedRejection = EUtilityClientStatus::Ready;
+	}
+	else if (Result.Status != ReportedRejection)
+	{
+		ReportedRejection = Result.Status;
+		UE_LOG(LogNexusUtilityAgent, Warning, TEXT("%s rejected Utility client input: status %u"),
+			*GetPathName(), static_cast<unsigned>(Result.Status));
+	}
+}
+
+Nexus::Utility::FUtilityProfileError UNexusUtilityAgentComponent::SubmissionError(Nexus::Utility::FUtilityClientResult Result)
+{
+	using namespace Nexus::Utility;
+	RecordSubmission(Result);
+	if (IsAccepted(Result))
+	{
+		return {};
+	}
+	return {Result.Status == EUtilityClientStatus::Full ? EUtilityProfileStatus::CountLimit
+		: Result.Status == EUtilityClientStatus::AllocationFailure ? EUtilityProfileStatus::AllocationFailure
+		: EUtilityProfileStatus::InvalidLayout};
 }
 
 Nexus::Utility::FUtilityProfileError UNexusUtilityAgentComponent::SetOwnBodyFacts(
 	std::span<const Nexus::Utility::FUtilityFactSample> Samples, bool bWake)
 {
 	using namespace Nexus::Utility;
-	if (!IsInGameThread() || !State || !State->Active)
+	if (!IsInGameThread())
 	{
+		UE_LOG(LogNexusUtilityAgent, Warning, TEXT("Utility facts require the game-thread external client"));
 		return {EUtilityProfileStatus::InvalidLayout};
 	}
-	const FUtilityRuntimeProfileLease Revision = State->SelectInputProfile(Profile.Get());
-	return State->SetFacts(*Revision, Samples, bWake);
+	if (!Session)
+	{
+		return SubmissionError({EUtilityClientStatus::NotPrepared});
+	}
+	if (Samples.size() > FUtilityProfileLimits::MaxFacts)
+	{
+		RecordSubmission({EUtilityClientStatus::InvalidInput});
+		return {EUtilityProfileStatus::CountLimit};
+	}
+	for (const FUtilityFactSample& Sample : Samples)
+	{
+		if (Sample.Source != EUtilityFactSource::OwnBody && Sample.Source != EUtilityFactSource::Personality)
+		{
+			RecordSubmission({EUtilityClientStatus::InvalidInput});
+			return {EUtilityProfileStatus::InvalidFact, Sample.Id};
+		}
+	}
+	RefreshExternalInputs();
+	return SubmissionError(Session->TrySetFacts(Token, Samples, bWake));
 }
 
 Nexus::Utility::FUtilityProfileError UNexusUtilityAgentComponent::PublishTargets(
 	std::uint64_t Sequence, std::span<const Nexus::Utility::FUtilityTargetSample> Targets)
 {
 	using namespace Nexus::Utility;
-	if (!IsInGameThread() || !State || !State->Active)
+	if (!IsInGameThread())
 	{
+		UE_LOG(LogNexusUtilityAgent, Warning, TEXT("Utility targets require the game-thread external client"));
 		return {EUtilityProfileStatus::InvalidLayout};
 	}
-	const FUtilityRuntimeProfileLease Revision = State->SelectInputProfile(Profile.Get());
-	return State->SetTargets(*Revision, Sequence, Targets);
+	if (!Session)
+	{
+		return SubmissionError({EUtilityClientStatus::NotPrepared});
+	}
+	if (Targets.size() > Nexus::AIRuntime::UtilityProtocolMaxTargets)
+	{
+		RecordSubmission({EUtilityClientStatus::InvalidInput});
+		return {EUtilityProfileStatus::CountLimit};
+	}
+	for (const FUtilityTargetSample& Target : Targets)
+	{
+		if (Target.Facts.size() > FUtilityProfileLimits::MaxFacts)
+		{
+			RecordSubmission({EUtilityClientStatus::InvalidInput});
+			return {EUtilityProfileStatus::CountLimit};
+		}
+		for (const FUtilityFactSample& Sample : Target.Facts)
+		{
+			if (Sample.Source != EUtilityFactSource::SanitizedTarget)
+			{
+				RecordSubmission({EUtilityClientStatus::InvalidInput});
+				return {EUtilityProfileStatus::InvalidFact, Sample.Id};
+			}
+		}
+	}
+	RefreshExternalInputs();
+	return SubmissionError(Session->TrySetTargets(Token, Sequence, Targets));
 }
 
 void UNexusUtilityAgentComponent::WakeUtility()
 {
-	if (IsInGameThread() && State && State->Active)
+	if (!IsInGameThread())
 	{
-		State->bWantsWake = true;
+		UE_LOG(LogNexusUtilityAgent, Warning, TEXT("Utility wake requires the game-thread external client"));
+		return;
 	}
+	RecordSubmission(Session ? Session->TryWake(Token)
+		: Nexus::Utility::FUtilityClientResult{Nexus::Utility::EUtilityClientStatus::NotPrepared});
 }
 
 void UNexusUtilityAgentComponent::CompleteUtilityOption()
 {
-	if (IsInGameThread() && State && State->Active && GetWorld())
+	if (!IsInGameThread())
 	{
-		const UNexusUtilityWorldSubsystem* WorldHost = GetWorld()->GetSubsystem<UNexusUtilityWorldSubsystem>();
-		if (WorldHost)
+		UE_LOG(LogNexusUtilityAgent, Warning, TEXT("Utility completion requires the game-thread external client"));
+		return;
+	}
+	RecordSubmission(Session ? Session->TryComplete(Token)
+		: Nexus::Utility::FUtilityClientResult{Nexus::Utility::EUtilityClientStatus::NotPrepared});
+}
+
+bool UNexusUtilityAgentComponent::PullMirror() const
+{
+	if (!IsInGameThread() || !Session)
+	{
+		return false;
+	}
+	Nexus::Utility::FUtilityClientMirror Candidate;
+	if (Session->ReadMirror(Token, Candidate).Status != Nexus::Utility::EUtilityClientStatus::Ready)
+	{
+		return false;
+	}
+	Mirror = Candidate;
+	if (Mirror.LastUserOperation != ReportedUserOperation)
+	{
+		ReportedUserOperation = Mirror.LastUserOperation;
+		if (Mirror.LastUserStatus != Nexus::AIRuntime::ERuntimeStatus::Ready)
 		{
-			State->Complete(WorldHost->GetUtilityFrame().Tick);
+			UE_LOG(LogNexusUtilityAgent, Warning, TEXT("%s Utility operation %llu failed asynchronously: status %u, detail %u"),
+				*GetPathName(), static_cast<unsigned long long>(Mirror.LastUserOperation),
+				static_cast<unsigned>(Mirror.LastUserStatus), static_cast<unsigned>(Mirror.LastUserDetail.Status));
 		}
 	}
+#if !UE_BUILD_SHIPPING
+	Nexus::AIRuntime::ObserveUtilityPackageSmoke(Mirror.Observation);
+#endif
+	return true;
 }
 
 Nexus::Utility::FUtilityAgentObservation UNexusUtilityAgentComponent::GetUtilityObservation() const
 {
-	return IsInGameThread() && State && State->Active ? State->Hfsm.Observation : Nexus::Utility::FUtilityAgentObservation{};
+	return PullMirror() ? Mirror.Observation : Nexus::Utility::FUtilityAgentObservation{};
 }
 
-bool UNexusUtilityAgentComponent::HasWake(Nexus::Utility::FUtilityTick Tick) const
+FNexusUtilityClientHandle UNexusUtilityAgentComponent::GetUtilityClientHandle() const
 {
-	using namespace Nexus::Utility;
-	if (!State || !State->Active)
-	{
-		return false;
-	}
-	if (State->bWantsWake || State->IsTargetLost(Tick))
-	{
-		return true;
-	}
-	const FUtilityRuntimeProfileLease Preferred = IsValid(Profile.Get()) ? Profile->AcquireRevision() : FUtilityRuntimeProfileLease{};
-	return Preferred && Preferred.get() != State->Active.get()
-		&& Preferred->GetCooked().GetRevision() != State->UnsupportedRevision
-		&& Preferred->GetCooked().GetRevision() != State->SuppressedRemovalWake
-		&& !Preferred->GetCooked().FindOption(State->Hfsm.Observation.Choice.Identity.Option);
+	return IsInGameThread() ? FNexusUtilityClientHandle{Session, Token} : FNexusUtilityClientHandle{};
+}
+
+Nexus::Utility::FUtilityClientResult UNexusUtilityAgentComponent::GetLastUtilitySubmission() const
+{
+	return IsInGameThread() ? LastSubmission
+		: Nexus::Utility::FUtilityClientResult{Nexus::Utility::EUtilityClientStatus::InvalidInput};
 }

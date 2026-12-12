@@ -15,26 +15,37 @@ bool FUtilityEditorRetiredCaptureTest::RunTest(const FString&)
 	using FFixture = FUtilityFixtureVerification;
 	UNexusUtilityProfile& Profile = *NewObject<UNexusUtilityProfile>();
 	FFixture::AuthorProfile(Profile);
-	Profile.Options[0].CooldownTicks = 10;
+	Profile.Options[0].CooldownTicks = 10000;
 	FUtilityWorldFixture World;
 	if (!TestFalse(TEXT("Initial profile publishes"), static_cast<bool>(Profile.RecookAuthoring()))
 		|| !TestTrue(TEXT("World starts"), World.Start()))
 	{
 		return false;
 	}
-	UNexusUtilityAgentComponent* Agent = World.Spawn(Profile);
+	UNexusUtilityAgentComponent* Agent = World.Spawn(Profile, true);
 	if (!TestNotNull(TEXT("Agent registers"), Agent))
 	{
 		return false;
 	}
+	if (!TestTrue(TEXT("Agent registration completes asynchronously"), World.AwaitRegistered(*Agent)))
+	{
+		return false;
+	}
 	Agent->WakeUtility();
-	World.Step();
+	if (!TestTrue(TEXT("Initial admitted decision arrives through endpoints"), World.AwaitEvaluation(*Agent, 0, 0, FFixture::Heal)))
+	{
+		return false;
+	}
 	if (!TestTrue(TEXT("Initial active option is Heal"), Agent->GetUtilityObservation().Choice.Identity.Option == FFixture::Heal))
 	{
 		return false;
 	}
+	const std::uint64_t BeforeComplete = Agent->GetUtilityObservation().EvaluationCount;
 	Agent->CompleteUtilityOption();
-	World.Step();
+	if (!TestTrue(TEXT("Completion reaches the runtime"), World.AwaitEvaluation(*Agent, BeforeComplete, 0, FFixture::Rest)))
+	{
+		return false;
+	}
 	if (!TestTrue(TEXT("Rest becomes active while Heal is cooling down"),
 		Agent->GetUtilityObservation().Choice.Identity.Option == FFixture::Rest))
 	{
@@ -43,12 +54,15 @@ bool FUtilityEditorRetiredCaptureTest::RunTest(const FString&)
 
 	Profile.Options[0].CooldownTicks = 0;
 	if (!TestFalse(TEXT("Recook disables future Heal cooldowns"), static_cast<bool>(Profile.RecookAuthoring()))
-		|| !TestTrue(TEXT("Record with Heal's existing deadline"), Agent->RequestUtilityCapture()))
+		|| !TestTrue(TEXT("Record with Heal's existing deadline"), World.ArmCaptureOnRevision(*Agent)))
 	{
 		return false;
 	}
 	Agent->WakeUtility();
-	World.Step();
+	if (!TestTrue(TEXT("Capture completes through endpoint I/O"), World.AwaitCapture(*Agent)))
+	{
+		return false;
+	}
 	FUtilityEditorSession Session;
 	FNexusUtilityDecisionFixture Draft;
 	Draft.Id = 1;
@@ -74,12 +88,15 @@ bool FUtilityEditorRetiredCaptureTest::RunTest(const FString&)
 	Profile.Options.RemoveAt(2);
 	Profile.Options.RemoveAt(0);
 	if (!TestFalse(TEXT("Recook removes the active and cooling options"), static_cast<bool>(Profile.RecookAuthoring()))
-		|| !TestTrue(TEXT("Record the first decision on the new revision"), Agent->RequestUtilityCapture()))
+		|| !TestTrue(TEXT("Record the first decision on the new revision"), World.ArmCaptureOnRevision(*Agent)))
 	{
 		return false;
 	}
 	Agent->WakeUtility();
-	World.Step();
+	if (!TestTrue(TEXT("Capture completes through endpoint I/O"), World.AwaitCapture(*Agent)))
+	{
+		return false;
+	}
 	if (!TestTrue(TEXT("The newly admitted frame can be frozen"), Session.Freeze(*Agent)))
 	{
 		return false;

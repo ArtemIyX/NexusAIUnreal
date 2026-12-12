@@ -155,6 +155,9 @@ FAdmissionCredit FOwnedRequest::TakeAdmissionCredit() noexcept
 	return Credit;
 }
 FRequestBinding FRequestProducer::GetBinding() const noexcept { return State ? State->Binding : FRequestBinding{}; }
+FRequestLimits FRequestProducer::GetLimits() const noexcept { return State ? State->Limits : FRequestLimits{}; }
+FRequestBinding FReplyConsumer::GetBinding() const noexcept { return State ? State->Binding : FRequestBinding{}; }
+FRequestLimits FReplyConsumer::GetLimits() const noexcept { return State ? State->Limits : FRequestLimits{}; }
 void FRequestProducer::RequestClose() noexcept { if (State) { CloseRequestIngress(*State); } }
 ETransportStatus FRequestProducer::TryRequest(const FRequestSubmission& Submission,
 	const FSnapshotLease* Snapshot, FRequestTicket& Out) noexcept

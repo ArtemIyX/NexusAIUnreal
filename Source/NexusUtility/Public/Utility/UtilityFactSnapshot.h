@@ -28,6 +28,7 @@ public:
 
 private:
 	friend class FUtilityRuntimeProfile;
+	friend class FUtilityDecisionCaptureCodec;
 
 	std::array<std::optional<double>, FUtilityProfileLimits::MaxFacts> Values;
 	std::array<bool, FUtilityProfileLimits::MaxFacts> bIsExplicit{};

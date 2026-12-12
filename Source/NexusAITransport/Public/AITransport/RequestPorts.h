@@ -94,6 +94,7 @@ public:
 	[[nodiscard]] ETransportStatus TryCancel(FRequestTicket Ticket) noexcept;
 	void RequestClose() noexcept;
 	[[nodiscard]] FRequestBinding GetBinding() const noexcept;
+	[[nodiscard]] FRequestLimits GetLimits() const noexcept;
 private:
 	friend class FRequestChannel;
 	RuntimeSupport::TShared<FRequestState> State;
@@ -107,6 +108,8 @@ public:
 	FReplyConsumer& operator=(FReplyConsumer&&) noexcept = default;
 	FReplyConsumer(const FReplyConsumer&) = delete;
 	FReplyConsumer& operator=(const FReplyConsumer&) = delete;
+	[[nodiscard]] FRequestBinding GetBinding() const noexcept;
+	[[nodiscard]] FRequestLimits GetLimits() const noexcept;
 	[[nodiscard]] ETransportStatus TryReceive(FRequestReply& Out) noexcept;
 private:
 	friend class FRequestChannel;

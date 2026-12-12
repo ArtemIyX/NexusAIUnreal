@@ -13,17 +13,18 @@ namespace Nexus::AIRuntime::Tests
 namespace
 {
 constexpr double PIEWatchdogSeconds = 15.0;
-constexpr std::array<std::byte, 2> SnapshotBytes{std::byte{5}, std::byte{9}};
 
 struct FRuntimePIEState
 {
 	RuntimeSupport::TShared<FUnrealRuntimeHost> FirstHost;
-	RuntimeSupport::TShared<FUnrealRuntimeClientEndpoint> FirstClient;
-	AITransport::FSnapshotLease FirstLease;
+	RuntimeSupport::TShared<Utility::FUtilityClientSession> FirstClient;
+	FUtilityCaptureArtifact FirstCapture;
+	Utility::FUtilityClientToken FirstToken;
 	RuntimeSupport::TShared<FUnrealRuntimeHost> SecondHost;
-	RuntimeSupport::TShared<FUnrealRuntimeClientEndpoint> SecondClient;
-	AITransport::FSnapshotLease SecondLease;
-	std::uint64_t FirstRegistry = 0;
+	RuntimeSupport::TShared<Utility::FUtilityClientSession> SecondClient;
+	FUtilityCaptureArtifact SecondCapture;
+	Utility::FUtilityClientToken SecondToken;
+	std::uint64_t FirstSession = 0;
 	bool bFailed = false;
 };
 
@@ -50,7 +51,7 @@ public:
 			if (Subsystem)
 			{
 				auto Host = Subsystem->GetHostHandle();
-				auto Client = Subsystem->GetClientEndpoint();
+				auto Client = Subsystem->GetClientSession();
 				FRuntimeWorkerObservation Observation;
 				if (Host && Client && Host->TryObserve(Observation) == ERuntimeWorkerStatus::Ready
 					&& Observation.Runtime.Clock.Tick > 0)
@@ -65,10 +66,10 @@ public:
 							State->bFailed = true;
 							return true;
 						}
-						AITransport::FSnapshotLease Lease;
-						if (!Test.TestTrue(TEXT("Actual PIE client retains a small immutable snapshot"),
-							Client->Data.Send.TryPublishSnapshot(9, 1, SnapshotBytes) == AITransport::ETransportStatus::Success
-							&& Client->Data.Send.TryAcquirePublishedSnapshot(Lease) == AITransport::ETransportStatus::Success))
+						FUtilityCaptureArtifact Capture;
+						Utility::FUtilityClientToken Token;
+						if (!Test.TestTrue(TEXT("Actual PIE session retains a self-contained Utility capture"),
+							CaptureRuntimeClient(Client, Token, Capture)))
 						{
 							State->bFailed = true;
 							return true;
@@ -76,21 +77,23 @@ public:
 						if (bRestart)
 						{
 							if (!Test.TestTrue(TEXT("PIE restart publishes a fresh endpoint generation"),
-								Client->Requests.GetBinding().Pair.Registry != State->FirstRegistry))
+								Token.Session != State->FirstSession))
 							{
 								State->bFailed = true;
 								return true;
 							}
 							State->SecondHost = Host;
 							State->SecondClient = Client;
-							State->SecondLease = std::move(Lease);
+							State->SecondCapture = std::move(Capture);
+							State->SecondToken = Token;
 						}
 						else
 						{
-							State->FirstRegistry = Client->Requests.GetBinding().Pair.Registry;
+							State->FirstSession = Token.Session;
 							State->FirstHost = Host;
 							State->FirstClient = Client;
-							State->FirstLease = std::move(Lease);
+							State->FirstCapture = std::move(Capture);
+							State->FirstToken = Token;
 						}
 						bChecked = true;
 						if (!Test.TestTrue(TEXT("PIE host accepts pause before editor teardown"),
@@ -143,26 +146,25 @@ public:
 		{
 			auto Host = bFinal ? State->SecondHost : State->FirstHost;
 			auto Client = bFinal ? State->SecondClient : State->FirstClient;
-			auto& Lease = bFinal ? State->SecondLease : State->FirstLease;
+			auto& Capture = bFinal ? State->SecondCapture : State->FirstCapture;
+			const auto Token = bFinal ? State->SecondToken : State->FirstToken;
 			if (Host && Client)
 			{
 				FRuntimeWorkerObservation Observation;
-				AITransport::FRequestTicket Ticket;
-				Test.TestTrue(TEXT("Actual PIE end retains joined readout and closes old external ports"),
+				Test.TestTrue(TEXT("Actual PIE end joins host, closes local session and retains owned capture"),
 					ObserveRuntimeHost(Host, Observation) && Observation.bJoined
 					&& Observation.Runtime.Lifecycle == ERuntimeLifecycle::Stopped
-					&& Client->Requests.TryRequest({1, 0, 77, 9, SnapshotBytes}, nullptr, Ticket) == AITransport::ETransportStatus::Closed
-					&& Client->Data.Send.TrySend(9, SnapshotBytes) == AITransport::ETransportStatus::Closed
-					&& Lease.IsValid() && Lease.GetBytes()[1] == SnapshotBytes[1]);
+					&& Client->TryWake(Token).Status == Utility::EUtilityClientStatus::Closed
+					&& Capture.DecisionInputs.Profile && Capture.DecisionInputs.Tick == Capture.PostDecision.Observation.LastEvaluation);
 			}
 			Host.reset();
 			Client.reset();
 			if (bFinal)
 			{
 				Test.TestTrue(TEXT("Retained first PIE host is released on a non-game management thread"),
-					ReleaseRuntimeHandlesOffGameThread(State->FirstHost, State->FirstClient, State->FirstLease));
+					ReleaseRuntimeHandlesOffGameThread(State->FirstHost, State->FirstClient, State->FirstCapture));
 				Test.TestTrue(TEXT("Retained restarted PIE host is released on a non-game management thread"),
-					ReleaseRuntimeHandlesOffGameThread(State->SecondHost, State->SecondClient, State->SecondLease));
+					ReleaseRuntimeHandlesOffGameThread(State->SecondHost, State->SecondClient, State->SecondCapture));
 			}
 			return true;
 		}

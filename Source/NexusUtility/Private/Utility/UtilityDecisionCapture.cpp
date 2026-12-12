@@ -1,6 +1,5 @@
 #include "Utility/UtilityDecisionCapture.h"
 
-#if WITH_EDITOR
 #include <algorithm>
 
 namespace Nexus::Utility
@@ -33,4 +32,3 @@ void FUtilityDecisionCapture::Record(const FUtilityRuntimeProfileLease& Revision
 	Result = Evaluated;
 }
 }
-#endif

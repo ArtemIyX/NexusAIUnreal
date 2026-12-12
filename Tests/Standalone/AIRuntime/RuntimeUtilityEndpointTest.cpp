@@ -20,6 +20,8 @@ struct FRuntimeAgentTestAccess
 	static void Arm(FRuntimeInstance& Instance) noexcept { Instance.State->TestCutoffGate.store(1, std::memory_order_release); }
 	static bool Reached(const FRuntimeInstance& Instance) noexcept { return Instance.State->TestCutoffGate.load(std::memory_order_acquire) == 2; }
 	static void Release(FRuntimeInstance& Instance) noexcept { Instance.State->TestCutoffGate.store(3, std::memory_order_release); }
+	static std::uint64_t CaptureOrdinal(const FRuntimeInstance& Instance) noexcept { return Instance.State->Utility->Captures->NextOrdinal; }
+	static void ExhaustCapture(FRuntimeInstance& Instance) noexcept { Instance.State->Utility->Captures->NextOrdinal = UINT64_MAX; }
 	static const Utility::FUtilityRuntimeProfile* Preferred(const FRuntimeInstance& Instance, FAgentHandle Handle) noexcept
 	{
 		return Instance.State->Utility->Slots[Handle.Slot].Preferred.get();
@@ -58,11 +60,11 @@ struct FSource
 	bool Prepare(const FRuntimeConfig& Config, std::uint64_t Id = 41, std::uint64_t Connection = 3, std::size_t ReplyBytes = UtilityProtocolReplyBytes)
 	{
 		FRequestLimits Limits; Limits.MaxOutstanding = 4; Limits.RequestQueueSlots = 4; Limits.CancelQueueSlots = 4;
-		Limits.MaxRequestBytes = 4096; Limits.MaxReplyBytes = ReplyBytes; Limits.MaxSnapshotBytes = UtilityProtocolMaxProfileBytes;
+		Limits.MaxRequestBytes = 4096; Limits.MaxReplyBytes = ReplyBytes; Limits.MaxSnapshotBytes = Config.Admission.MaxSnapshotBytes;
 		Limits.TraceRecords = Config.Admission.TraceRecordsPerStream; Limits.InputSnapshotClones = 0;
 		return Channel.Prepare(Limits, {9, Connection, 0}, {9, Id, 2}, {9, 99, 1}) == ETransportStatus::Success
 			&& Channel.OpenRoles(Producer, Replies, Reader, Writer) == ETransportStatus::Success
-			&& Snapshots.Prepare({4, UtilityProtocolMaxProfileBytes, 16, 2 * 1024 * 1024}) == ETransportStatus::Success;
+			&& Snapshots.Prepare({4, Config.Admission.MaxSnapshotBytes, 16, 2 * 1024 * 1024}) == ETransportStatus::Success;
 	}
 	bool Attach(FRuntimeInstance& Runtime, FRuntimeOwner Owner)
 	{
@@ -500,6 +502,436 @@ bool NativeRecording()
 	REQUIRE(Worker.Reset() == ERuntimeWorkerStatus::Ready);
 	return true;
 }
+bool PopCapture(FSource& Source, FUtilityCommandReply& Out, std::span<std::byte> Chunk)
+{
+	FRequestReply Wire;
+	FUtilityCommandReply Candidate;
+	if (Source.Replies.TryReceive(Wire) != ETransportStatus::Success || Wire.Completion.Outcome != ERequestOutcome::Completed
+		|| DecodeUtilityReply(Wire.GetPayload(), Candidate) != ERuntimeStatus::Ready || Candidate.Capture.Chunk.size() > Chunk.size()) { return false; }
+	const auto Count = Candidate.Capture.Chunk.size();
+	std::copy(Candidate.Capture.Chunk.begin(), Candidate.Capture.Chunk.end(), Chunk.begin());
+	Candidate.Capture.Chunk = Chunk.first(Count);
+	Out = Candidate;
+	return true;
+}
+FUtilityCommandView CaptureCommand(EUtilityCommand Kind, std::uint64_t Generation = 0, std::uint32_t Offset = 0, std::uint16_t Length = 128)
+{
+	FUtilityCommandView Command;
+	Command.Kind = Kind; Command.LogicalId = 10; Command.Incarnation = 1; Command.CaptureGeneration = Generation;
+	Command.CaptureOffset = Offset; Command.CaptureLength = Length;
+	return Command;
+}
+bool CaptureCadence()
+{
+	auto Settings = Config(); Settings.Admission.TraceRecordsPerStream = 0; Settings.Admission.MaxReplyBytes = 4096;
+	RuntimeSupport::FBuffer<std::byte> Assembled;
+	REQUIRE(Assembled.TryResize(MaxUtilityCaptureBytes));
+	std::size_t Total = 0;
+	auto Lease = Profile(); REQUIRE(Lease);
+	{
+		FRuntimeInstance Runtime; FRuntimeOwner Owner;
+		REQUIRE(Runtime.Prepare(Settings) == ERuntimeStatus::Ready && Runtime.Start(Owner) == ERuntimeStatus::Ready);
+		FUtilityRevisionPublisher Publisher; FUtilityRevisionKey Key;
+		REQUIRE(Runtime.AcquireUtilityPublisher(Owner, Publisher) == ERuntimeStatus::Ready && Publisher.TryPublish(Lease, Key) == EUtilityPublicationStatus::Ready);
+		FSource Source;
+		REQUIRE(Source.Prepare(Settings, 41, 3, 4096) && Source.Attach(Runtime, Owner));
+		auto Facts = CaptureCommand(EUtilityCommand::SetFacts); Facts.Facts = Body;
+		REQUIRE(Source.Send(1, Registration(Lease)) && Source.Send(2, Facts) && Step(Runtime, Owner));
+		FUtilityCommandReply Reply;
+		REQUIRE(Source.Reply(Reply) && Source.Reply(Reply) && Reply.Decision.Observation.LastEvaluation == 1);
+		REQUIRE(Source.Send(3, CaptureCommand(EUtilityCommand::ArmCapture)) && Step(Runtime, Owner) && Source.Reply(Reply)
+			&& Reply.Status == ERuntimeStatus::Ready && Reply.Capture.Generation == 1 && Reply.Capture.State == EUtilityCaptureState::Pending);
+		FAgentHandle Handle;
+		REQUIRE(Runtime.ResolveAgent(Owner, Reply.Decision.Key, Handle) == ERuntimeStatus::Ready);
+		FUtilityServiceAgentObservation Observation;
+		REQUIRE(Runtime.ReadUtilityObservation(Owner, Handle, Observation) == ERuntimeStatus::Ready && Observation.Agent.EvaluationCount == 1);
+		std::array<std::byte, MaxUtilityCaptureChunkBytes> Chunk;
+		REQUIRE(Source.Send(4, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 1)) && Step(Runtime, Owner) && PopCapture(Source, Reply, Chunk)
+			&& Reply.Capture.State == EUtilityCaptureState::Pending && Reply.Capture.Chunk.empty());
+		REQUIRE(Source.Send(5, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 1)) && Step(Runtime, Owner) && PopCapture(Source, Reply, Chunk)
+			&& Reply.Capture.State == EUtilityCaptureState::Ready && Reply.Decision.Observation.LastEvaluation == 4);
+		Total = Reply.Capture.TotalBytes;
+		REQUIRE(Total > 128 && Total <= MaxUtilityCaptureBytes);
+		std::copy(Reply.Capture.Chunk.begin(), Reply.Capture.Chunk.end(), Assembled.data());
+		std::size_t Offset = Reply.Capture.Chunk.size(); std::uint64_t Sequence = 6;
+		auto Changed = Body; Changed[0].Value = 0.75; Facts.Facts = Changed;
+		REQUIRE(Source.Send(Sequence++, Facts) && Step(Runtime, Owner) && Source.Reply(Reply));
+		while (Offset < Total)
+		{
+			REQUIRE(Source.Send(Sequence++, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 1, static_cast<std::uint32_t>(Offset)))
+				&& Step(Runtime, Owner) && PopCapture(Source, Reply, Chunk) && Reply.Status == ERuntimeStatus::Ready
+				&& Reply.Capture.Offset == Offset && Reply.Capture.TotalBytes == Total
+				&& Reply.Decision.Observation.LastEvaluation == 4 && Reply.Decision.Observation.Choice.Identity.Option == 75);
+			std::copy(Reply.Capture.Chunk.begin(), Reply.Capture.Chunk.end(), Assembled.data() + Offset);
+			Offset += Reply.Capture.Chunk.size();
+		}
+		REQUIRE(Runtime.ReadUtilityObservation(Owner, Handle, Observation) == ERuntimeStatus::Ready
+			&& Observation.Agent.LastEvaluation > 4 && Observation.Agent.Choice.Identity.Option == 99);
+		REQUIRE(Source.Send(Sequence++, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 1, 0)) && Step(Runtime, Owner) && PopCapture(Source, Reply, Chunk)
+			&& std::equal(Reply.Capture.Chunk.begin(), Reply.Capture.Chunk.end(), Assembled.data()));
+	}
+	Lease.reset();
+	FUtilityCaptureArtifact Artifact;
+	REQUIRE(!FUtilityCaptureCodec::LoadScalar({Assembled.data(), Total}, Artifact)
+		&& Artifact.DecisionInputs.Tick == 4 && Artifact.PostDecision.Observation.Choice.Identity.Option == 75
+		&& Artifact.DecisionInputs.Profile && Artifact.Token.Generation == 1);
+	auto Corrupt = Assembled[0]; Assembled[0] = std::byte{0};
+	REQUIRE(FUtilityCaptureCodec::LoadScalar({Assembled.data(), Total}, Artifact).Status == Utility::EUtilityProfileStatus::InvalidHeader
+		&& Artifact.DecisionInputs.Tick == 4);
+	Assembled[0] = Corrupt;
+	RuntimeSupport::FBuffer<std::byte> Destination;
+	REQUIRE(Destination.TryResize(Total));
+	std::fill(Destination.begin(), Destination.end(), std::byte{91});
+	std::size_t Written = 999;
+	REQUIRE(FUtilityCaptureCodec::Write(Artifact, {Destination.data(), Destination.size() - 1}, Written).Status == Utility::EUtilityProfileStatus::CountLimit
+		&& Written == 999 && std::all_of(Destination.begin(), Destination.end(), [](std::byte Value) { return Value == std::byte{91}; }));
+	REQUIRE(!FUtilityCaptureCodec::Write(Artifact, {Destination.data(), Destination.size()}, Written) && Written == Total
+		&& std::equal(Destination.begin(), Destination.end(), Assembled.data()));
+	return true;
+}
+bool CaptureSameTick()
+{
+	auto Settings = Config(); Settings.Admission.TraceRecordsPerStream = 0; Settings.Admission.MaxReplyBytes = 4096;
+	Utility::Tests::FUtilityProfileFixture Fixture; Fixture.Options[0].CooldownTicks = 9;
+	Utility::FUtilityRuntimeProfileLease Lease;
+	REQUIRE(!Utility::FUtilityRuntimeProfile::Cook(Fixture.Definition(), Lease));
+	FRuntimeInstance Runtime; FRuntimeOwner Owner;
+	REQUIRE(Runtime.Prepare(Settings) == ERuntimeStatus::Ready && Runtime.Start(Owner) == ERuntimeStatus::Ready);
+	FUtilityRevisionPublisher Publisher; FUtilityRevisionKey Key;
+	REQUIRE(Runtime.AcquireUtilityPublisher(Owner, Publisher) == ERuntimeStatus::Ready && Publisher.TryPublish(Lease, Key) == EUtilityPublicationStatus::Ready);
+	FSource Source; REQUIRE(Source.Prepare(Settings, 41, 3, 4096) && Source.Attach(Runtime, Owner));
+	auto Facts = CaptureCommand(EUtilityCommand::SetFacts); Facts.Facts = Body;
+	REQUIRE(Source.Send(1, Registration(Lease)) && Source.Send(2, Facts) && Step(Runtime, Owner));
+	FUtilityCommandReply Reply; REQUIRE(Source.Reply(Reply) && Source.Reply(Reply));
+	REQUIRE(Source.Send(3, CaptureCommand(EUtilityCommand::ArmCapture)) && Source.Send(4, CaptureCommand(EUtilityCommand::Complete))
+		&& Source.Send(5, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 1, 0, 3840)) && Step(Runtime, Owner));
+	std::array<std::byte, MaxUtilityCaptureChunkBytes> Chunk;
+	REQUIRE(Source.Reply(Reply) && Source.Reply(Reply) && PopCapture(Source, Reply, Chunk)
+		&& Reply.Capture.State == EUtilityCaptureState::Ready && Reply.Decision.Observation.LastEvaluation == 2);
+	RuntimeSupport::FBuffer<std::byte> Bytes; REQUIRE(Bytes.TryResize(Reply.Capture.TotalBytes));
+	std::copy(Reply.Capture.Chunk.begin(), Reply.Capture.Chunk.end(), Bytes.data());
+	std::size_t Offset = Reply.Capture.Chunk.size(); std::uint64_t Sequence = 6;
+	while (Offset < Bytes.size())
+	{
+		REQUIRE(Source.Send(Sequence++, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 1, static_cast<std::uint32_t>(Offset), 3840))
+			&& Step(Runtime, Owner) && PopCapture(Source, Reply, Chunk));
+		std::copy(Reply.Capture.Chunk.begin(), Reply.Capture.Chunk.end(), Bytes.data() + Offset); Offset += Reply.Capture.Chunk.size();
+	}
+	FUtilityCaptureArtifact Artifact;
+	REQUIRE(!FUtilityCaptureCodec::LoadScalar({Bytes.data(), Bytes.size()}, Artifact) && Artifact.DecisionInputs.Current.Option == 0
+		&& Artifact.DecisionInputs.CooldownCount == 1 && Artifact.DecisionInputs.Cooldowns[0].Until == 11
+		&& Artifact.PostDecision.Observation.Choice.Identity.Option == 99);
+	auto Clear = CaptureCommand(EUtilityCommand::SelectRevision);
+	REQUIRE(Source.Send(Sequence++, Clear) && Step(Runtime, Owner) && Source.Reply(Reply) && Reply.Status == ERuntimeStatus::Ready);
+	return true;
+}
+bool CaptureTokens()
+{
+	auto Settings = Config(); Settings.Admission.TraceRecordsPerStream = 0; Settings.Admission.MaxReplyBytes = 4096;
+	Settings.Utility.Capture.MaxCaptures = 1; Settings.Utility.Capture.MaxCapturesPerSource = 1;
+	auto Lease = Profile(); REQUIRE(Lease);
+	FRuntimeInstance Runtime; FRuntimeOwner Owner;
+	REQUIRE(Runtime.Prepare(Settings) == ERuntimeStatus::Ready && Runtime.Start(Owner) == ERuntimeStatus::Ready);
+	FUtilityRevisionPublisher Publisher; FUtilityRevisionKey Key;
+	REQUIRE(Runtime.AcquireUtilityPublisher(Owner, Publisher) == ERuntimeStatus::Ready && Publisher.TryPublish(Lease, Key) == EUtilityPublicationStatus::Ready);
+	FSource Source; REQUIRE(Source.Prepare(Settings, 41, 3, 4096) && Source.Attach(Runtime, Owner));
+	REQUIRE(Source.Send(1, Registration(Lease)) && Step(Runtime, Owner));
+	FUtilityCommandReply Reply; REQUIRE(Source.Reply(Reply));
+	REQUIRE(!Runtime.SetUtilityBudget(Owner, 0) && Source.Send(2, CaptureCommand(EUtilityCommand::ArmCapture)) && Step(Runtime, Owner)
+		&& Source.Reply(Reply) && Reply.Capture.Generation == 1);
+	std::array<std::byte, MaxUtilityCaptureChunkBytes> Chunk;
+	REQUIRE(Source.Send(3, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 1)) && Source.Send(4, CaptureCommand(EUtilityCommand::Wake))
+		&& Step(Runtime, Owner) && PopCapture(Source, Reply, Chunk) && Reply.Capture.State == EUtilityCaptureState::Pending && Source.Reply(Reply));
+	REQUIRE(Source.Send(5, CaptureCommand(EUtilityCommand::ArmCapture)) && Source.Send(6, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 1))
+		&& Step(Runtime, Owner) && Source.Reply(Reply) && Reply.Capture.Generation == 2 && PopCapture(Source, Reply, Chunk)
+		&& Reply.Status == ERuntimeStatus::StaleCapture);
+	REQUIRE(!Runtime.SetUtilityBudget(Owner, 64) && Source.Send(7, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 2)) && Step(Runtime, Owner)
+		&& PopCapture(Source, Reply, Chunk) && Reply.Capture.State == EUtilityCaptureState::Ready);
+	REQUIRE(Source.Send(8, CaptureCommand(EUtilityCommand::ReleaseCapture, 2)) && Source.Send(9, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 2))
+		&& Step(Runtime, Owner) && Source.Reply(Reply) && PopCapture(Source, Reply, Chunk) && Reply.Status == ERuntimeStatus::StaleCapture);
+	REQUIRE(Source.Send(10, CaptureCommand(EUtilityCommand::ArmCapture)) && Step(Runtime, Owner) && Source.Reply(Reply) && Reply.Capture.Generation == 3);
+	REQUIRE(Source.Send(11, CaptureCommand(EUtilityCommand::Remove)) && Step(Runtime, Owner) && Source.Reply(Reply));
+	REQUIRE(Source.Send(12, Registration(Lease)) && Step(Runtime, Owner) && Source.Reply(Reply) && Reply.Decision.Key.Incarnation == 2);
+	auto Arm = CaptureCommand(EUtilityCommand::ArmCapture); Arm.Incarnation = 2;
+	REQUIRE(Source.Send(13, Arm) && Step(Runtime, Owner) && Source.Reply(Reply) && Reply.Capture.Generation == 4);
+	return true;
+}
+bool CaptureQuota()
+{
+	auto Settings = Config(); Settings.Admission.TraceRecordsPerStream = 0; Settings.Admission.MaxReplyBytes = 4096;
+	auto Lease = Profile(); REQUIRE(Lease);
+	FRuntimeInstance Runtime; FRuntimeOwner Owner;
+	REQUIRE(Runtime.Prepare(Settings) == ERuntimeStatus::Ready && Runtime.Start(Owner) == ERuntimeStatus::Ready);
+	FUtilityRevisionPublisher Publisher; FUtilityRevisionKey Key;
+	REQUIRE(Runtime.AcquireUtilityPublisher(Owner, Publisher) == ERuntimeStatus::Ready && Publisher.TryPublish(Lease, Key) == EUtilityPublicationStatus::Ready);
+	FSource A, B; REQUIRE(A.Prepare(Settings, 41, 3, 4096) && B.Prepare(Settings, 42, 3, 4096) && A.Attach(Runtime, Owner) && B.Attach(Runtime, Owner));
+	auto Register = Registration(Lease);
+	REQUIRE(A.Send(1, Register)); Register.LogicalId = 20; REQUIRE(A.Send(2, Register)); Register.LogicalId = 30; REQUIRE(A.Send(3, Register));
+	Register.LogicalId = 40; REQUIRE(B.Send(1, Register) && Step(Runtime, Owner));
+	FUtilityCommandReply Reply; REQUIRE(A.Reply(Reply) && A.Reply(Reply) && A.Reply(Reply) && B.Reply(Reply));
+	auto Arm = CaptureCommand(EUtilityCommand::ArmCapture);
+	REQUIRE(A.Send(4, Arm)); Arm.LogicalId = 20; Arm.Incarnation = 2; REQUIRE(A.Send(5, Arm));
+	Arm.LogicalId = 30; Arm.Incarnation = 3; REQUIRE(A.Send(6, Arm)); Arm.LogicalId = 40; Arm.Incarnation = 4;
+	REQUIRE(B.Send(2, Arm) && Step(Runtime, Owner));
+	REQUIRE(A.Reply(Reply) && Reply.Capture.Generation == 1 && A.Reply(Reply) && Reply.Capture.Generation == 2
+		&& A.Reply(Reply) && Reply.Status == ERuntimeStatus::CapacityExceeded && B.Reply(Reply) && Reply.Capture.Generation == 3);
+	REQUIRE(FRuntimeAgentTestAccess::CaptureOrdinal(Runtime) == 4);
+	Arm = CaptureCommand(EUtilityCommand::ReleaseCapture, 2); Arm.LogicalId = 20; Arm.Incarnation = 2;
+	REQUIRE(A.Send(7, Arm) && Step(Runtime, Owner) && A.Reply(Reply));
+	Arm = CaptureCommand(EUtilityCommand::ArmCapture); Arm.LogicalId = 30; Arm.Incarnation = 3;
+	REQUIRE(A.Send(8, Arm) && Step(Runtime, Owner) && A.Reply(Reply) && Reply.Capture.Generation == 4);
+	REQUIRE(FRuntimeAgentTestAccess::CaptureOrdinal(Runtime) == 5);
+	FRuntimeAgentTestAccess::ExhaustCapture(Runtime);
+	REQUIRE(A.Send(9, CaptureCommand(EUtilityCommand::ArmCapture)) && Step(Runtime, Owner) && A.Reply(Reply)
+		&& Reply.Status == ERuntimeStatus::GenerationExhausted);
+	std::array<std::byte, MaxUtilityCaptureChunkBytes> Chunk;
+	REQUIRE(A.Send(10, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 1)) && Step(Runtime, Owner) && PopCapture(A, Reply, Chunk)
+		&& Reply.Status == ERuntimeStatus::Ready && Reply.Capture.State == EUtilityCaptureState::Ready && Reply.Capture.Generation == 1);
+	return true;
+}
+bool CaptureReplyCapacity()
+{
+	auto Settings = Config(); Settings.Admission.TraceRecordsPerStream = 0; Settings.Admission.MaxReplyBytes = 4096;
+	auto Lease = Profile(); REQUIRE(Lease);
+	FRuntimeInstance Runtime; FRuntimeOwner Owner;
+	REQUIRE(Runtime.Prepare(Settings) == ERuntimeStatus::Ready && Runtime.Start(Owner) == ERuntimeStatus::Ready);
+	FUtilityRevisionPublisher Publisher; FUtilityRevisionKey Key;
+	REQUIRE(Runtime.AcquireUtilityPublisher(Owner, Publisher) == ERuntimeStatus::Ready && Publisher.TryPublish(Lease, Key) == EUtilityPublicationStatus::Ready);
+	FSource Small, Large;
+	REQUIRE(Small.Prepare(Settings, 41, 3, 223) && Large.Prepare(Settings, 42, 3, 4096) && Small.Attach(Runtime, Owner) && Large.Attach(Runtime, Owner)
+		&& Small.Send(1, Registration(Lease)) && Large.Send(1, Registration(Lease)) && Step(Runtime, Owner));
+	FUtilityCommandReply Reply; REQUIRE(Small.Reply(Reply) && Large.Reply(Reply));
+	auto Arm = CaptureCommand(EUtilityCommand::ArmCapture);
+	REQUIRE(Small.Send(2, Arm)); Arm.Incarnation = 2;
+	REQUIRE(Large.Send(2, Arm) && Step(Runtime, Owner));
+	FRequestReply Wire;
+	REQUIRE(Small.Replies.TryReceive(Wire) == ETransportStatus::Success && Wire.Completion.Outcome == ERequestOutcome::HandlerFailed
+		&& Wire.PayloadBytes == 0 && Large.Reply(Reply) && Reply.Capture.Generation == 1 && FRuntimeAgentTestAccess::CaptureOrdinal(Runtime) == 2);
+	return true;
+}
+bool CaptureReplay()
+{
+	auto Settings = Config(true); Settings.Admission.TraceRecordsPerStream = 16; Settings.Admission.MaxReplayRecords = 16;
+	Settings.Admission.MaxSnapshotBytes = 8192; Settings.Admission.MaxReplyBytes = 4096;
+	auto Lease = Profile(); REQUIRE(Lease && Lease->GetCooked().GetBytes().size() < Settings.Admission.MaxSnapshotBytes);
+	FRuntimeInstance Live; FRuntimeOwner Owner;
+	REQUIRE(Live.Prepare(Settings) == ERuntimeStatus::Ready && Live.Start(Owner) == ERuntimeStatus::Ready && Live.BeginUtilityRecording(Owner) == ERuntimeStatus::Ready);
+	FUtilityRevisionPublisher Publisher; FUtilityRevisionKey Key;
+	REQUIRE(Live.AcquireUtilityPublisher(Owner, Publisher) == ERuntimeStatus::Ready && Publisher.TryPublish(Lease, Key) == EUtilityPublicationStatus::Ready);
+	FSource Source; REQUIRE(Source.Prepare(Settings, 41, 3, 4096) && Source.Attach(Live, Owner));
+	auto Facts = CaptureCommand(EUtilityCommand::SetFacts); Facts.Facts = Body;
+	REQUIRE(Source.Send(1, Registration(Lease)) && Source.Send(2, Facts) && Step(Live, Owner));
+	FUtilityCommandReply Reply; REQUIRE(Source.Reply(Reply) && Source.Reply(Reply));
+	REQUIRE(Source.Send(3, CaptureCommand(EUtilityCommand::ArmCapture)) && Step(Live, Owner) && Source.Reply(Reply));
+	std::array<std::byte, MaxUtilityCaptureChunkBytes> Chunk;
+	std::uint64_t Sequence = 4; std::uint32_t Offset = 0; std::uint32_t Total = 1;
+	do
+	{
+		REQUIRE(Source.Send(Sequence++, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 1, Offset, 3840)) && Step(Live, Owner) && PopCapture(Source, Reply, Chunk));
+		if (Reply.Capture.State == EUtilityCaptureState::Ready)
+		{
+			Total = Reply.Capture.TotalBytes; Offset += static_cast<std::uint32_t>(Reply.Capture.Chunk.size());
+		}
+	}
+	while (Offset < Total);
+	REQUIRE(Source.Send(Sequence++, CaptureCommand(EUtilityCommand::SelectRevision)) && Step(Live, Owner) && Source.Reply(Reply)
+		&& Reply.Status == ERuntimeStatus::Ready);
+	REQUIRE(Source.Send(Sequence++, CaptureCommand(EUtilityCommand::ReleaseCapture, 1)) && Step(Live, Owner) && Source.Reply(Reply));
+	REQUIRE(Live.Stop() == ERuntimeStatus::Ready && Sequence <= 17);
+	FUtilityReplaySetup Setup; REQUIRE(Live.ReadUtilityReplaySetup(Owner, Setup) == ERuntimeStatus::Ready && Setup.NextCaptureOrdinal == 1);
+	std::array<FUtilityCatalogVisibility, 4> Visibility; std::size_t VisibilityCount = 0;
+	REQUIRE(Live.CopyUtilityCatalogVisibility(Owner, Visibility, VisibilityCount) == ERuntimeStatus::Ready);
+	RuntimeSupport::FBuffer<std::byte> ManifestBytes; REQUIRE(ManifestBytes.TryResize(8192));
+	FUtilityReplayRevisionView Manifest; std::size_t Written = 0;
+	REQUIRE(Live.CopyUtilityCatalogRevision(Owner, 0, {ManifestBytes.data(), ManifestBytes.size()}, Manifest.Key, Written) == ERuntimeStatus::Ready);
+	Manifest.CanonicalBytes = {ManifestBytes.data(), Written};
+	std::array<FStored, 16> Stored; std::array<FAdmissionReplayRecord, 16> Records;
+	std::size_t Count = 0;
+	for (; Count + 1 < Sequence; ++Count)
+	{
+		REQUIRE(Stored[Count].Prepare() && Live.TryExtractAdmissionTrace(Owner, 41, Stored[Count].Buffers(), Stored[Count].Record) == ERuntimeStatus::Ready);
+		Records[Count] = Stored[Count].View();
+	}
+	FAdmissionControlRecord Stop; REQUIRE(Live.TryExtractAdmissionControl(Owner, Stop) == ERuntimeStatus::Ready);
+	const auto Replay = RuntimeSupport::TryMakeShared<FRuntimeInstance>(); FRuntimeOwner ReplayOwner;
+	REQUIRE(Replay && Replay->Prepare(Settings) == ERuntimeStatus::Ready && Replay->Start(ReplayOwner) == ERuntimeStatus::Ready
+		&& Replay->PrepareUtilityReplay(ReplayOwner, Setup, std::span{&Manifest, 1}, std::span{Visibility}.first(VisibilityCount),
+			std::span{Records}.first(Count), std::span{&Stop, 1}) == ERuntimeStatus::Ready && Replay->Pause(ReplayOwner) == ERuntimeStatus::Ready);
+	FRuntimeWorker Worker;
+	REQUIRE(Worker.Start(Replay, ReplayOwner) == ERuntimeWorkerStatus::Ready && Worker.RequestResume() == ERuntimeWorkerStatus::Ready
+		&& Worker.Join() == ERuntimeWorkerStatus::Ready);
+	FRuntimeWorkerObservation Observation;
+	REQUIRE(Worker.TryObserve(Observation) == ERuntimeWorkerStatus::Ready && Observation.Runtime.Clock.Tick == Stop.Tick
+		&& Observation.Runtime.Admission.ReplayMismatches == 0 && Worker.Reset() == ERuntimeWorkerStatus::Ready);
+	return true;
+}
+bool CaptureNoHeadOfLine()
+{
+	auto Settings = Config(); Settings.Admission.TraceRecordsPerStream = 0; Settings.Admission.MaxReplyBytes = 4096;
+	Settings.Admission.StageAdmissionsPerStream = 1;
+	auto Lease = Profile(); REQUIRE(Lease);
+	FRuntimeInstance Runtime; FRuntimeOwner Owner;
+	REQUIRE(Runtime.Prepare(Settings) == ERuntimeStatus::Ready && Runtime.Start(Owner) == ERuntimeStatus::Ready);
+	FUtilityRevisionPublisher Publisher; FUtilityRevisionKey Key;
+	REQUIRE(Runtime.AcquireUtilityPublisher(Owner, Publisher) == ERuntimeStatus::Ready && Publisher.TryPublish(Lease, Key) == EUtilityPublicationStatus::Ready);
+	FSource Source; REQUIRE(Source.Prepare(Settings, 41, 3, 4096) && Source.Attach(Runtime, Owner));
+	auto Register = Registration(Lease); Register.bFar = true;
+	REQUIRE(Source.Send(1, Register) && Step(Runtime, Owner));
+	FUtilityCommandReply Reply; REQUIRE(Source.Reply(Reply));
+	Register.LogicalId = 20; Register.bFar = false;
+	REQUIRE(Source.Send(2, Register) && Step(Runtime, Owner) && Source.Reply(Reply));
+	const auto OtherKey = Reply.Decision.Key;
+	REQUIRE(Source.Send(3, CaptureCommand(EUtilityCommand::ArmCapture)) && Step(Runtime, Owner) && Source.Reply(Reply));
+	auto Wake = CaptureCommand(EUtilityCommand::Wake); Wake.LogicalId = 20; Wake.Incarnation = 2;
+	REQUIRE(Source.Send(4, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 1)) && Source.Send(5, Wake)
+		&& Source.Send(6, CaptureCommand(EUtilityCommand::Remove)) && Step(Runtime, Owner));
+	std::array<std::byte, MaxUtilityCaptureChunkBytes> Chunk;
+	REQUIRE(PopCapture(Source, Reply, Chunk) && Reply.Capture.State == EUtilityCaptureState::Pending);
+	REQUIRE(Step(Runtime, Owner) && Source.Reply(Reply) && Reply.Kind == EUtilityCommand::Wake);
+	FAgentHandle Handle;
+	FUtilityServiceAgentObservation Observation;
+	REQUIRE(Runtime.ResolveAgent(Owner, OtherKey, Handle) == ERuntimeStatus::Ready
+		&& Runtime.ReadUtilityObservation(Owner, Handle, Observation) == ERuntimeStatus::Ready && Observation.Agent.LastEvaluation == 5);
+	REQUIRE(Step(Runtime, Owner) && Source.Reply(Reply) && Reply.Kind == EUtilityCommand::Remove && Reply.Status == ERuntimeStatus::Ready);
+	return true;
+}
+bool CaptureHot()
+{
+	auto Settings = Config(); Settings.Admission.TraceRecordsPerStream = 0; Settings.Admission.MaxReplyBytes = 4096;
+	auto Lease = Profile(); REQUIRE(Lease);
+	FRuntimeInstance Runtime; FRuntimeOwner Owner;
+	REQUIRE(Runtime.Prepare(Settings) == ERuntimeStatus::Ready && Runtime.Start(Owner) == ERuntimeStatus::Ready);
+	FUtilityRevisionPublisher Publisher; FUtilityRevisionKey Key;
+	REQUIRE(Runtime.AcquireUtilityPublisher(Owner, Publisher) == ERuntimeStatus::Ready && Publisher.TryPublish(Lease, Key) == EUtilityPublicationStatus::Ready);
+	FSource Source; REQUIRE(Source.Prepare(Settings, 41, 3, 4096) && Source.Attach(Runtime, Owner));
+	auto Facts = CaptureCommand(EUtilityCommand::SetFacts); Facts.Facts = Body;
+	REQUIRE(Source.Send(1, Registration(Lease)) && Source.Send(2, Facts) && Step(Runtime, Owner));
+	FUtilityCommandReply Reply; REQUIRE(Source.Reply(Reply) && Source.Reply(Reply));
+	REQUIRE(Source.Send(3, CaptureCommand(EUtilityCommand::ArmCapture)) && Source.Send(4, CaptureCommand(EUtilityCommand::Wake))
+		&& Source.Send(5, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 1, 0, 3840)));
+	bool bGood = false; bool bCalibrated = false; std::size_t Heap = 999; std::size_t Attempts = 999;
+	std::thread OwnerThread([&]() noexcept
+	{
+		const auto CalibrationStart = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
+		RuntimeSupport::FBuffer<std::byte> Calibration;
+		bCalibrated = Calibration.TryResize(1) && RuntimeSupport::FFallibleAllocation::AllocationAttempts() == CalibrationStart + 1
+			&& AITransport::Tests::AllocationProbe::Calibrate();
+		const auto Before = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
+		{
+			RuntimeSupport::FAllocationFailureScope Failure(0);
+			AITransport::Tests::AllocationProbe::Begin();
+			bGood = Step(Runtime, Owner);
+			Heap = AITransport::Tests::AllocationProbe::End();
+		}
+		Attempts = RuntimeSupport::FFallibleAllocation::AllocationAttempts() - Before;
+	});
+	OwnerThread.join();
+	REQUIRE(bGood && bCalibrated && Heap == 0 && Attempts == 0);
+	std::array<std::byte, MaxUtilityCaptureChunkBytes> Chunk;
+	REQUIRE(Source.Reply(Reply) && Source.Reply(Reply) && PopCapture(Source, Reply, Chunk)
+		&& Reply.Capture.State == EUtilityCaptureState::Ready && !Reply.Capture.Chunk.empty());
+	return true;
+}
+bool CapturePressure()
+{
+	auto Settings = Config(); Settings.Admission.TraceRecordsPerStream = 0; Settings.Admission.MaxReplyBytes = 4096;
+	auto Lease = Profile(); REQUIRE(Lease);
+	FRuntimeInstance Runtime; FRuntimeOwner Owner;
+	REQUIRE(Runtime.Prepare(Settings) == ERuntimeStatus::Ready && Runtime.Start(Owner) == ERuntimeStatus::Ready);
+	FUtilityRevisionPublisher Publisher; FUtilityRevisionKey Key;
+	REQUIRE(Runtime.AcquireUtilityPublisher(Owner, Publisher) == ERuntimeStatus::Ready && Publisher.TryPublish(Lease, Key) == EUtilityPublicationStatus::Ready);
+	FSource Source; REQUIRE(Source.Prepare(Settings, 41, 3, 300) && Source.Attach(Runtime, Owner));
+	REQUIRE(Source.Send(1, Registration(Lease)) && Step(Runtime, Owner));
+	FUtilityCommandReply Reply; REQUIRE(Source.Reply(Reply));
+	REQUIRE(Source.Send(2, CaptureCommand(EUtilityCommand::ArmCapture)) && Source.Send(3, CaptureCommand(EUtilityCommand::Wake))
+		&& Step(Runtime, Owner) && Source.Reply(Reply) && Source.Reply(Reply));
+	std::array<std::byte, MaxUtilityCaptureChunkBytes> Chunk;
+	REQUIRE(Source.Send(4, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 1, 0, 128)) && Step(Runtime, Owner)
+		&& PopCapture(Source, Reply, Chunk) && Reply.Status == ERuntimeStatus::CapacityExceeded);
+	for (std::uint64_t Sequence = 5; Sequence <= 8; ++Sequence)
+	{
+		REQUIRE(Source.Send(Sequence, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 1, 0, 50)));
+	}
+	REQUIRE(Step(Runtime, Owner));
+	REQUIRE(!Source.Send(9, CaptureCommand(EUtilityCommand::ArmCapture)) && FRuntimeAgentTestAccess::CaptureOrdinal(Runtime) == 2);
+	REQUIRE(Step(Runtime, Owner));
+	std::array<std::byte, 50> Original;
+	for (std::size_t Index = 0; Index < 4; ++Index)
+	{
+		REQUIRE(PopCapture(Source, Reply, Chunk) && Reply.Status == ERuntimeStatus::Ready
+			&& Reply.Capture.Chunk.size() == 50 && Reply.Decision.Observation.LastEvaluation == 2);
+		if (Index == 0) { std::copy(Reply.Capture.Chunk.begin(), Reply.Capture.Chunk.end(), Original.begin()); }
+		else { REQUIRE(std::equal(Reply.Capture.Chunk.begin(), Reply.Capture.Chunk.end(), Original.begin())); }
+	}
+	REQUIRE(Source.Send(9, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 1, 0, 50)) && Step(Runtime, Owner)
+		&& PopCapture(Source, Reply, Chunk) && Reply.Decision.Observation.LastEvaluation == 2
+		&& std::equal(Reply.Capture.Chunk.begin(), Reply.Capture.Chunk.end(), Original.begin()));
+	return true;
+}
+bool CaptureLarge()
+{
+	auto Settings = Config(); Settings.Admission.TraceRecordsPerStream = 0; Settings.Admission.MaxReplyBytes = 4096;
+	Utility::Tests::FUtilityProfileFixture Fixture;
+	std::array<Utility::FUtilityProfileOption, 64> Options;
+	for (std::size_t Index = 0; Index < Options.size(); ++Index)
+	{
+		Options[Index] = Fixture.Options[0]; Options[Index].Id = static_cast<std::uint32_t>(1000 + Index);
+		Options[Index].HfsmStateId = static_cast<std::uint32_t>(10000 + Index); Options[Index].ConsiderationCount = 5;
+		for (auto& Consideration : Options[Index].Considerations) { Consideration = Fixture.Options[0].Considerations[0]; }
+	}
+	Options.back() = Fixture.Options[1]; Options.back().Id = 1063; Fixture.Settings.FallbackOptionId = 1063;
+	Utility::FUtilityRuntimeProfileLease Lease;
+	REQUIRE(!Utility::FUtilityRuntimeProfile::Cook({Fixture.Settings, Fixture.Facts, Fixture.Buckets, Options}, Lease)
+		&& Lease->GetCooked().GetBytes().size() > 64 * 1024);
+	FRuntimeInstance Runtime; FRuntimeOwner Owner;
+	REQUIRE(Runtime.Prepare(Settings) == ERuntimeStatus::Ready && Runtime.Start(Owner) == ERuntimeStatus::Ready);
+	FUtilityRevisionPublisher Publisher; FUtilityRevisionKey Key;
+	REQUIRE(Runtime.AcquireUtilityPublisher(Owner, Publisher) == ERuntimeStatus::Ready && Publisher.TryPublish(Lease, Key) == EUtilityPublicationStatus::Ready);
+	FSource Source; REQUIRE(Source.Prepare(Settings, 41, 3, 4096) && Source.Attach(Runtime, Owner));
+	REQUIRE(Source.Send(1, Registration(Lease)) && Step(Runtime, Owner));
+	FUtilityCommandReply Reply; REQUIRE(Source.Reply(Reply));
+	REQUIRE(Source.Send(2, CaptureCommand(EUtilityCommand::ArmCapture)) && Source.Send(3, CaptureCommand(EUtilityCommand::Wake))
+		&& Step(Runtime, Owner) && Source.Reply(Reply) && Source.Reply(Reply));
+	RuntimeSupport::FBuffer<std::byte> Assembled; REQUIRE(Assembled.TryResize(MaxUtilityCaptureBytes));
+	std::array<std::byte, MaxUtilityCaptureChunkBytes> Chunk;
+	std::size_t Offset = 0; std::size_t Total = 1; std::uint64_t Sequence = 4;
+	while (Offset < Total)
+	{
+		REQUIRE(Source.Send(Sequence++, CaptureCommand(EUtilityCommand::ReadCaptureChunk, 1, static_cast<std::uint32_t>(Offset), 3840))
+			&& Step(Runtime, Owner) && PopCapture(Source, Reply, Chunk) && Reply.Status == ERuntimeStatus::Ready
+			&& Reply.Capture.State == EUtilityCaptureState::Ready && Reply.Decision.Observation.LastEvaluation == 2);
+		Total = Reply.Capture.TotalBytes;
+		REQUIRE(Total <= MaxUtilityCaptureBytes && Offset + Reply.Capture.Chunk.size() <= Total);
+		std::copy(Reply.Capture.Chunk.begin(), Reply.Capture.Chunk.end(), Assembled.data() + Offset); Offset += Reply.Capture.Chunk.size();
+	}
+	FUtilityCaptureArtifact Artifact;
+	REQUIRE(Total > 64 * 1024 && Sequence > 20 && !FUtilityCaptureCodec::LoadScalar({Assembled.data(), Total}, Artifact)
+		&& Artifact.DecisionInputs.Profile->GetCooked().GetRevision() == Lease->GetCooked().GetRevision());
+	return true;
+}
+bool CaptureClose()
+{
+	auto Settings = Config(); Settings.Admission.TraceRecordsPerStream = 0; Settings.Admission.MaxReplyBytes = 4096;
+	Settings.Utility.Capture.MaxCaptures = 1; Settings.Utility.Capture.MaxCapturesPerSource = 1;
+	auto Lease = Profile(); REQUIRE(Lease);
+	FRuntimeInstance Runtime; FRuntimeOwner Owner;
+	REQUIRE(Runtime.Prepare(Settings) == ERuntimeStatus::Ready && Runtime.Start(Owner) == ERuntimeStatus::Ready);
+	FAgentRegistrationResult Manual;
+	REQUIRE(!Runtime.RegisterUtilityAgent(Owner, {{41, 2, 3}, 10}, {Lease}, Manual));
+	FSource Source; REQUIRE(Source.Prepare(Settings, 41, 3, 4096) && Source.Attach(Runtime, Owner));
+	REQUIRE(Source.Send(1, CaptureCommand(EUtilityCommand::ArmCapture)) && Step(Runtime, Owner));
+	FUtilityCommandReply Reply; REQUIRE(Source.Reply(Reply) && Reply.Capture.Generation == 1);
+	Source.Producer.RequestClose();
+	REQUIRE(Step(Runtime, Owner));
+	FUtilityServiceAgentObservation Observation;
+	REQUIRE(Runtime.ReadUtilityObservation(Owner, Manual.Handle, Observation) == ERuntimeStatus::Ready);
+	FSource Reconnect; REQUIRE(Reconnect.Prepare(Settings, 41, 4, 4096) && Reconnect.Attach(Runtime, Owner)
+		&& Reconnect.Send(1, Registration(Lease)) && Step(Runtime, Owner) && Reconnect.Reply(Reply));
+	auto Arm = CaptureCommand(EUtilityCommand::ArmCapture); Arm.Incarnation = Reply.Decision.Key.Incarnation;
+	REQUIRE(Reconnect.Send(2, Arm) && Step(Runtime, Owner) && Reconnect.Reply(Reply)
+		&& Reply.Status == ERuntimeStatus::Ready && Reply.Capture.Generation == 2);
+	return true;
+}
 bool DirectAccounting()
 {
 	auto Settings = Config(); Settings.Utility.Catalog.MaxRevisions = 1;
@@ -528,5 +960,7 @@ int main(int Argc, char** Argv)
 	if (Argc != 2) { return 2; }
 	using namespace Nexus::AIRuntime::Tests;
 	const std::string_view Case = Argv[1];
-	return (Case == "visibility" ? ReplayVisibility() : Case == "close" ? SmallReplyAndClose() : Case == "recordworker" ? NativeRecording() : Case == "cutoff" ? CausalCutoff() : Case == "large" ? LargeInputs() : Case == "hot" ? HotOwner() : Case == "accounting" ? DirectAccounting() : false) ? 0 : 1;
+	return (Case == "visibility" ? ReplayVisibility() : Case == "close" ? SmallReplyAndClose() : Case == "captureclose" ? CaptureClose() : Case == "capturelarge" ? CaptureLarge() : Case == "capturepressure" ? CapturePressure() : Case == "capturenohold" ? CaptureNoHeadOfLine() : Case == "capturehot" ? CaptureHot() : Case == "capturequota" ? CaptureQuota() : Case == "capturecapacity" ? CaptureReplyCapacity() : Case == "capturereplay" ? CaptureReplay()
+		: Case == "capture" ? CaptureCadence() : Case == "capturetick" ? CaptureSameTick() : Case == "capturetokens" ? CaptureTokens()
+		: Case == "recordworker" ? NativeRecording() : Case == "cutoff" ? CausalCutoff() : Case == "large" ? LargeInputs() : Case == "hot" ? HotOwner() : Case == "accounting" ? DirectAccounting() : false) ? 0 : 1;
 }

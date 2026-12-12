@@ -16,6 +16,13 @@ inline constexpr std::uint64_t UtilityStageId = 1;
 inline constexpr std::size_t UtilityFrameBytes = 36;
 inline constexpr std::size_t UtilityDecisionBytes = 206;
 
+struct FUtilityCaptureConfig
+{
+	std::uint32_t MaxCaptures = 4;
+	std::uint32_t MaxCapturesPerSource = 2;
+	bool operator==(const FUtilityCaptureConfig&) const = default;
+};
+
 struct FRuntimeUtilityConfig
 {
 	bool bEnabled = false;
@@ -24,6 +31,7 @@ struct FRuntimeUtilityConfig
 	std::uint64_t FarPeriodTicks = 70;
 	std::uint32_t HistoryPerAgent = 8;
 	FUtilityCatalogConfig Catalog;
+	FUtilityCaptureConfig Capture;
 	bool operator==(const FRuntimeUtilityConfig&) const = default;
 };
 struct FUtilityServiceStatus
@@ -74,6 +82,8 @@ struct FUtilityServiceAgentObservation
 // These value codecs preserve buffers and OutWritten on capacity failure.
 [[nodiscard]] NEXUSAIRUNTIME_API ERuntimeStatus EncodeUtilityDecision(const FUtilityDecisionRecord& Record,
 	std::span<std::byte> Bytes, std::size_t& OutWritten) noexcept;
+[[nodiscard]] NEXUSAIRUNTIME_API ERuntimeStatus DecodeUtilityDecision(std::span<const std::byte> Bytes,
+	FUtilityDecisionRecord& Out) noexcept;
 [[nodiscard]] NEXUSAIRUNTIME_API ERuntimeStatus EncodeUtilityFrame(const FUtilityServiceFrame& Frame,
 	std::span<std::byte> Bytes, std::size_t& OutWritten) noexcept;
 }

@@ -91,6 +91,33 @@ bool Protocol()
 	REQUIRE(EncodeUtilityReply(Reply, std::span{Bytes}.first(1), Written) == ERuntimeStatus::CapacityExceeded && Bytes == SavedBytes && Written == 999);
 	Bytes[2] = std::byte{255};
 	REQUIRE(DecodeUtilityReply(Bytes, Copy) == ERuntimeStatus::InvalidConfiguration && Copy.Tick == 91);
+	FUtilityCommandView Capture;
+	Capture.Kind = EUtilityCommand::ReadCaptureChunk; Capture.LogicalId = 42; Capture.Incarnation = 7;
+	Capture.CaptureGeneration = 9; Capture.CaptureLength = 3840; Capture.CaptureOffset = 100;
+	REQUIRE(EncodeUtilityCommand(Capture, Payload, Snapshot, Sizes) == ERuntimeStatus::Ready
+		&& DecodeUtilityCommand(std::span{Payload}.first(Sizes.PayloadBytes), {}, Scratch, Decoded) == ERuntimeStatus::Ready
+		&& Decoded.CaptureGeneration == 9 && Decoded.CaptureLength == 3840 && Decoded.CaptureOffset == 100);
+	Capture.CaptureLength = 0;
+	REQUIRE(EncodeUtilityCommand(Capture, Payload, Snapshot, Sizes) == ERuntimeStatus::InvalidConfiguration);
+	std::array<std::byte, 3840> Chunk;
+	Chunk.fill(std::byte{91});
+	Reply.Kind = EUtilityCommand::ReadCaptureChunk;
+	Reply.Capture = {9, EUtilityCaptureState::Ready, 4000, 100, Chunk};
+	std::array<std::byte, 4096> CaptureBytes;
+	REQUIRE(EncodeUtilityReply(Reply, CaptureBytes, Written) == ERuntimeStatus::Ready && Written == 4082
+		&& DecodeUtilityReply(std::span{CaptureBytes}.first(Written), Copy) == ERuntimeStatus::Ready
+		&& Copy.Capture.Generation == 9 && Copy.Capture.Chunk.size() == 3840 && Copy.Capture.Chunk[0] == std::byte{91});
+	CaptureBytes[231] = std::byte{2};
+	REQUIRE(DecodeUtilityReply(std::span{CaptureBytes}.first(Written), Copy) == ERuntimeStatus::InvalidConfiguration && Copy.Capture.Generation == 9);
+	CaptureBytes[231] = std::byte{1}; CaptureBytes[240] = std::byte{255}; CaptureBytes[241] = std::byte{255};
+	REQUIRE(DecodeUtilityReply(std::span{CaptureBytes}.first(Written), Copy) == ERuntimeStatus::InvalidConfiguration && Copy.Capture.Generation == 9);
+	FUtilityCommandView Clear;
+	Clear.Kind = EUtilityCommand::SelectRevision; Clear.LogicalId = 42; Clear.Incarnation = 7;
+	REQUIRE(EncodeUtilityCommand(Clear, Payload, {}, Sizes) == ERuntimeStatus::Ready && Sizes.SnapshotBytes == 0
+		&& DecodeUtilityCommand(std::span{Payload}.first(Sizes.PayloadBytes), {}, Scratch, Decoded) == ERuntimeStatus::Ready
+		&& Decoded.Revision == FUtilityRevisionKey{});
+	Clear.Revision.Profile = 1;
+	REQUIRE(EncodeUtilityCommand(Clear, Payload, {}, Sizes) == ERuntimeStatus::InvalidConfiguration);
 	return true;
 }
 }

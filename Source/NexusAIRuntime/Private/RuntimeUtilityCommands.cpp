@@ -31,8 +31,9 @@ ERuntimeStatus FRuntimeUtilityState::ApplyCommands(FInstanceState& State, FStage
 	for (std::size_t Position = 0; Position < AdmittedRequests.size(); ++Position)
 	{
 		const auto& Request = AdmittedRequests[Position];
-		auto& Reply = CommandReplies[Position];
-		Reply = {};
+		auto& PendingReply = CommandReplies[Position];
+		PendingReply = {};
+		auto& Reply = PendingReply.Reply;
 		Reply.Tick = Context.Tick();
 		Reply.Decision.Key.Source = {Request.Key.Source, Request.Key.Generation, Request.Key.Connection};
 		if (Request.ReplyCapacity < UtilityProtocolReplyBytes) { continue; }
@@ -44,12 +45,21 @@ ERuntimeStatus FRuntimeUtilityState::ApplyCommands(FInstanceState& State, FStage
 			continue;
 		}
 		Reply.Kind = Command.Kind;
+		if (Command.Kind >= EUtilityCommand::ArmCapture)
+		{
+			if (Request.ReplyCapacity < UtilityCaptureReplyHeaderBytes) { continue; }
+			Reply.Capture.Generation = Command.CaptureGeneration;
+			PendingReply.CaptureOffset = Command.CaptureOffset;
+			PendingReply.CaptureLength = Command.CaptureLength;
+		}
 		Reply.Decision.Key.Id = Command.LogicalId;
 		Reply.Decision.Key.Incarnation = Command.Incarnation;
 		const FAgentRegistration Registration{Reply.Decision.Key.Source, Command.LogicalId};
 		std::size_t Index = State.Agents.size();
 		Utility::FUtilityRuntimeProfileLease Profile;
-		if (Command.Kind == EUtilityCommand::Register || Command.Kind == EUtilityCommand::SelectRevision)
+		const bool bClearProfile = Command.Kind == EUtilityCommand::SelectRevision && Command.Revision.Profile == 0 && Command.Revision.Revision == 0;
+		if (bClearProfile && Request.bHasSnapshot) { Reply.Status = ERuntimeStatus::InvalidConfiguration; continue; }
+		if ((Command.Kind == EUtilityCommand::Register || Command.Kind == EUtilityCommand::SelectRevision) && !bClearProfile)
 		{
 			if (!Request.bHasSnapshot || Request.SnapshotSchema != static_cast<std::uint32_t>(EUtilityWireSchema::Profile))
 			{
@@ -101,6 +111,16 @@ ERuntimeStatus FRuntimeUtilityState::ApplyCommands(FInstanceState& State, FStage
 			case EUtilityCommand::Wake: Slot.Kernel.Wake(); break;
 			case EUtilityCommand::Complete: Slot.Kernel.Complete(Context.Tick()); break;
 			case EUtilityCommand::SetFar: Slot.bFar = Command.bFar; break;
+			case EUtilityCommand::ArmCapture:
+			{
+				FUtilityCaptureToken Token;
+				Reply.Status = Captures ? Captures->Arm(Reply.Decision.Key, Index, Token) : ERuntimeStatus::CapacityExceeded;
+				if (Reply.Status == ERuntimeStatus::Ready) { Reply.Capture.Generation = Token.Generation; }
+				break;
+			}
+			case EUtilityCommand::ReleaseCapture:
+				Reply.Status = Captures ? Captures->Release({Reply.Decision.Key, Command.CaptureGeneration}) : ERuntimeStatus::StaleCapture;
+				break;
 			default: break;
 		}
 		if (Reply.Detail) { Reply.Status = ERuntimeStatus::UtilityFailure; }
@@ -114,15 +134,22 @@ ERuntimeStatus FRuntimeUtilityState::CompleteCommands(FInstanceState& State, FSt
 	for (std::size_t Position = 0; Position < AdmittedRequests.size(); ++Position)
 	{
 		const auto& Request = AdmittedRequests[Position];
-		auto& Reply = CommandReplies[Position];
-		if (Request.ReplyCapacity < UtilityProtocolReplyBytes)
+		auto& PendingReply = CommandReplies[Position];
+		auto& Reply = PendingReply.Reply;
+		const bool bCapture = Reply.Kind >= EUtilityCommand::ArmCapture;
+		if (Request.ReplyCapacity < (bCapture ? UtilityCaptureReplyHeaderBytes : UtilityProtocolReplyBytes))
 		{
 			const auto Status = Context.CompleteRequest(Request.Key, static_cast<std::uint32_t>(EUtilityWireSchema::Reply), {}, {},
 				AITransport::ERequestOutcome::HandlerFailed);
 			if (Status != ERuntimeStatus::Ready) { return Status; }
 			continue;
 		}
-		if (Reply.Status == ERuntimeStatus::Ready && Reply.Kind != EUtilityCommand::Remove)
+		if (Reply.Kind == EUtilityCommand::ReadCaptureChunk && Reply.Status == ERuntimeStatus::Ready)
+		{
+			Reply.Status = Captures ? Captures->Read({Reply.Decision.Key, Reply.Capture.Generation}, PendingReply.CaptureOffset,
+				PendingReply.CaptureLength, Request.ReplyCapacity, Reply.Capture, Reply.Decision, Reply.Detail) : ERuntimeStatus::StaleCapture;
+		}
+		if (Reply.Status == ERuntimeStatus::Ready && Reply.Kind != EUtilityCommand::Remove && !bCapture)
 		{
 			bool bFound = false;
 			for (std::size_t Index = 0; Index < State.Agents.size(); ++Index)
@@ -140,11 +167,11 @@ ERuntimeStatus FRuntimeUtilityState::CompleteCommands(FInstanceState& State, FSt
 			}
 			if (!bFound && Reply.Kind == EUtilityCommand::ReadObservation) { Reply.Status = ERuntimeStatus::StaleAgent; }
 		}
-		std::array<std::byte, UtilityProtocolReplyBytes> Bytes;
+		std::array<std::byte, AITransport::MaxInlinePayloadBytes> Bytes;
 		std::size_t Written = 0;
 		const auto Encoded = EncodeUtilityReply(Reply, Bytes, Written);
 		if (Encoded != ERuntimeStatus::Ready) { return Encoded; }
-		const auto Status = Context.CompleteRequest(Request.Key, static_cast<std::uint32_t>(EUtilityWireSchema::Reply), Bytes);
+		const auto Status = Context.CompleteRequest(Request.Key, static_cast<std::uint32_t>(EUtilityWireSchema::Reply), std::span{Bytes}.first(Written));
 		if (Status != ERuntimeStatus::Ready) { return Status; }
 	}
 	return ERuntimeStatus::Ready;

@@ -30,7 +30,8 @@ enum class ERuntimeStatus : std::uint8_t
 	StaleAgent,
 	AgentCapacity,
 	UtilityDisabled,
-	UtilityFailure
+	UtilityFailure,
+	StaleCapture
 };
 
 struct FRuntimeStopDiagnostics

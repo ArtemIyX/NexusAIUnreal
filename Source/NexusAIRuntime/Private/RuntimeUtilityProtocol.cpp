@@ -62,15 +62,17 @@ bool ValidFact(const Utility::FUtilityFactSample& Value) noexcept
 }
 bool Valid(const FUtilityCommandView& Command) noexcept
 {
-	if (Command.Kind > EUtilityCommand::SetFar || Command.LogicalId == 0
+	if (Command.Kind > EUtilityCommand::ReleaseCapture || Command.LogicalId == 0
 		|| (Command.Kind == EUtilityCommand::Register ? Command.Incarnation != 0 : Command.Incarnation == 0))
 	{
 		return false;
 	}
 	if (Command.Kind == EUtilityCommand::Register || Command.Kind == EUtilityCommand::SelectRevision)
 	{
-		if (Command.Revision.Profile == 0 || Command.Revision.Revision == 0 || Command.ProfileBytes.empty()
-			|| Command.ProfileBytes.size() > UtilityProtocolMaxProfileBytes) { return false; }
+		const bool bClear = Command.Kind == EUtilityCommand::SelectRevision && Command.Revision.Profile == 0
+			&& Command.Revision.Revision == 0 && Command.ProfileBytes.empty();
+		if (!bClear && (Command.Revision.Profile == 0 || Command.Revision.Revision == 0 || Command.ProfileBytes.empty()
+			|| Command.ProfileBytes.size() > UtilityProtocolMaxProfileBytes)) { return false; }
 	}
 	if (Command.Bindings.size() > UtilityProtocolMaxFacts || Command.Facts.size() > UtilityProtocolMaxFacts
 		|| Command.Targets.size() > UtilityProtocolMaxTargets) { return false; }
@@ -92,7 +94,32 @@ bool Valid(const FUtilityCommandView& Command) noexcept
 			for (const auto& Fact : Target.Facts) { if (!ValidFact(Fact)) { return false; } }
 		}
 	}
+	if (Command.Kind == EUtilityCommand::ReadCaptureChunk || Command.Kind == EUtilityCommand::ReleaseCapture)
+	{
+		if (Command.CaptureGeneration == 0) { return false; }
+	}
+	if (Command.Kind == EUtilityCommand::ReadCaptureChunk
+		&& (Command.CaptureLength == 0 || Command.CaptureLength > MaxUtilityCaptureChunkBytes || Command.CaptureOffset > MaxUtilityCaptureBytes)) { return false; }
 	return true;
+}
+bool IsCapture(EUtilityCommand Kind) noexcept { return Kind >= EUtilityCommand::ArmCapture && Kind <= EUtilityCommand::ReleaseCapture; }
+bool ValidCapture(const FUtilityCaptureReply& Capture) noexcept
+{
+	return Capture.State <= EUtilityCaptureState::Ready && Capture.TotalBytes <= MaxUtilityCaptureBytes
+		&& Capture.Chunk.size() <= MaxUtilityCaptureChunkBytes && Capture.Offset <= Capture.TotalBytes
+		&& Capture.Chunk.size() <= Capture.TotalBytes - Capture.Offset
+		&& (Capture.State == EUtilityCaptureState::Ready || (Capture.TotalBytes == 0 && Capture.Chunk.empty()));
+}
+bool ValidCaptureReply(const FUtilityCommandReply& Reply) noexcept
+{
+	const auto& Capture = Reply.Capture;
+	if (!ValidCapture(Capture) || (Reply.Status == ERuntimeStatus::Ready && Capture.Generation == 0)) { return false; }
+	if (Reply.Kind != EUtilityCommand::ReadCaptureChunk || Reply.Status != ERuntimeStatus::Ready)
+	{
+		return Capture.State == EUtilityCaptureState::Pending && Capture.TotalBytes == 0 && Capture.Offset == 0 && Capture.Chunk.empty();
+	}
+	return Capture.State != EUtilityCaptureState::Ready || (Capture.TotalBytes >= UtilityCaptureEnvelopeBytes
+		&& (!Capture.Chunk.empty() || Capture.Offset == Capture.TotalBytes));
 }
 void ReadChoice(FReader& Reader, Utility::FUtilityAgentChoice& Value) noexcept
 {
@@ -117,6 +144,8 @@ ERuntimeStatus EncodeUtilityCommand(const FUtilityCommandView& Command, std::spa
 		case EUtilityCommand::SelectRevision: Size.PayloadBytes += 12; Size.SnapshotBytes = Command.ProfileBytes.size(); break;
 		case EUtilityCommand::SetFacts: Size.PayloadBytes += 2 + FactBytes * Command.Facts.size(); break;
 		case EUtilityCommand::SetFar: ++Size.PayloadBytes; break;
+		case EUtilityCommand::ReadCaptureChunk: Size.PayloadBytes += 14; break;
+		case EUtilityCommand::ReleaseCapture: Size.PayloadBytes += 8; break;
 		case EUtilityCommand::ReplaceTargets:
 			Size.PayloadBytes += 8; Size.SnapshotBytes = 1;
 			for (const auto& Target : Command.Targets) { Size.SnapshotBytes += TargetHeaderBytes + FactBytes * Target.Facts.size(); }
@@ -131,7 +160,7 @@ ERuntimeStatus EncodeUtilityCommand(const FUtilityCommandView& Command, std::spa
 	if (Command.Kind == EUtilityCommand::Register || Command.Kind == EUtilityCommand::SelectRevision)
 	{
 		Writer.Put(Command.Revision.Profile, 4); Writer.Put(Command.Revision.Revision, 8);
-		std::copy(Command.ProfileBytes.begin(), Command.ProfileBytes.end(), Snapshot.begin());
+		if (!Command.ProfileBytes.empty()) { std::copy(Command.ProfileBytes.begin(), Command.ProfileBytes.end(), Snapshot.begin()); }
 	}
 	if (Command.Kind == EUtilityCommand::Register)
 	{
@@ -155,6 +184,14 @@ ERuntimeStatus EncodeUtilityCommand(const FUtilityCommandView& Command, std::spa
 			Targets.Put(std::bit_cast<std::uint32_t>(Target.Priority), 4); Targets.Put(Target.Facts.size(), 1);
 			for (const auto& Fact : Target.Facts) { Targets.Fact(Fact); }
 		}
+	}
+	if (Command.Kind == EUtilityCommand::ReadCaptureChunk || Command.Kind == EUtilityCommand::ReleaseCapture)
+	{
+		Writer.Put(Command.CaptureGeneration, 8);
+	}
+	if (Command.Kind == EUtilityCommand::ReadCaptureChunk)
+	{
+		Writer.Put(Command.CaptureOffset, 4); Writer.Put(Command.CaptureLength, 2);
 	}
 	Out = Size;
 	return ERuntimeStatus::Ready;
@@ -215,6 +252,11 @@ ERuntimeStatus DecodeUtilityCommand(std::span<const std::byte> Payload, std::spa
 		Value.Targets = std::span{Candidate.Targets}.first(static_cast<std::size_t>(Count));
 		if (!Targets.Done()) { return ERuntimeStatus::InvalidConfiguration; }
 	}
+	if (Value.Kind == EUtilityCommand::ReadCaptureChunk || Value.Kind == EUtilityCommand::ReleaseCapture) { Value.CaptureGeneration = Reader.Get(8); }
+	if (Value.Kind == EUtilityCommand::ReadCaptureChunk)
+	{
+		Value.CaptureOffset = static_cast<std::uint32_t>(Reader.Get(4)); Value.CaptureLength = static_cast<std::uint16_t>(Reader.Get(2));
+	}
 	if (!Reader.Done() || !Valid(Value)) { return ERuntimeStatus::InvalidConfiguration; }
 	Scratch = Candidate;
 	Value.Bindings = std::span{Scratch.Bindings}.first(Value.Bindings.size());
@@ -230,13 +272,15 @@ ERuntimeStatus DecodeUtilityCommand(std::span<const std::byte> Payload, std::spa
 
 ERuntimeStatus EncodeUtilityReply(const FUtilityCommandReply& Reply, std::span<std::byte> Bytes, std::size_t& OutWritten) noexcept
 {
-	if (Reply.Kind > EUtilityCommand::SetFar || Reply.Status > ERuntimeStatus::UtilityFailure
+	if (Reply.Kind > EUtilityCommand::ReleaseCapture || Reply.Status > ERuntimeStatus::StaleCapture
 		|| Reply.Detail.Status > Utility::EUtilityProfileStatus::AllocationFailure
 		|| Reply.Decision.Result > Utility::EUtilityResultStatus::InvalidRequest || !std::isfinite(Reply.Decision.AdjustedScore))
 	{
 		return ERuntimeStatus::InvalidConfiguration;
 	}
-	if (Bytes.size() < UtilityProtocolReplyBytes) { return ERuntimeStatus::CapacityExceeded; }
+	if (IsCapture(Reply.Kind) && !ValidCaptureReply(Reply)) { return ERuntimeStatus::InvalidConfiguration; }
+	const std::size_t Required = IsCapture(Reply.Kind) ? UtilityCaptureReplyHeaderBytes + Reply.Capture.Chunk.size() : UtilityProtocolReplyBytes;
+	if (Bytes.size() < Required) { return ERuntimeStatus::CapacityExceeded; }
 	FWriter Writer{Bytes};
 	Writer.Put(UtilityProtocolVersion, 2); Writer.Put(static_cast<std::uint8_t>(Reply.Kind), 1);
 	Writer.Put(static_cast<std::uint8_t>(Reply.Status), 1); Writer.Put(static_cast<std::uint8_t>(Reply.Detail.Status), 1);
@@ -244,13 +288,44 @@ ERuntimeStatus EncodeUtilityReply(const FUtilityCommandReply& Reply, std::span<s
 	std::size_t Written = 0;
 	const auto Status = EncodeUtilityDecision(Reply.Decision, Bytes.subspan(Writer.Offset), Written);
 	if (Status != ERuntimeStatus::Ready) { return Status; }
-	OutWritten = Writer.Offset + Written;
+	Writer.Offset += Written;
+	if (IsCapture(Reply.Kind))
+	{
+		Writer.Put(Reply.Capture.Generation, 8); Writer.Put(static_cast<std::uint8_t>(Reply.Capture.State), 1);
+		Writer.Put(Reply.Capture.TotalBytes, 4); Writer.Put(Reply.Capture.Offset, 4); Writer.Put(Reply.Capture.Chunk.size(), 2);
+		std::copy(Reply.Capture.Chunk.begin(), Reply.Capture.Chunk.end(), Bytes.begin() + Writer.Offset);
+		Writer.Offset += Reply.Capture.Chunk.size();
+	}
+	OutWritten = Writer.Offset;
+	return ERuntimeStatus::Ready;
+}
+
+ERuntimeStatus DecodeUtilityDecision(std::span<const std::byte> Bytes, FUtilityDecisionRecord& Out) noexcept
+{
+	if (Bytes.size() != UtilityDecisionBytes) { return ERuntimeStatus::InvalidConfiguration; }
+	FReader Reader{Bytes};
+	FUtilityDecisionRecord Value;
+	auto& Key = Value.Key;
+	Key.Source.Id = Reader.Get(8); Key.Source.Generation = Reader.Get(8); Key.Source.Connection = Reader.Get(8);
+	Key.Id = Reader.Get(8); Key.Incarnation = Reader.Get(8);
+	auto& Observation = Value.Observation;
+	ReadChoice(Reader, Observation.Choice); ReadChoice(Reader, Observation.LastEnter); ReadChoice(Reader, Observation.LastExit);
+	Observation.EnterCount = Reader.Get(8); Observation.ExitCount = Reader.Get(8); Observation.EvaluationCount = Reader.Get(8);
+	Observation.LastEvaluation = Reader.Get(8); Observation.FirstEligible = Reader.Get(8); Observation.LastWakeDelay = Reader.Get(8);
+	Observation.bLastEvaluationWoke = Reader.Boolean();
+	Value.Result = static_cast<Utility::EUtilityResultStatus>(Reader.Get(1));
+	Value.AdjustedScore = std::bit_cast<double>(Reader.Get(8));
+	if (!Reader.Done() || Value.Result > Utility::EUtilityResultStatus::InvalidRequest || !std::isfinite(Value.AdjustedScore))
+	{
+		return ERuntimeStatus::InvalidConfiguration;
+	}
+	Out = Value;
 	return ERuntimeStatus::Ready;
 }
 
 ERuntimeStatus DecodeUtilityReply(std::span<const std::byte> Bytes, FUtilityCommandReply& Out) noexcept
 {
-	if (Bytes.size() != UtilityProtocolReplyBytes) { return ERuntimeStatus::InvalidConfiguration; }
+	if (Bytes.size() < UtilityProtocolReplyBytes) { return ERuntimeStatus::InvalidConfiguration; }
 	FReader Reader{Bytes};
 	if (Reader.Get(2) != UtilityProtocolVersion) { return ERuntimeStatus::InvalidConfiguration; }
 	FUtilityCommandReply Value;
@@ -268,7 +343,17 @@ ERuntimeStatus DecodeUtilityReply(std::span<const std::byte> Bytes, FUtilityComm
 	Observation.bLastEvaluationWoke = Reader.Boolean();
 	Value.Decision.Result = static_cast<Utility::EUtilityResultStatus>(Reader.Get(1));
 	Value.Decision.AdjustedScore = std::bit_cast<double>(Reader.Get(8));
-	if (!Reader.Done() || Value.Kind > EUtilityCommand::SetFar || Value.Status > ERuntimeStatus::UtilityFailure
+	if (IsCapture(Value.Kind))
+	{
+		Value.Capture.Generation = Reader.Get(8); Value.Capture.State = static_cast<EUtilityCaptureState>(Reader.Get(1));
+		Value.Capture.TotalBytes = static_cast<std::uint32_t>(Reader.Get(4)); Value.Capture.Offset = static_cast<std::uint32_t>(Reader.Get(4));
+		const auto Count = Reader.Get(2);
+		if (!Reader.bValid || Count > Bytes.size() - Reader.Offset) { return ERuntimeStatus::InvalidConfiguration; }
+		Value.Capture.Chunk = Bytes.subspan(Reader.Offset, static_cast<std::size_t>(Count));
+		Reader.Offset += static_cast<std::size_t>(Count);
+		if (!ValidCaptureReply(Value)) { return ERuntimeStatus::InvalidConfiguration; }
+	}
+	if (!Reader.Done() || Value.Kind > EUtilityCommand::ReleaseCapture || Value.Status > ERuntimeStatus::StaleCapture
 		|| Value.Detail.Status > Utility::EUtilityProfileStatus::AllocationFailure
 		|| Value.Decision.Result > Utility::EUtilityResultStatus::InvalidRequest || !std::isfinite(Value.Decision.AdjustedScore))
 	{

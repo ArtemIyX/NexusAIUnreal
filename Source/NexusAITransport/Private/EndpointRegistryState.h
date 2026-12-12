@@ -11,6 +11,7 @@ using FWireChannel = TSpscChannel<FEnvelope, MaxInlinePayloadBytes>;
 
 struct FPairState
 {
+	FPairHandle Handle;
 	FEndpointHandle A;
 	FEndpointHandle B;
 	FWireChannel Forward;
@@ -69,6 +70,7 @@ struct FPairState
 		}
 		static_cast<void>(Forward.ResetQuiescent());
 		static_cast<void>(Reverse.ResetQuiescent());
+		Handle = {};
 		A = {};
 		B = {};
 		return ETransportStatus::Success;

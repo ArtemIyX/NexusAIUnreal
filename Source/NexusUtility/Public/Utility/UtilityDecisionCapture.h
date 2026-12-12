@@ -1,11 +1,10 @@
 #pragma once
 
-#if WITH_EDITOR
 #include "Utility/UtilityRuntimeEvaluator.h"
 
 namespace Nexus::Utility
 {
-struct NEXUSAI_API FUtilityDecisionCapture
+struct NEXUSUTILITY_API FUtilityDecisionCapture
 {
 	FUtilityRuntimeProfileLease Profile;
 	FUtilityFactSnapshot Agent;
@@ -26,4 +25,3 @@ struct NEXUSAI_API FUtilityDecisionCapture
 		const FUtilityRuntimeResult& Evaluated) noexcept;
 };
 }
-#endif

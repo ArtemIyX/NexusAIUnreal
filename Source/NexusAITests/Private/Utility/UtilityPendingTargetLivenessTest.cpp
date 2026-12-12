@@ -1,6 +1,6 @@
 #include "UtilityLiveProfileFixture.h"
 
-#include "UtilityWorldFixture.h"
+#include "UtilityManualFixture.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
@@ -16,13 +16,13 @@ bool FUtilityPendingLiveness::Run(FAutomationTestBase& Test, bool bRevoke)
 {
 	using FFixture = FUtilityLiveProfileFixture;
 	UNexusUtilityProfile& Asset = FFixture::Make();
-	FUtilityWorldFixture World;
+	FUtilityManualFixture World;
 	if (Asset.RecookAuthoring() || !World.Start())
 	{
 		Test.AddError(TEXT("Unable to initialize the liveness regression world"));
 		return false;
 	}
-	UNexusUtilityAgentComponent* Agent = World.Spawn(Asset);
+	FUtilityManualAgent* Agent = World.Spawn(Asset);
 	if (!Test.TestNotNull(TEXT("Agent registers"), Agent))
 	{
 		return false;
@@ -80,12 +80,12 @@ bool FUtilityTargetProjectionTest::RunTest(const FString&)
 	FNexusUtilityFact& Obsolete = Asset.Facts.AddDefaulted_GetRef();
 	Obsolete.Id = ObsoleteId;
 	Obsolete.Source = ENexusUtilityFactSource::SanitizedTarget;
-	FUtilityWorldFixture World;
+	FUtilityManualFixture World;
 	if (Asset.RecookAuthoring() || !World.Start())
 	{
 		return false;
 	}
-	UNexusUtilityAgentComponent* Agent = World.Spawn(Asset);
+	FUtilityManualAgent* Agent = World.Spawn(Asset);
 	if (!TestNotNull(TEXT("Agent registers"), Agent))
 	{
 		return false;

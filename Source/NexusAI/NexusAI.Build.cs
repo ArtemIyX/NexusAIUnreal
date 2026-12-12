@@ -46,8 +46,6 @@ public class NexusAI : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"NexusHFSM",
-				"NexusScheduler",
 				"Slate",
 				"SlateCore",
 				// ... add private dependencies that you statically link with here ...	

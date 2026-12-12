@@ -64,6 +64,7 @@ void FInstanceState::CommitAgent(std::size_t Index, FAgentRegistration Registrat
 
 void FInstanceState::RemoveConnectionAgents(FAgentSourceKey Source) noexcept
 {
+	if (Utility && Utility->Captures) { Utility->Captures->RemoveSource(Source); }
 	for (std::size_t Index = 0; Index < Agents.size(); ++Index)
 	{
 		auto& Slot = Agents[Index];

@@ -39,14 +39,20 @@ bool FRuntimeWorldLifetimeTest::RunTest(const FString&)
 	}
 	auto FirstHost = First.GetSubsystem()->GetHostHandle();
 	auto SecondHost = Second.GetSubsystem()->GetHostHandle();
-	auto FirstClient = First.GetSubsystem()->GetClientEndpoint();
-	auto SecondClient = Second.GetSubsystem()->GetClientEndpoint();
-	const AITransport::FRequestBinding OldBinding = FirstClient->Requests.GetBinding();
-	const std::array<std::byte, 3> Bytes{std::byte{3}, std::byte{7}, std::byte{11}};
-	AITransport::FSnapshotLease Lease;
-	if (!TestTrue(TEXT("External client publishes and retains copied immutable bytes"),
-		FirstClient->Data.Send.TryPublishSnapshot(9, 1, Bytes) == AITransport::ETransportStatus::Success
-		&& FirstClient->Data.Send.TryAcquirePublishedSnapshot(Lease) == AITransport::ETransportStatus::Success))
+	auto FirstClient = First.GetSubsystem()->GetClientSession();
+	auto SecondClient = Second.GetSubsystem()->GetClientSession();
+	Utility::FUtilityClientToken OldToken;
+	FUtilityCaptureArtifact Capture;
+	if (!TestTrue(TEXT("Session receives a real owned Utility capture"), CaptureRuntimeClient(FirstClient, OldToken, Capture)))
+	{
+		return false;
+	}
+	std::size_t Bytes = 0;
+	std::size_t Written = 0;
+	RuntimeSupport::FBuffer<std::byte> Encoded;
+	if (!TestTrue(TEXT("Owned capture becomes self-contained canonical bytes"),
+		!FUtilityCaptureCodec::Measure(Capture, Bytes) && Encoded.TryResize(Bytes)
+		&& !FUtilityCaptureCodec::Write(Capture, Encoded, Written) && Written == Bytes))
 	{
 		return false;
 	}
@@ -58,42 +64,35 @@ bool FRuntimeWorldLifetimeTest::RunTest(const FString&)
 	}
 	std::uint64_t Before = 0;
 	std::uint64_t After = 0;
-	if (!TestTrue(TEXT("Other world advances while the first world remains paused"),
-		ProveRuntimeProgressDuringStall(SecondHost, Before, After)))
-	{
-		return false;
-	}
+	TestTrue(TEXT("Other world advances while the first remains paused"),
+		ProveRuntimeProgressDuringStall(SecondHost, Before, After));
 	FRuntimeWorkerObservation StillPaused;
 	TestTrue(TEXT("Paused world clock remains frozen"), ObserveRuntimeHost(FirstHost, StillPaused, true)
 		&& StillPaused.Runtime.Clock.Tick == Paused.Runtime.Clock.Tick);
 	First.Stop();
 	FRuntimeWorkerObservation Joined;
-	if (!TestTrue(TEXT("Destroying paused world preserves retained joined readout and snapshot"),
+	TestTrue(TEXT("Paused teardown retains joined readout and owned capture"),
 		ObserveRuntimeHost(FirstHost, Joined) && Joined.bJoined
-		&& Joined.Runtime.Lifecycle == ERuntimeLifecycle::Stopped
-		&& Lease.IsValid() && Lease.GetKey().Revision == 1 && Lease.GetBytes()[2] == Bytes[2]))
+		&& Joined.Runtime.Lifecycle == ERuntimeLifecycle::Stopped && Capture.DecisionInputs.Profile);
+	TestTrue(TEXT("Old session closes locally without waiting for Remove acknowledgement"),
+		FirstClient->TryWake(OldToken).Status == Utility::EUtilityClientStatus::Closed);
+	TestTrue(TEXT("Peer still advances after destruction"), ProveRuntimeProgressDuringStall(SecondHost, Before, After));
+	if (!TestTrue(TEXT("Fresh world starts"), First.Start()))
 	{
 		return false;
 	}
-	AITransport::FRequestTicket Ticket;
-	TestTrue(TEXT("Old request, event and snapshot publication ports close permanently"),
-		FirstClient->Requests.TryRequest({1, 0, 77, 9, Bytes}, nullptr, Ticket) == AITransport::ETransportStatus::Closed
-		&& FirstClient->Data.Send.TrySend(9, Bytes) == AITransport::ETransportStatus::Closed
-		&& FirstClient->Data.Send.TryPublishSnapshot(9, 2, Bytes) == AITransport::ETransportStatus::Closed);
-	TestTrue(TEXT("Remaining world still advances after peer destruction"),
-		ProveRuntimeProgressDuringStall(SecondHost, Before, After));
-	if (!TestTrue(TEXT("A fresh world starts with a new endpoint generation"), First.Start()))
-	{
-		return false;
-	}
-	auto Replacement = First.GetSubsystem()->GetClientEndpoint();
-	TestTrue(TEXT("Old endpoint cannot alias the replacement flow"),
-		Replacement->Requests.GetBinding().Pair.Registry != OldBinding.Pair.Registry
-		&& FirstClient->Requests.TryRequest({2, 0, 77, 9, Bytes}, nullptr, Ticket) == AITransport::ETransportStatus::Closed);
+	auto Replacement = First.GetSubsystem()->GetClientSession();
+	Utility::FUtilityClientMirror Sentinel;
+	TestTrue(TEXT("Local session identity rejects the previous lifetime token"),
+		Replacement->ReadMirror(OldToken, Sentinel).Status == Utility::EUtilityClientStatus::StaleToken);
 	First.Stop();
 	Second.Stop();
-	TestTrue(TEXT("Last retained host/client/lease release runs on another management thread"),
-		ReleaseRuntimeHandlesOffGameThread(FirstHost, FirstClient, Lease));
+	TestTrue(TEXT("Last retained host/session/capture release runs off the game thread"),
+		ReleaseRuntimeHandlesOffGameThread(FirstHost, FirstClient, Capture));
+	FUtilityCaptureArtifact Decoded;
+	TestTrue(TEXT("Canonical capture decodes after world, catalog and original profile release"),
+		!FUtilityCaptureCodec::LoadScalar(Encoded, Decoded) && Decoded.DecisionInputs.Profile
+		&& Decoded.DecisionInputs.Tick == Decoded.PostDecision.Observation.LastEvaluation);
 	return true;
 }
 }
