@@ -14,9 +14,21 @@ public:
 	void RequestCancel(FSpatialTicket Ticket) noexcept override;
 	void Finish() noexcept { bHasFinished = true; }
 	void EnableCoverScene() noexcept { bUsesCoverScene = true; }
+	void RestrictCoverFanToAxis() noexcept { bUsesSparseFan = true; }
 	void BlockLateralPath(double Height = 1.0) noexcept { LateralBlockerHeight = Height; }
 	void MixStandingMaterial() noexcept { bMixesStandingMaterial = true; }
 	void InjectInvalidHit() noexcept { bInjectsInvalidHit = true; }
+	void DropQueryShelterSouthOf(const FSpatialPoint& Target, double Y) noexcept
+	{
+		ShelterTarget = Target;
+		ShelterMinimumY = Y;
+		bDropsQueryShelter = true;
+	}
+	void AcceptQueryShelterTo(const FSpatialPoint& Target) noexcept
+	{
+		ShelterTarget = Target;
+		bAcceptsQueryShelter = true;
+	}
 	[[nodiscard]] std::uint32_t GetSubmissionCount() const noexcept { return Generation; }
 	[[nodiscard]] const FSpatialRevision& GetRetainedRevision() const noexcept { return Retained; }
 
@@ -26,6 +38,11 @@ private:
 	[[nodiscard]] FSpatialRayHit ProbeCoverBlockers(const FSpatialRay& Ray) const noexcept;
 	[[nodiscard]] static FSpatialRayHit ProbeClearanceBlocker(const FSpatialRay& Ray) noexcept;
 
+	FSpatialPoint ShelterTarget;
+	double ShelterMinimumY = 0.0;
+	bool bDropsQueryShelter = false;
+	bool bAcceptsQueryShelter = false;
+	bool bUsesSparseFan = false;
 	FSpatialRevision Active;
 	FSpatialRevision Retained;
 	std::array<FSpatialRay, FSpatialLimits::MaxRays> Rays;

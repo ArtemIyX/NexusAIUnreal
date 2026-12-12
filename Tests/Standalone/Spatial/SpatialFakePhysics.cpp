@@ -96,6 +96,20 @@ bool FSpatialFakePhysics::Owns(FSpatialTicket Ticket) const noexcept
 
 FSpatialRayHit FSpatialFakePhysics::Probe(const FSpatialRay& Ray) const noexcept
 {
+	if (bAcceptsQueryShelter && Ray.End == ShelterTarget)
+	{
+		return {Ray.Start, {-1, 0, 0}, 0, 7, 3, true};
+	}
+	if (bDropsQueryShelter && Ray.End == ShelterTarget && Ray.Start.Y < ShelterMinimumY)
+	{
+		return {};
+	}
+	constexpr double FanThreshold = 4.0;
+	if (bUsesSparseFan && Ray.Start.Z == Ray.End.Z && Ray.Start.Y != Ray.End.Y
+		&& std::hypot(Ray.End.X - Ray.Start.X, Ray.End.Y - Ray.Start.Y) > FanThreshold)
+	{
+		return {};
+	}
 	if (Ray.Start.X >= 0.0 || Ray.End.X < 0.0)
 	{
 		return bUsesCoverScene ? ProbeCoverBlockers(Ray) : FSpatialRayHit{};
