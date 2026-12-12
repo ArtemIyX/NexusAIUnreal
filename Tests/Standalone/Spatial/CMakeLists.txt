@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 get_filename_component(spatial "../../../Source/NexusSpatial" ABSOLUTE)
 add_library(NexusSpatial STATIC
+    "${spatial}/Private/SpatialCookedQuery.cpp"
     "${spatial}/Private/SpatialCoverGenerator.cpp"
     "${spatial}/Private/SpatialCoverMerge.cpp"
     "${spatial}/Private/SpatialCoverProbes.cpp"
@@ -29,6 +30,7 @@ add_library(NexusSpatial STATIC
     "${spatial}/Private/SpatialQueryServicePort.cpp"
     "${spatial}/Private/SpatialQueryServiceRays.cpp"
     "${spatial}/Private/SpatialQueryServiceTick.cpp"
+    "${spatial}/Private/SpatialQueryWire.cpp"
     "${spatial}/Private/SpatialReachabilityRequest.cpp")
 target_compile_features(NexusSpatial PUBLIC cxx_std_20)
 target_compile_definitions(NexusSpatial PUBLIC NEXUSSPATIAL_API=)
@@ -62,3 +64,10 @@ target_include_directories(SpatialQueryServiceTest PRIVATE "${allocation_probe}"
 target_link_libraries(SpatialQueryServiceTest PRIVATE NexusSpatial)
 nexus_compile_without_exceptions(SpatialQueryServiceTest)
 add_test(NAME SpatialQueryServiceTest COMMAND SpatialQueryServiceTest)
+
+add_executable(SpatialCookedQueryTest SpatialCookedQueryTest.cpp SpatialQueryTestScene.cpp
+    SpatialFakeNav.cpp SpatialFakePhysics.cpp "${allocation_probe}/AttentionAllocationProbe.cpp")
+target_include_directories(SpatialCookedQueryTest PRIVATE "${allocation_probe}")
+target_link_libraries(SpatialCookedQueryTest PRIVATE NexusSpatial)
+nexus_compile_without_exceptions(SpatialCookedQueryTest)
+add_test(NAME SpatialCookedQueryTest COMMAND SpatialCookedQueryTest)
