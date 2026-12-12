@@ -1,4 +1,5 @@
 #include "SpatialQueryJobData.h"
+#include "SpatialTrace.h"
 #include <algorithm>
 #include <tuple>
 
@@ -40,6 +41,7 @@ bool FSpatialQueryJobData::CouldRank(const FSpatialQueryCandidate& Candidate) co
 
 void FSpatialQueryJobData::Rank(const FSpatialQueryRow& Row) noexcept
 {
+	NEXUS_SPATIAL_SCOPE(NexusSpatial_QueryRank);
 	const std::size_t Limit = Request.Definition.ResultLimit;
 	const std::span<FSpatialQueryRow> Occupied = std::span{Result.Rows}.first(Result.Count);
 	const std::size_t Index = static_cast<std::size_t>(std::ranges::lower_bound(Occupied, Row, &Precedes) - Occupied.begin());

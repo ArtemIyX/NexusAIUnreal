@@ -3,6 +3,7 @@
 #include "Spatial/SpatialWorldQueryTicket.h"
 #include "Spatial/SpatialTileHandle.h"
 #include "Spatial/SpatialTileObservation.h"
+#include "Spatial/SpatialWorldAutomationTiming.h"
 #include "NexusRuntimeSupport/FallibleOwner.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "NexusSpatialWorldSubsystem.generated.h"
@@ -53,6 +54,11 @@ public:
 	[[nodiscard]] Nexus::Spatial::ESpatialStatus CancelQuery(const Nexus::Spatial::FSpatialWorldQueryTicket& Ticket);
 	[[nodiscard]] Nexus::Spatial::ESpatialStatus GetQueryTickStats(Nexus::Spatial::FSpatialQueryServiceStats& Out) const;
 
+#if WITH_DEV_AUTOMATION_TESTS
+	void EnableAutomationTiming(bool bEnabled);
+	[[nodiscard]] Nexus::Spatial::FSpatialWorldAutomationTiming GetAutomationTiming() const;
+#endif
+
 #if WITH_EDITOR
 	[[nodiscard]] bool IsTickableInEditor() const override;
 	[[nodiscard]] Nexus::Spatial::ESpatialStatus RegisterEditorPreviewTile(const Nexus::Spatial::FSpatialTileKey& Key,
@@ -97,6 +103,10 @@ private:
 	std::uint64_t NextQueryGeneration = 1;
 #if WITH_EDITOR
 	std::uint64_t NextPreviewHolder = 1;
+#endif
+#if WITH_DEV_AUTOMATION_TESTS
+	Nexus::Spatial::FSpatialWorldAutomationTiming AutomationTiming;
+	bool bCollectAutomationTiming = false;
 #endif
 	bool bIsStopping = false;
 	bool bIsCallingProviders = false;

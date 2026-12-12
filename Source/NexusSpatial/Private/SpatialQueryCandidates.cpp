@@ -1,4 +1,5 @@
 #include "SpatialQueryJobData.h"
+#include "SpatialTrace.h"
 #include "SpatialDirections.h"
 #include <algorithm>
 #include <limits>
@@ -42,6 +43,7 @@ public:
 
 ESpatialStatus FSpatialQueryJobData::Generate() noexcept
 {
+	NEXUS_SPATIAL_SCOPE(NexusSpatial_QueryCandidates);
 	const ESpatialStatus Status = Request.Cover ? CollectCover() : CollectRing();
 	if (Status != ESpatialStatus::Ready)
 	{

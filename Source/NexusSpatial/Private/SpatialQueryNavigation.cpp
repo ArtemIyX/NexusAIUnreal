@@ -1,4 +1,5 @@
 #include "SpatialQueryJobData.h"
+#include "SpatialTrace.h"
 #include <algorithm>
 #include <cmath>
 
@@ -16,6 +17,7 @@ FSpatialReachabilityRequest FSpatialQueryJobData::BuildNavigationRequest() noexc
 
 ESpatialStatus FSpatialQueryJobData::SearchNavigation() noexcept
 {
+	NEXUS_SPATIAL_SCOPE(NexusSpatial_QuerySingleNavigation);
 	const FSpatialReachabilityRequest Query = BuildNavigationRequest();
 	const std::span<FSpatialPathResult> Results = std::span{Paths}.first(CandidateCount);
 	const ESpatialStatus Status = Navigation->TestReachability(Request.Revision, Query, Results);
@@ -24,6 +26,7 @@ ESpatialStatus FSpatialQueryJobData::SearchNavigation() noexcept
 
 ESpatialStatus FSpatialQueryJobData::AcceptNavigation(ESpatialStatus Status, std::span<const FSpatialPathResult> Results) noexcept
 {
+	NEXUS_SPATIAL_SCOPE(NexusSpatial_QueryNavScoring);
 	++Stats.NavSearches;
 	if (Status != ESpatialStatus::Ready)
 	{

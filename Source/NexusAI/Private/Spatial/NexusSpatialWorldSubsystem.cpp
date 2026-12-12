@@ -1,4 +1,5 @@
 #include "Spatial/NexusSpatialWorldSubsystem.h"
+#include "SpatialHostTrace.h"
 #include "SpatialWorldState.h"
 #include "Features/IModularFeatures.h"
 #include "Engine/World.h"
@@ -148,6 +149,7 @@ void UNexusSpatialWorldSubsystem::FinishProviderCalls()
 
 void UNexusSpatialWorldSubsystem::StopProviders()
 {
+	NEXUS_SPATIAL_HOST_SCOPE(NexusSpatial_ProviderRetire);
 	if (!State)
 	{
 		return;

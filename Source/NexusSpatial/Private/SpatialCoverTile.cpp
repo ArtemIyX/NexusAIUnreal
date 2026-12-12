@@ -1,4 +1,5 @@
 #include "Spatial/SpatialCoverTile.h"
+#include "SpatialTrace.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -54,20 +55,23 @@ bool FSpatialCoverTile::MakeCellKey(const FSpatialPoint& Point, double Size, std
 
 bool FSpatialCoverTile::Seal() noexcept
 {
-	for (std::size_t Index = 0; Index < PointCount; ++Index)
 	{
-		const FSpatialCoverPoint& Point = Points[Index];
-		std::uint64_t Key = 0;
-		if (!MakeCellKey(Point.Location.Position, CellSize, Key))
+		NEXUS_SPATIAL_SCOPE(NexusSpatial_CoverIndex);
+		for (std::size_t Index = 0; Index < PointCount; ++Index)
 		{
-			return false;
+			const FSpatialCoverPoint& Point = Points[Index];
+			std::uint64_t Key = 0;
+			if (!MakeCellKey(Point.Location.Position, CellSize, Key))
+			{
+				return false;
+			}
+			const std::uint16_t Row = static_cast<std::uint16_t>(Index);
+			Cells[Index] = {Key, Row};
+			Obstacles[Index] = {Point.Obstacle, Row};
 		}
-		const std::uint16_t Row = static_cast<std::uint16_t>(Index);
-		Cells[Index] = {Key, Row};
-		Obstacles[Index] = {Point.Obstacle, Row};
+		std::sort(Cells.begin(), Cells.begin() + PointCount, &FSpatialCoverIndexOrder::SortsBefore);
+		std::sort(Obstacles.begin(), Obstacles.begin() + PointCount, &FSpatialCoverIndexOrder::SortsBefore);
 	}
-	std::sort(Cells.begin(), Cells.begin() + PointCount, &FSpatialCoverIndexOrder::SortsBefore);
-	std::sort(Obstacles.begin(), Obstacles.begin() + PointCount, &FSpatialCoverIndexOrder::SortsBefore);
 	return Encode();
 }
 

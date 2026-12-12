@@ -1,4 +1,5 @@
 #include "Spatial/SpatialCoverTile.h"
+#include "SpatialTrace.h"
 #include <bit>
 #include <concepts>
 
@@ -59,6 +60,7 @@ private:
 
 bool FSpatialCoverTile::Encode() noexcept
 {
+	NEXUS_SPATIAL_SCOPE(NexusSpatial_CoverEncoding);
 	constexpr std::uint32_t Magic = 0x564F434E; // NCOV
 	constexpr std::uint32_t Version = 1;
 	FSpatialCoverWriter Writer(Bytes);

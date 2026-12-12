@@ -1,4 +1,5 @@
 #include "Spatial/SpatialCoverGenerator.h"
+#include "SpatialTrace.h"
 #include "SpatialDirections.h"
 #include "Spatial/SpatialCoverPeek.h"
 #include <algorithm>
@@ -207,6 +208,7 @@ bool FSpatialCoverProbes::Classify(const FSpatialCoverSample& Sample, std::span<
 
 void FSpatialCoverGenerator::BuildBatch() noexcept
 {
+	NEXUS_SPATIAL_SCOPE(NexusSpatial_CoverBuildProbes);
 	static_assert(RaysPerSample == FSpatialCoverProbes::Count);
 	BatchSamples = std::min(SamplesPerBatch, SampleCount - Processed);
 	for (std::size_t Index = 0; Index < BatchSamples; ++Index)
@@ -217,6 +219,7 @@ void FSpatialCoverGenerator::BuildBatch() noexcept
 
 bool FSpatialCoverGenerator::ConsumeBatch() noexcept
 {
+	NEXUS_SPATIAL_SCOPE(NexusSpatial_CoverClassify);
 	const std::span<const FSpatialRayHit> Completed = std::span{Hits}.first(BatchSamples * RaysPerSample);
 	if (!std::all_of(Completed.begin(), Completed.end(), &FSpatialCoverProbes::HasValidHit))
 	{
