@@ -2,6 +2,7 @@
 
 #include "Spatial/SpatialCoverTile.h"
 #include "Spatial/SpatialNavSnapshot.h"
+#include "Spatial/SpatialPathContext.h"
 #include "Spatial/SpatialQueryDefinition.h"
 
 namespace Nexus::Spatial
@@ -20,5 +21,6 @@ struct FSpatialQueryRequest
 	std::span<const FSpatialCoverKey> ExcludedCover;
 	// Debug capture is optional and its bounded storage is allocated before query work begins.
 	bool bCollectDiagnostics = false;
+	FSpatialPathContext Path;
 };
 }

@@ -11,7 +11,7 @@ bool FSpatialQueryServiceNavBatch::Matches(const FSpatialRevision& InRevision,
 	const FSpatialReachabilityRequest& InQuery) const noexcept
 {
 	return Revision == InRevision && Equals(Query.Origin, InQuery.Origin)
-		&& Query.MaxCost == InQuery.MaxCost && Query.MaxSearchNodes == InQuery.MaxSearchNodes;
+		&& Query.MaxCost == InQuery.MaxCost && Query.MaxSearchNodes == InQuery.MaxSearchNodes && Query.Path.Matches(InQuery.Path);
 }
 
 bool FSpatialQueryServiceNavBatch::Add(std::size_t Slot, std::span<const FSpatialNavLocation> Locations) noexcept
@@ -44,6 +44,6 @@ bool FSpatialQueryServiceNavBatch::Add(std::size_t Slot, std::span<const FSpatia
 
 FSpatialReachabilityRequest FSpatialQueryServiceNavBatch::GetQuery() const noexcept
 {
-	return {Query.Origin, std::span{Destinations}.first(DestinationCount), Query.MaxCost, Query.MaxSearchNodes};
+	return {Query.Origin, std::span{Destinations}.first(DestinationCount), Query.MaxCost, Query.MaxSearchNodes, Query.Path};
 }
 }

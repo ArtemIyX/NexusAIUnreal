@@ -1,5 +1,4 @@
 #include "SpatialTestNavFactory.h"
-#include <cmath>
 
 namespace Nexus::Spatial::Tests
 {
@@ -75,7 +74,7 @@ ESpatialStatus FSpatialTestNav::TestReachability(const FSpatialRevision& Revisio
 	{
 		return ESpatialStatus::StaleRevision;
 	}
-	const ESpatialStatus Valid = Request.Validate(Results.size());
+	const ESpatialStatus Valid = Request.Validate(Results.size(), Revision);
 	if (Valid != ESpatialStatus::Ready)
 	{
 		return Valid;
@@ -84,9 +83,9 @@ ESpatialStatus FSpatialTestNav::TestReachability(const FSpatialRevision& Revisio
 	{
 		const FSpatialPoint& Start = Request.Origin.Position;
 		const FSpatialNavLocation& Goal = Request.Destinations[Index];
-		const double Cost = std::hypot(Start.X - Goal.Position.X, Start.Y - Goal.Position.Y, Start.Z - Goal.Position.Z);
-		const bool bIsReachable = Request.Origin.Polygon == Goal.Polygon && Cost <= Request.MaxCost;
-		Results[Index] = {bIsReachable ? Cost : 0.0, bIsReachable};
+		const FSpatialPathResult Cost = Request.Path.Measure({Start, Goal.Position});
+		const bool bIsReachable = Request.Origin.Polygon == Goal.Polygon && Cost.bIsReachable && Cost.Cost <= Request.MaxCost;
+		Results[Index] = bIsReachable ? Cost : FSpatialPathResult{};
 	}
 	return ESpatialStatus::Ready;
 }

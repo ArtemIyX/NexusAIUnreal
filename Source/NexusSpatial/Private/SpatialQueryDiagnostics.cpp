@@ -1,3 +1,4 @@
+#include "Spatial/SpatialQueryDiagnostics.h"
 #include "SpatialQueryJobData.h"
 
 namespace Nexus::Spatial
@@ -29,6 +30,9 @@ void FSpatialQueryJobData::RecordNavigation(const FSpatialQueryCandidate& Candid
 		Diagnostic.Location = Candidate.Row.Location;
 		Diagnostic.UpperBound = Candidate.Upper;
 		Diagnostic.PathCost = Candidate.Row.PathCost;
+		Diagnostic.PathDistance = Candidate.Row.PathDistance;
+		Diagnostic.PathExposure = Candidate.Row.PathExposure;
+		Diagnostic.PathExposureCoverage = Candidate.Row.PathExposureCoverage;
 	}
 }
 

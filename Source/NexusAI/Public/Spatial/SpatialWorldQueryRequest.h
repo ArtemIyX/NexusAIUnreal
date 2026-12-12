@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Spatial/SpatialPathContext.h"
 #include "Spatial/SpatialQueryDefinition.h"
 #include "Spatial/SpatialRevision.h"
 #include "Spatial/SpatialTileHandle.h"
@@ -26,5 +27,6 @@ struct FSpatialWorldQueryRequest
 #if WITH_EDITOR
 	bool bCollectDiagnostics = false;
 #endif
+	FSpatialPathContext Path;
 };
 }

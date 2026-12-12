@@ -1,4 +1,5 @@
 #include "Spatial/SpatialTerrainTile.h"
+#include "SpatialGridAxis.h"
 #include "SpatialTerrainAnalysis.h"
 #include "SpatialTrace.h"
 #include <algorithm>
@@ -82,15 +83,8 @@ ESpatialStatus FSpatialTerrainTile::Build(const FSpatialRevision& Revision, cons
 
 const FSpatialTerrainCell* FSpatialTerrainTile::FindCell(double X, double Y) const noexcept
 {
-	if (!(X >= Grid.OriginX && X < Grid.OriginX + Grid.Width * Grid.CellSize
-		&& Y >= Grid.OriginY && Y < Grid.OriginY + Grid.Height * Grid.CellSize))
-	{
-		return nullptr;
-	}
-	const std::size_t Column = (std::min)(static_cast<std::size_t>((X - Grid.OriginX) / Grid.CellSize),
-		static_cast<std::size_t>(Grid.Width - 1));
-	const std::size_t Row = (std::min)(static_cast<std::size_t>((Y - Grid.OriginY) / Grid.CellSize),
-		static_cast<std::size_t>(Grid.Height - 1));
-	return &Cells[Row * Grid.Width + Column];
+	const std::size_t Column = FSpatialGridAxis{Grid.OriginX, Grid.CellSize, Grid.Width}.Find(X);
+	const std::size_t Row = FSpatialGridAxis{Grid.OriginY, Grid.CellSize, Grid.Height}.Find(Y);
+	return Column < Grid.Width && Row < Grid.Height ? &Cells[Row * Grid.Width + Column] : nullptr;
 }
 }

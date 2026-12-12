@@ -83,7 +83,7 @@ ESpatialStatus FSpatialFakeNav::TestReachability(const FSpatialRevision& Revisio
 	{
 		return Status;
 	}
-	const ESpatialStatus Validation = Request.Validate(Results.size());
+	const ESpatialStatus Validation = Request.Validate(Results.size(), Revision);
 	if (Validation != ESpatialStatus::Ready)
 	{
 		return Validation;
@@ -97,11 +97,11 @@ ESpatialStatus FSpatialFakeNav::TestReachability(const FSpatialRevision& Revisio
 	for (std::size_t Index = 0; Index < Request.Destinations.size(); ++Index)
 	{
 		const FSpatialNavLocation& Goal = Request.Destinations[Index];
-		const double Cost = std::hypot(Goal.Position.X - Request.Origin.Position.X, Goal.Position.Y - Request.Origin.Position.Y);
+		const FSpatialPathResult Cost = Request.Path.Measure({Request.Origin.Position, Goal.Position});
 		const bool bIsConnectedGoal = Goal.Polygon == NearPolygon || Goal.Polygon == WallPolygon;
 		const bool bIsReachable = (Goal.Polygon == Request.Origin.Polygon || (bIsConnectedOrigin && bIsConnectedGoal))
-			&& Cost <= Request.MaxCost;
-		Results[Index] = {bIsReachable ? Cost : 0.0, bIsReachable};
+			&& Cost.bIsReachable && Cost.Cost <= Request.MaxCost;
+		Results[Index] = bIsReachable ? Cost : FSpatialPathResult{};
 	}
 	return ESpatialStatus::Ready;
 }

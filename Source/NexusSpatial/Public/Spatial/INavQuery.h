@@ -27,6 +27,8 @@ public:
 	// MaxSearchNodes bounds the total discovered nodes, including the origin and frontier. Return
 	// SearchBudgetExhausted if completing the search requires another node. Keep frontier storage within this cap.
 	// Ready fills results in input order, including unreachable goals. Any other status leaves them unchanged.
+	// Use Request.Validate(Results.size(), Revision) before writes. A chosen path reports all three metrics
+	// from the same route and distinguishes raster coverage from the static fallback.
 	[[nodiscard]] virtual ESpatialStatus TestReachability(const FSpatialRevision& Revision,
 		const FSpatialReachabilityRequest& Request, std::span<FSpatialPathResult> Results) noexcept = 0;
 };

@@ -18,6 +18,8 @@ public:
 	[[nodiscard]] static bool CheckValidation();
 
 private:
+	[[nodiscard]] static bool CheckTranslatedGrid();
+
 	static constexpr FSpatialRevision Source{{9, 14}, 2, 3, 4};
 	static constexpr FSpatialTerrainGrid Profile{-4.0, 0.0, 4.0, 4.0, 3, 1};
 	static constexpr std::array<FSpatialTerrainSample, 3> Ridge{{{0.0, true}, {4.0, true}, {0.0, true}}};
@@ -103,7 +105,26 @@ bool FSpatialTerrainTest::CheckDirections()
 	const std::array<FSpatialTerrainSample, 5> EqualTops{{{0.0, true}, {4.0, true}, {4.0, true}, {3.0, true}, {0.0, true}}};
 	return FSpatialTerrainTile::Build(Source, Plateau, EqualTops, Tile) == ESpatialStatus::Ready
 		&& Tile->GetCells()[1].CrestFacing == 0 && Tile->GetCells()[2].CrestFacing == 0
-		&& Tile->GetCells()[3].MilitaryCrestFacing == 0;
+		&& Tile->GetCells()[3].MilitaryCrestFacing == 0 && CheckTranslatedGrid();
+}
+
+bool FSpatialTerrainTest::CheckTranslatedGrid()
+{
+	constexpr FSpatialTerrainGrid Grid{100.0, 100.0, 0.3, 0.6, 2, 2};
+	constexpr std::array<FSpatialTerrainSample, 4> Input{{{0.0, true}, {1.0, true}, {2.0, true}, {3.0, true}}};
+	FSpatialTerrainLease Tile;
+	if (FSpatialTerrainTile::Build(Source, Grid, Input, Tile) != ESpatialStatus::Ready)
+	{
+		return false;
+	}
+	const double Boundary = Grid.OriginX + Grid.CellSize;
+	const double Lower = std::nextafter(Boundary, Grid.OriginX);
+	const double Outer = Grid.OriginX + Grid.Width * Grid.CellSize;
+	return Tile->FindCell(Lower, Lower) == &Tile->GetCells()[0]
+		&& Tile->FindCell(Boundary, Lower) == &Tile->GetCells()[1]
+		&& Tile->FindCell(Lower, Boundary) == &Tile->GetCells()[2]
+		&& Tile->FindCell(Boundary, Boundary) == &Tile->GetCells()[3]
+		&& Tile->FindCell(Outer, Boundary) == nullptr && Tile->FindCell(Boundary, Outer) == nullptr;
 }
 
 bool FSpatialTerrainTest::CheckValidation()

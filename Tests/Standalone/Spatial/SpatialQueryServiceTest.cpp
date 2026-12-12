@@ -210,6 +210,11 @@ int main()
 		std::fputs("Spatial service navigation group retry failed.\n", stderr);
 		return 1;
 	}
+	if (!FTest::CheckPathContexts())
+	{
+		std::fputs("Spatial service path profile batching or lease retention failed.\n", stderr);
+		return 1;
+	}
 	if (!FTest::CheckDispatchOrder())
 	{
 		std::fputs("Spatial service mixed-revision dispatch order failed.\n", stderr);

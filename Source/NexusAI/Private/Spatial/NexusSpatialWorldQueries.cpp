@@ -17,6 +17,11 @@ ESpatialStatus UNexusSpatialWorldSubsystem::SubmitQuery(const FSpatialWorldQuery
 	{
 		return ESpatialStatus::InvalidInput;
 	}
+	const ESpatialStatus PathStatus = Request.Path.ValidateSource(Request.Revision);
+	if (PathStatus != ESpatialStatus::Ready)
+	{
+		return PathStatus;
+	}
 	if (Request.ExcludedCover.size() > FSpatialQueryLimits::MaxExcluded)
 	{
 		return ESpatialStatus::Capacity;
@@ -41,6 +46,7 @@ ESpatialStatus UNexusSpatialWorldSubsystem::SubmitQuery(const FSpatialWorldQuery
 	Candidate.Query.Target = Request.Target;
 	Candidate.Query.TargetObstacle = Request.TargetObstacle;
 	Candidate.Query.ExcludedCover = Request.ExcludedCover;
+	Candidate.Query.Path = Request.Path;
 #if WITH_EDITOR
 	Candidate.Query.bCollectDiagnostics = Request.bCollectDiagnostics;
 #endif
