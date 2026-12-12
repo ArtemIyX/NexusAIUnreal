@@ -1,4 +1,5 @@
 #include "SpatialQueryServiceState.h"
+#include "SpatialTrace.h"
 #include <algorithm>
 
 namespace Nexus::Spatial
@@ -38,6 +39,7 @@ void FSpatialQueryServiceState::GatherRayGroup(FSpatialQueryServiceRayGroup& Gro
 
 void FSpatialQueryServiceState::DispatchGroups() noexcept
 {
+	NEXUS_SPATIAL_SCOPE(NexusSpatial_QueryDispatch);
 	const std::span<const std::size_t> Ordered = OrderedSlots();
 	for (std::size_t Position = 0; Position < Ordered.size(); ++Position)
 	{
@@ -78,6 +80,7 @@ void FSpatialQueryServiceState::DispatchGroups() noexcept
 
 void FSpatialQueryServiceState::PollGroups() noexcept
 {
+	NEXUS_SPATIAL_SCOPE(NexusSpatial_QueryDrain);
 	for (FSpatialQueryServiceRayGroup& Group : Groups)
 	{
 		if (!Group.Ticket.IsValid())

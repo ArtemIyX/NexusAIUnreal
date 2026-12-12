@@ -1,4 +1,5 @@
 #include "Spatial/SpatialCoverGenerator.h"
+#include "SpatialTrace.h"
 #include "Spatial/SpatialCoverPeek.h"
 #include <cmath>
 
@@ -6,6 +7,7 @@ namespace Nexus::Spatial
 {
 ESpatialStatus FSpatialCoverGenerator::CollectSamples(INavQuery& Nav) noexcept
 {
+	NEXUS_SPATIAL_SCOPE(NexusSpatial_CoverSample);
 	std::size_t Attempted = 0;
 	for (const FSpatialBoundary& Edge : Navigation->GetBoundaries())
 	{

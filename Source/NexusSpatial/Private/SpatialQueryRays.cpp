@@ -1,4 +1,5 @@
 #include "SpatialQueryJobData.h"
+#include "SpatialTrace.h"
 #include <algorithm>
 #include <cmath>
 
@@ -16,6 +17,7 @@ public:
 
 ESpatialStatus FSpatialQueryJobData::RunRays(std::size_t DispatchRayQuota) noexcept
 {
+	NEXUS_SPATIAL_SCOPE(NexusSpatial_QueryRays);
 	if (Ticket.IsValid())
 	{
 		const ESpatialStatus Status = PollPacket();

@@ -1,4 +1,5 @@
 #include "Spatial/SpatialCoverGenerator.h"
+#include "SpatialTrace.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -37,6 +38,7 @@ ESpatialStatus FSpatialCoverGenerator::ValidateSettings(const FSpatialCoverSetti
 
 ESpatialStatus FSpatialCoverGenerator::Prepare(const FSpatialCoverSettings& Settings) noexcept
 {
+	NEXUS_SPATIAL_SCOPE(NexusSpatial_CoverPrepare);
 	if (IsBusy())
 	{
 		return ESpatialStatus::Capacity;
@@ -62,6 +64,7 @@ ESpatialStatus FSpatialCoverGenerator::Prepare(const FSpatialCoverSettings& Sett
 
 ESpatialStatus FSpatialCoverGenerator::Begin(INavQuery& Nav, IPhysicsQuery& Physics, const FSpatialRevision& Revision) noexcept
 {
+	NEXUS_SPATIAL_SCOPE(NexusSpatial_CoverBegin);
 	if (IsBusy())
 	{
 		return ESpatialStatus::Capacity;
@@ -98,6 +101,7 @@ ESpatialStatus FSpatialCoverGenerator::Begin(INavQuery& Nav, IPhysicsQuery& Phys
 
 ESpatialStatus FSpatialCoverGenerator::Advance(const FSpatialRevision& Current, FSpatialCoverLease& Out) noexcept
 {
+	NEXUS_SPATIAL_SCOPE(NexusSpatial_CoverAdvance);
 	if (!IsBusy())
 	{
 		return ESpatialStatus::InvalidInput;

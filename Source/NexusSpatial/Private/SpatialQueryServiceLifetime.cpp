@@ -1,4 +1,5 @@
 #include "SpatialQueryServiceState.h"
+#include "SpatialTrace.h"
 #include "SpatialQueryJobData.h"
 #include <algorithm>
 #include <limits>
@@ -30,6 +31,7 @@ bool FSpatialQueryServiceState::HasRevision(const FSpatialRevision& Revision) co
 
 void FSpatialQueryServiceState::Fence(const FSpatialTileKey& Key, const FSpatialRevision* Current) noexcept
 {
+	NEXUS_SPATIAL_SCOPE(NexusSpatial_QueryFence);
 	for (FSpatialQueryServiceSlot& Slot : Slots)
 	{
 		if (Slot.Requester != 0 && Slot.Revision.Key == Key && (!Current || Slot.Revision != *Current))

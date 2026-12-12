@@ -1,4 +1,5 @@
 #include "SpatialQueryServiceState.h"
+#include "SpatialTrace.h"
 #include <algorithm>
 #include <tuple>
 
@@ -42,6 +43,7 @@ void FSpatialQueryServiceState::OrderActive() noexcept
 
 ESpatialStatus FSpatialQueryServiceState::Tick(const FSpatialQueryServiceBudget& Budget) noexcept
 {
+	NEXUS_SPATIAL_SCOPE(NexusSpatial_QueryServiceTick);
 	if (bIsTicking || Budget.Admissions > Slots.size() || Budget.NavigationSearches > Slots.size()
 		|| Budget.DispatchRays > FSpatialQueryServiceLimits::MaxRaysPerTick)
 	{

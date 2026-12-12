@@ -1,4 +1,5 @@
 #include "Spatial/NexusSpatialWorldSubsystem.h"
+#include "SpatialHostTrace.h"
 #include "SpatialWorldState.h"
 #include "Engine/World.h"
 #include "Templates/UnrealTemplate.h"
@@ -104,6 +105,7 @@ ESpatialStatus UNexusSpatialWorldSubsystem::RegisterTileInternal(const FSpatialT
 
 ESpatialStatus UNexusSpatialWorldSubsystem::RequestTile(FSpatialTileHandle Handle, const FSpatialRevision& Revision)
 {
+	NEXUS_SPATIAL_HOST_SCOPE(NexusSpatial_AnnounceTile);
 	if (!IsInGameThread() || !Revision.IsValid())
 	{
 		return ESpatialStatus::InvalidInput;
@@ -138,6 +140,7 @@ ESpatialStatus UNexusSpatialWorldSubsystem::RequestTile(FSpatialTileHandle Handl
 
 ESpatialStatus UNexusSpatialWorldSubsystem::RetireTile(FSpatialTileHandle Handle)
 {
+	NEXUS_SPATIAL_HOST_SCOPE(NexusSpatial_RetireTile);
 	if (!IsInGameThread())
 	{
 		return ESpatialStatus::InvalidInput;

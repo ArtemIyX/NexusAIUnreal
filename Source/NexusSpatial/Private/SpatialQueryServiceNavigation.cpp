@@ -1,4 +1,5 @@
 #include "SpatialQueryServiceState.h"
+#include "SpatialTrace.h"
 #include "SpatialQueryServiceNavBatch.h"
 #include "SpatialQueryJobData.h"
 
@@ -16,6 +17,7 @@ public:
 
 void FSpatialQueryServiceState::SearchNavigation(std::size_t Count) noexcept
 {
+	NEXUS_SPATIAL_SCOPE(NexusSpatial_QuerySharedNavigation);
 	std::array<bool, FSpatialQueryServiceLimits::MaxSlots> Deferred{};
 	const std::span<const std::size_t> Ordered = OrderedSlots();
 	for (std::size_t BaseOrder = 0; BaseOrder < Ordered.size() && Stats.NavigationSearches < Count; ++BaseOrder)
