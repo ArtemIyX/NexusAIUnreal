@@ -13,11 +13,18 @@ public:
 	[[nodiscard]] FSpatialPoll PollRays(FSpatialTicket Ticket, std::span<FSpatialRayHit> Results) noexcept override;
 	void RequestCancel(FSpatialTicket Ticket) noexcept override;
 	void Finish() noexcept { bHasFinished = true; }
+	void EnableCoverScene() noexcept { bUsesCoverScene = true; }
+	void BlockLateralPath(double Height = 1.0) noexcept { LateralBlockerHeight = Height; }
+	void MixStandingMaterial() noexcept { bMixesStandingMaterial = true; }
+	void InjectInvalidHit() noexcept { bInjectsInvalidHit = true; }
+	[[nodiscard]] std::uint32_t GetSubmissionCount() const noexcept { return Generation; }
 	[[nodiscard]] const FSpatialRevision& GetRetainedRevision() const noexcept { return Retained; }
 
 private:
 	[[nodiscard]] bool Owns(FSpatialTicket Ticket) const noexcept;
-	[[nodiscard]] static FSpatialRayHit Probe(const FSpatialRay& Ray) noexcept;
+	[[nodiscard]] FSpatialRayHit Probe(const FSpatialRay& Ray) const noexcept;
+	[[nodiscard]] FSpatialRayHit ProbeCoverBlockers(const FSpatialRay& Ray) const noexcept;
+	[[nodiscard]] static FSpatialRayHit ProbeClearanceBlocker(const FSpatialRay& Ray) noexcept;
 
 	FSpatialRevision Active;
 	FSpatialRevision Retained;
@@ -26,5 +33,9 @@ private:
 	std::uint32_t Generation = 0;
 	bool bHasFinished = false;
 	bool bIsCancelled = false;
+	bool bUsesCoverScene = false;
+	double LateralBlockerHeight = 0.0;
+	bool bMixesStandingMaterial = false;
+	bool bInjectsInvalidHit = false;
 };
 }

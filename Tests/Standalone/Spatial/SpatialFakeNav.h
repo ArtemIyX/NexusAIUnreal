@@ -7,7 +7,10 @@ namespace Nexus::Spatial::Tests
 class FSpatialFakeNav final : public INavQuery
 {
 public:
+	void SetProjectionOffset(double Offset) noexcept { ProjectionOffset = Offset; }
+	void SeparateNorthStrip() noexcept { bSeparatesNorthStrip = true; }
 	[[nodiscard]] ESpatialStatus Publish(const FSpatialRevision& Revision) noexcept;
+	[[nodiscard]] ESpatialStatus Publish(const FSpatialRevision& Revision, std::span<const FSpatialBoundary> Edges) noexcept;
 	[[nodiscard]] ESpatialStatus AcquireTile(const FSpatialRevision& Revision, FSpatialNavLease& Out) noexcept override;
 	[[nodiscard]] ESpatialStatus Project(const FSpatialRevision& Revision,
 		const FSpatialProjection& Request, FSpatialNavLocation& Out) noexcept override;
@@ -22,5 +25,7 @@ private:
 	static constexpr std::size_t ConnectedNodes = 2;
 
 	FSpatialNavLease Active;
+	double ProjectionOffset = 0.0;
+	bool bSeparatesNorthStrip = false;
 };
 }

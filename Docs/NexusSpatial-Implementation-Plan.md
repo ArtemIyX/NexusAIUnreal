@@ -84,6 +84,10 @@ Install the two companions as sibling project plugins alongside `NexusAI` under 
 
 **Exit gate** Identical inputs produce byte-identical cover output in portable Debug and Release. The prepared processing interval makes zero measured allocations.
 
+The [single-tile generator](../Source/NexusSpatial/Public/Spatial/SpatialCoverGenerator.h) prepares one replacement tile before starting the job. Default spacing is 0.75 m, stand-off is 0.35 m and duplicate distance is 0.35 m. Obstacle and unclassified edges need real primary-wall hits. Known drop-offs are skipped. Samples whose projection crosses the edge or exceeds the projection radius are discarded. Candidates get body clearance, height, separate 16-direction fans for crouched and standing posture, and lateral/over-cover peek probes. The selected posture's fan only counts hits from the primary obstacle. Lateral peeks require a projected destination in the same convex walkable polygon, clear low and crouched movement rays, and a clear sight probe. Each candidate uses 47 rays, with up to five complete candidates per physics batch. Mixed or unknown material receives zero ballistic protection. At most 128 attempted samples are processed, and any budget rejection leaves the previous tile active. Near-normal duplicates favor more covered directions, then the earliest stable edge/sample key.
+
+The [published tile](../Source/NexusSpatial/Public/Spatial/SpatialCoverTile.h) owns its points, canonical bytes and sorted obstacle and planar cell lookups. The owner calls Advance until a terminal status, including after cancellation or revision retirement. Physics results cannot publish when their revision is stale. Portal, corner records and terrain-vantage markers are deferred.
+
 ### 2. Implement the two Unreal providers and wire tile lifecycle
 
 The provider plugins and portable TQS work can proceed in parallel once the contracts are stable. The standalone library can ship independently.

@@ -71,6 +71,12 @@ FSpatialPoll FSpatialFakePhysics::PollRays(FSpatialTicket Ticket, std::span<FSpa
 	{
 		Results[Index] = Probe(Rays[Index]);
 	}
+	if (bInjectsInvalidHit)
+	{
+		Results.front().bIsBlocking = true;
+		Results.front().Distance = std::numeric_limits<double>::quiet_NaN();
+		bInjectsInvalidHit = false;
+	}
 	Retained = {};
 	return {ESpatialStatus::Ready, Count};
 }
@@ -88,18 +94,53 @@ bool FSpatialFakePhysics::Owns(FSpatialTicket Ticket) const noexcept
 	return Retained.IsValid() && Ticket.IsValid() && Ticket.Slot == 0 && Ticket.Generation == Generation;
 }
 
-FSpatialRayHit FSpatialFakePhysics::Probe(const FSpatialRay& Ray) noexcept
+FSpatialRayHit FSpatialFakePhysics::Probe(const FSpatialRay& Ray) const noexcept
 {
 	if (Ray.Start.X >= 0.0 || Ray.End.X < 0.0)
 	{
-		return {};
+		return bUsesCoverScene ? ProbeCoverBlockers(Ray) : FSpatialRayHit{};
 	}
 	const double T = -Ray.Start.X / (Ray.End.X - Ray.Start.X);
 	const FSpatialPoint Point{0.0, std::lerp(Ray.Start.Y, Ray.End.Y, T), std::lerp(Ray.Start.Z, Ray.End.Z, T)};
-	if (std::abs(Point.Y) > 1.0 || Point.Z < 0.0 || Point.Z > 2.0)
+	const bool bIsLowWall = bUsesCoverScene && Point.Y >= 0.0;
+	const double Height = bIsLowWall ? 0.9 : 2.0;
+	if (std::abs(Point.Y) > 1.0 || Point.Z < 0.0 || Point.Z > Height)
 	{
 		return {};
 	}
-	return {Point, {-1, 0, 0}, std::hypot(Point.X - Ray.Start.X, Point.Y - Ray.Start.Y, Point.Z - Ray.Start.Z), 7, 3, true};
+	const bool bIsMixedFan = bMixesStandingMaterial && Ray.Start.Z == 1.15 && Ray.End.X - Ray.Start.X > 4.0
+		&& Ray.Start.Y == Ray.End.Y;
+	const std::uint64_t Material = bIsLowWall ? 0 : (bIsMixedFan ? 91 : 3);
+	const double Distance = std::hypot(Point.X - Ray.Start.X, Point.Y - Ray.Start.Y, Point.Z - Ray.Start.Z);
+	return {Point, {-1, 0, 0}, Distance, 7, Material, true};
+}
+
+FSpatialRayHit FSpatialFakePhysics::ProbeCoverBlockers(const FSpatialRay& Ray) const noexcept
+{
+	constexpr double OtherObstacleX = -1.0;
+	constexpr double PeekBarrierY = 0.8;
+	constexpr std::uint64_t OtherObstacle = 13;
+	if (Ray.Start.X > OtherObstacleX && Ray.End.X < OtherObstacleX
+		&& Ray.Start.Y == Ray.End.Y && Ray.Start.Z == Ray.End.Z)
+	{
+		return {{OtherObstacleX, Ray.Start.Y, Ray.Start.Z}, {1, 0, 0}, Ray.Start.X - OtherObstacleX, OtherObstacle, 3, true};
+	}
+	if (LateralBlockerHeight > 0.0 && Ray.Start.X == Ray.End.X && Ray.Start.Z == Ray.End.Z
+		&& Ray.Start.Z <= LateralBlockerHeight && Ray.Start.Y < PeekBarrierY && Ray.End.Y > PeekBarrierY)
+	{
+		return {{Ray.Start.X, PeekBarrierY, Ray.Start.Z}, {0, -1, 0}, PeekBarrierY - Ray.Start.Y, OtherObstacle, 3, true};
+	}
+	return ProbeClearanceBlocker(Ray);
+}
+
+FSpatialRayHit FSpatialFakePhysics::ProbeClearanceBlocker(const FSpatialRay& Ray) noexcept
+{
+	constexpr double BlockerHeight = 0.3;
+	if (Ray.Start.X == Ray.End.X && Ray.Start.Y == Ray.End.Y && std::abs(Ray.Start.Y) < 0.1
+		&& Ray.Start.X < 0.0 && Ray.Start.X > -0.5 && Ray.Start.Z < BlockerHeight && Ray.End.Z > BlockerHeight)
+	{
+		return {{Ray.Start.X, Ray.Start.Y, BlockerHeight}, {0, 0, -1}, BlockerHeight - Ray.Start.Z, 11, 0, true};
+	}
+	return {};
 }
 }
