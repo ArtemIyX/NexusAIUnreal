@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AITransport/EndpointTypes.h"
+#include "AITransport/SnapshotStore.h"
 #include "NexusRuntimeSupport/FallibleOwner.h"
 
 namespace Nexus::AITransport
@@ -14,14 +15,41 @@ struct FPairState
 	FWireChannel Forward;
 	FWireChannel Reverse;
 	std::size_t PayloadLimit = 0;
+	FSnapshotStore ForwardSnapshots;
+	FSnapshotStore ReverseSnapshots;
 
-	void Close() noexcept { Forward.Close(); Reverse.Close(); }
-	void ResetQuiescent() noexcept
+	[[nodiscard]] bool HasExternalSnapshots() const noexcept
 	{
+		return ForwardSnapshots.HasExternalReferences() || ReverseSnapshots.HasExternalReferences();
+	}
+	void Close() noexcept
+	{
+		Forward.Close();
+		Reverse.Close();
+		ForwardSnapshots.Close();
+		ReverseSnapshots.Close();
+	}
+	[[nodiscard]] ETransportStatus ResetQuiescent() noexcept
+	{
+		if (HasExternalSnapshots())
+		{
+			return ETransportStatus::Busy;
+		}
+		const ETransportStatus First = ForwardSnapshots.ResetQuiescent();
+		if (First != ETransportStatus::Success && First != ETransportStatus::NotPrepared)
+		{
+			return First;
+		}
+		const ETransportStatus Second = ReverseSnapshots.ResetQuiescent();
+		if (Second != ETransportStatus::Success && Second != ETransportStatus::NotPrepared)
+		{
+			return Second;
+		}
 		static_cast<void>(Forward.ResetQuiescent());
 		static_cast<void>(Reverse.ResetQuiescent());
 		A = {};
 		B = {};
+		return ETransportStatus::Success;
 	}
 };
 

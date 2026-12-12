@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AITransport/EndpointTypes.h"
+#include "AITransport/SnapshotStore.h"
 #include "AITransport/TransportApi.h"
 #include "NexusRuntimeSupport/FallibleOwner.h"
 
@@ -15,6 +16,7 @@ class FEndpointRegistry;
 
 // Each port owns one execution role. Moves/destruction require that role's operations to have returned.
 // A port retains portable pair storage independently of registry lifetime; Close alone is not a reclamation proof.
+// Snapshot acquire methods permit concurrent readers of a stable port; queue roles and snapshot publication remain single-owner.
 class NEXUSAITRANSPORT_API FProducerPort
 {
 public:
@@ -24,6 +26,8 @@ public:
 	FProducerPort(const FProducerPort&) = delete;
 	FProducerPort& operator=(const FProducerPort&) = delete;
 	[[nodiscard]] ETransportStatus TrySend(std::uint32_t Schema, std::span<const std::byte> Payload) noexcept;
+	[[nodiscard]] ETransportStatus TryPublishSnapshot(std::uint32_t Schema, std::uint64_t Revision, std::span<const std::byte> Bytes) noexcept;
+	[[nodiscard]] ETransportStatus TryAcquirePublishedSnapshot(FSnapshotLease& Out) const noexcept;
 
 private:
 	friend class FEndpointRegistry;
@@ -42,6 +46,7 @@ public:
 	FConsumerPort(const FConsumerPort&) = delete;
 	FConsumerPort& operator=(const FConsumerPort&) = delete;
 	[[nodiscard]] ETransportStatus TryReceive(FWireMessage& Out) noexcept;
+	[[nodiscard]] ETransportStatus TryAcquireSnapshot(FSnapshotLease& Out) const noexcept;
 
 private:
 	friend class FEndpointRegistry;
@@ -59,7 +64,8 @@ struct FDuplexPort
 // Controls are serialized by their caller, without thread-ID binding. Port calls may run concurrently.
 // No new references can appear after an anchor becomes unique: only this control owner mints ports and no weak/raw handles escape.
 // Acquire uniqueness observes completed role writes after acq_rel final release, permitting allocation-free slot reuse.
-// Prepare additionally requires all old ports released; its temporary peak contains both the prior and candidate pools.
+// Prepare/reclamation require all old ports and child snapshot leases released. The temporary preparation peak
+// contains both prior and candidate pools; disabled snapshots add fixed metadata but no snapshot state/byte allocations.
 // Zero endpoint/pair capacities are valid. Successful preparation replaces configuration and invalidates prior handles.
 class NEXUSAITRANSPORT_API FEndpointRegistry final
 {

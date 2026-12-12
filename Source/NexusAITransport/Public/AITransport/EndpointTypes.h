@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AITransport/SpscChannel.h"
+#include "AITransport/SnapshotTypes.h"
 
 namespace Nexus::AITransport
 {
@@ -37,5 +38,7 @@ struct FEndpointRegistryConfig
 	std::uint32_t PairStorageSlots = 32;
 	FChannelConfig Channel;
 	std::size_t MaxReservedBytes = 256 * 1024 * 1024;
+	bool bEnableSnapshots = false;
+	FSnapshotConfig Snapshots;
 };
 }

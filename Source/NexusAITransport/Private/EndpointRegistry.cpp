@@ -24,6 +24,35 @@ std::atomic_uint64_t NextRegistryIdentity{1};
 	return 0;
 }
 
+[[nodiscard]] ETransportStatus Reclaim(FEndpointRegistryState& State, std::uint32_t& Count) noexcept
+{
+	ETransportStatus FirstFailure = ETransportStatus::Success;
+	for (std::size_t Index = 0; Index < State.Pairs.size(); ++Index)
+	{
+		FPairEntry& Pair = State.Pairs[Index];
+		if (Pair.Status != EPairStorage::Retired || !Pair.Anchor.IsUnique() || Pair.Anchor->HasExternalSnapshots())
+		{
+			continue;
+		}
+		const ETransportStatus Reset = Pair.Anchor->ResetQuiescent();
+		if (Reset != ETransportStatus::Success)
+		{
+			if (FirstFailure == ETransportStatus::Success)
+			{
+				FirstFailure = Reset;
+			}
+			continue;
+		}
+		if (State.bShutdown)
+		{
+			Pair.Anchor->Close();
+		}
+		Pair.Status = EPairStorage::Free;
+		++Count;
+	}
+	return FirstFailure;
+}
+
 void Retire(FEndpointRegistryState& State, FPairEntry& Pair) noexcept
 {
 	Pair.Anchor->Close();
@@ -55,6 +84,24 @@ ETransportStatus FProducerPort::TrySend(std::uint32_t Schema, std::span<const st
 		std::copy(Payload.begin(), Payload.end(), Message.Payload.begin());
 	}
 	return (bForward ? State->Forward : State->Reverse).TryPush(Message);
+}
+
+ETransportStatus FProducerPort::TryPublishSnapshot(std::uint32_t Schema, std::uint64_t Revision, std::span<const std::byte> Bytes) noexcept
+{
+	return State ? (bForward ? State->ForwardSnapshots : State->ReverseSnapshots).TryPublish(Schema, Revision, Bytes)
+		: ETransportStatus::NotPrepared;
+}
+
+ETransportStatus FProducerPort::TryAcquirePublishedSnapshot(FSnapshotLease& Out) const noexcept
+{
+	return State ? (bForward ? State->ForwardSnapshots : State->ReverseSnapshots).TryAcquireLatest(Out)
+		: ETransportStatus::NotPrepared;
+}
+
+ETransportStatus FConsumerPort::TryAcquireSnapshot(FSnapshotLease& Out) const noexcept
+{
+	return State ? (bForward ? State->ForwardSnapshots : State->ReverseSnapshots).TryAcquireLatest(Out)
+		: ETransportStatus::NotPrepared;
 }
 
 ETransportStatus FConsumerPort::TryReceive(FWireMessage& Out) noexcept
@@ -103,8 +150,22 @@ ETransportStatus FEndpointRegistry::Measure(const FEndpointRegistryConfig& Confi
 	{
 		return ETransportStatus::CapacityExceeded;
 	}
-	const std::size_t Allocations = 1 + (Config.MaxEndpoints != 0 ? 1 : 0) + (Config.PairStorageSlots != 0 ? 1 : 0)
+	std::size_t Allocations = 1 + (Config.MaxEndpoints != 0 ? 1 : 0) + (Config.PairStorageSlots != 0 ? 1 : 0)
 		+ static_cast<std::size_t>(Config.PairStorageSlots) * 3;
+	if (Config.bEnableSnapshots)
+	{
+		FChannelCapacity Snapshots;
+		const ETransportStatus SnapshotValid = FSnapshotStore::Measure(Config.Snapshots, Snapshots);
+		if (SnapshotValid != ETransportStatus::Success)
+		{
+			return SnapshotValid;
+		}
+		if (!Add(Config.PairStorageSlots, Snapshots.ReservedBytes) || !Add(Config.PairStorageSlots, Snapshots.ReservedBytes))
+		{
+			return ETransportStatus::CapacityExceeded;
+		}
+		Allocations += static_cast<std::size_t>(Config.PairStorageSlots) * 2 * Snapshots.AllocationCount;
+	}
 	Out = {Total, Allocations};
 	return ETransportStatus::Success;
 }
@@ -115,7 +176,7 @@ ETransportStatus FEndpointRegistry::Prepare(const FEndpointRegistryConfig& Confi
 	{
 		for (std::size_t Index = 0; Index < State->Pairs.size(); ++Index)
 		{
-			if (!State->Pairs[Index].Anchor.IsUnique())
+			if (!State->Pairs[Index].Anchor.IsUnique() || State->Pairs[Index].Anchor->HasExternalSnapshots())
 			{
 				return ETransportStatus::Busy;
 			}
@@ -155,6 +216,19 @@ ETransportStatus FEndpointRegistry::Prepare(const FEndpointRegistryConfig& Confi
 		if (Reverse != ETransportStatus::Success)
 		{
 			return Reverse;
+		}
+		if (Config.bEnableSnapshots)
+		{
+			const ETransportStatus FirstSnapshot = Pair->ForwardSnapshots.Prepare(Config.Snapshots);
+			if (FirstSnapshot != ETransportStatus::Success)
+			{
+				return FirstSnapshot;
+			}
+			const ETransportStatus SecondSnapshot = Pair->ReverseSnapshots.Prepare(Config.Snapshots);
+			if (SecondSnapshot != ETransportStatus::Success)
+			{
+				return SecondSnapshot;
+			}
 		}
 		Candidate->Pairs[Index].Anchor = std::move(Pair);
 	}
@@ -247,7 +321,8 @@ ETransportStatus FEndpointRegistry::Connect(FEndpointHandle A, FEndpointHandle B
 		{
 			return ETransportStatus::DuplicatePair;
 		}
-		if (Pair.Status == EPairStorage::Free && Pair.Anchor.IsUnique() && Free == State->Pairs.size())
+		if (Pair.Status == EPairStorage::Free && Pair.Anchor.IsUnique() && !Pair.Anchor->HasExternalSnapshots()
+			&& Free == State->Pairs.size())
 		{
 			Free = Index;
 		}
@@ -262,7 +337,8 @@ ETransportStatus FEndpointRegistry::Connect(FEndpointHandle A, FEndpointHandle B
 	}
 	if (Free == State->Pairs.size())
 	{
-		static_cast<void>(ReclaimRetired());
+		std::uint32_t Reclaimed = 0;
+		const ETransportStatus ReclaimStatus = Reclaim(*State, Reclaimed);
 		for (std::size_t Index = 0; Index < State->Pairs.size(); ++Index)
 		{
 			if (State->Pairs[Index].Status == EPairStorage::Free)
@@ -273,11 +349,15 @@ ETransportStatus FEndpointRegistry::Connect(FEndpointHandle A, FEndpointHandle B
 		}
 		if (Free == State->Pairs.size())
 		{
-			return ETransportStatus::RetirementCapacity;
+			return ReclaimStatus == ETransportStatus::Success ? ETransportStatus::RetirementCapacity : ReclaimStatus;
 		}
 	}
 	FPairEntry& Pair = State->Pairs[Free];
-	Pair.Anchor->ResetQuiescent();
+	const ETransportStatus Reset = Pair.Anchor->ResetQuiescent();
+	if (Reset != ETransportStatus::Success)
+	{
+		return Reset;
+	}
 	Pair.Anchor->A = A;
 	Pair.Anchor->B = B;
 	FDuplexPort CandidateA{FProducerPort(Pair.Anchor, true), FConsumerPort(Pair.Anchor, false)};
@@ -334,19 +414,9 @@ ETransportStatus FEndpointRegistry::DisconnectEndpoint(FEndpointHandle Endpoint)
 std::uint32_t FEndpointRegistry::ReclaimRetired() noexcept
 {
 	std::uint32_t Count = 0;
-	for (std::size_t Index = 0; State && Index < State->Pairs.size(); ++Index)
+	if (State)
 	{
-		FPairEntry& Pair = State->Pairs[Index];
-		if (Pair.Status == EPairStorage::Retired && Pair.Anchor.IsUnique())
-		{
-			Pair.Anchor->ResetQuiescent();
-			if (State->bShutdown)
-			{
-				Pair.Anchor->Close();
-			}
-			Pair.Status = EPairStorage::Free;
-			++Count;
-		}
+		static_cast<void>(Reclaim(*State, Count));
 	}
 	return Count;
 }

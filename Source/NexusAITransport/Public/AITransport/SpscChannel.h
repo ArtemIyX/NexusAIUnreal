@@ -36,7 +36,10 @@ enum class ETransportStatus : std::uint8_t
 	PairCapacity,
 	RetirementCapacity,
 	IdentityExhausted,
-	Busy
+	Busy,
+	SnapshotSlotsFull,
+	LeaseLimit,
+	RevisionNotIncreasing
 };
 
 struct FChannelConfig

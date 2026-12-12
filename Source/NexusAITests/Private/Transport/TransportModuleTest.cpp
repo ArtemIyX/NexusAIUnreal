@@ -71,5 +71,29 @@ bool FTransportEndpointModuleTest::RunTest(const FString&)
 	Second = {};
 	return TestEqual(TEXT("Quiescent endpoint storage is reclaimed"), Registry.ReclaimRetired(), 1U);
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTransportSnapshotModuleTest, "NexusAI.Transport.Snapshot",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTransportSnapshotModuleTest::RunTest(const FString&)
+{
+	FSnapshotStore Store;
+	const std::array<std::byte, 3> Bytes{{std::byte{1}, std::byte{2}, std::byte{3}}};
+	FSnapshotLease Lease;
+	if (!TestTrue(TEXT("Portable immutable byte snapshot publishes and leases across module boundary"),
+		Store.Prepare({3, 32, 4, 16384}) == ETransportStatus::Success && Store.TryPublish(77, 1, Bytes) == ETransportStatus::Success
+		&& Store.TryAcquireLatest(Lease) == ETransportStatus::Success))
+	{
+		return false;
+	}
+	Store.Close();
+	FSnapshotLease Clone;
+	TestTrue(TEXT("Closed snapshot retains exact revision and bytes for existing lease owners"), Lease.GetKey().Revision == 1
+		&& Lease.GetSchema() == 77 && Lease.GetBytes().size() == Bytes.size() && Lease.GetBytes()[2] == std::byte{3}
+		&& Lease.TryClone(Clone) == ETransportStatus::Success);
+	Lease.Reset();
+	return TestTrue(TEXT("Cloned snapshot storage remains portable after original lease release"), Clone.IsValid()
+		&& Clone.GetBytes()[0] == std::byte{1});
+}
 }
 #endif
