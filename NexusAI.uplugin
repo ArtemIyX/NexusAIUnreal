@@ -20,6 +20,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "NexusAITransport",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "NexusAIRuntime",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
