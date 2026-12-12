@@ -12,7 +12,7 @@ FSpatialReachabilityRequest FSpatialQueryJobData::BuildNavigationRequest() noexc
 	{
 		Destinations[Index] = Candidates[Index].Row.Location;
 	}
-	return {Request.Origin, std::span{Destinations}.first(CandidateCount), Definition.MaxPathCost, Definition.SearchNodeLimit};
+	return {Request.Origin, std::span{Destinations}.first(CandidateCount), Definition.MaxPathCost, Definition.SearchNodeLimit, Request.Path};
 }
 
 ESpatialStatus FSpatialQueryJobData::SearchNavigation() noexcept
@@ -47,7 +47,10 @@ ESpatialStatus FSpatialQueryJobData::AcceptNavigation(ESpatialStatus Status, std
 			RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::Unreachable);
 			continue;
 		}
-		if (!std::isfinite(Path.Cost) || Path.Cost < 0.0)
+		if (!std::isfinite(Path.Cost) || !std::isfinite(Path.Distance) || Path.Distance < 0.0
+			|| Path.Cost < Path.Distance * Request.Path.Profile.MinFactor || !std::isfinite(Path.IntegratedExposure)
+			|| Path.IntegratedExposure < 0.0 || Path.IntegratedExposure > Path.Distance
+			|| Path.ExposureCoverage > ESpatialExposureCoverage::Incomplete)
 		{
 			return ESpatialStatus::Failed;
 		}
@@ -59,6 +62,9 @@ ESpatialStatus FSpatialQueryJobData::AcceptNavigation(ESpatialStatus Status, std
 		const FSpatialQueryWeights& Weights = Definition.Weights;
 		const double PathScore = Definition.MaxPathCost == 0.0 ? 1.0 : 1.0 - Path.Cost / Definition.MaxPathCost;
 		Candidate.Row.PathCost = Path.Cost;
+		Candidate.Row.PathDistance = Path.Distance;
+		Candidate.Row.PathExposure = Path.IntegratedExposure;
+		Candidate.Row.PathExposureCoverage = Path.ExposureCoverage;
 		Candidate.Known = Weights.Coverage * Candidate.Coverage + Weights.Protection * Candidate.Protection
 			+ Weights.Proximity * Candidate.Proximity + Weights.Path * PathScore;
 		const bool bIsFiring = Definition.Kind == ESpatialQueryKind::FindFiringPosition;

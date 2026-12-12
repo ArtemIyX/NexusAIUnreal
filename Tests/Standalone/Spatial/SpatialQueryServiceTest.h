@@ -16,6 +16,7 @@ public:
 	[[nodiscard]] static bool CheckDispatchOrder() noexcept;
 	[[nodiscard]] static bool CheckDestinationFailure(ESpatialStatus Failure) noexcept;
 	[[nodiscard]] static bool CheckSearchGrouping() noexcept;
+	[[nodiscard]] static bool CheckPathContexts() noexcept;
 	[[nodiscard]] static bool CheckDestinationLimit() noexcept;
 	[[nodiscard]] static bool CheckSlotLimit() noexcept;
 

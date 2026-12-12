@@ -52,6 +52,11 @@ ESpatialStatus FSpatialQueryJobData::ValidateInput(const FSpatialQueryRequest& I
 	{
 		return ESpatialStatus::InvalidInput;
 	}
+	const ESpatialStatus PathStatus = Input.Path.ValidateSource(Input.Revision);
+	if (PathStatus != ESpatialStatus::Ready)
+	{
+		return PathStatus;
+	}
 	if (Input.ExcludedCover.size() > FSpatialQueryLimits::MaxExcluded)
 	{
 		return ESpatialStatus::Capacity;
