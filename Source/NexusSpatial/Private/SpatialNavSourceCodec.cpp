@@ -1,0 +1,157 @@
+#include "Spatial/Providers/SpatialNavSourceCodec.h"
+#include "Spatial/Providers/SpatialProviderRevision.h"
+
+#include <algorithm>
+#include <bit>
+
+namespace Nexus::Spatial
+{
+namespace
+{
+constexpr std::uint32_t Magic = 0x4E534E53;
+constexpr std::uint16_t Version = 1;
+struct FWriter
+{
+	std::span<std::byte> Bytes;
+	std::size_t Offset = 0;
+	void Put(std::uint64_t Value, std::size_t Count) noexcept
+	{
+		for (std::size_t Index = 0; Index < Count; ++Index) { Bytes[Offset++] = static_cast<std::byte>((Value >> (8 * Index)) & 255); }
+	}
+	void Point(FSpatialPoint Value) noexcept
+	{
+		Put(std::bit_cast<std::uint64_t>(Value.X), 8); Put(std::bit_cast<std::uint64_t>(Value.Y), 8); Put(std::bit_cast<std::uint64_t>(Value.Z), 8);
+	}
+	void Boundary(const FSpatialBoundary& Value) noexcept
+	{
+		Put(Value.Id, 8); Put(Value.Polygon, 8); Point(Value.Start); Point(Value.End); Put(static_cast<std::uint8_t>(Value.Kind), 1);
+	}
+};
+struct FReader
+{
+	std::span<const std::byte> Bytes;
+	std::size_t Offset = 0;
+	std::uint64_t Get(std::size_t Count) noexcept
+	{
+		std::uint64_t Value = 0;
+		for (std::size_t Index = 0; Index < Count; ++Index) { Value |= static_cast<std::uint64_t>(Bytes[Offset++]) << (8 * Index); }
+		return Value;
+	}
+	FSpatialPoint Point() noexcept
+	{
+		FSpatialPoint Value;
+		Value.X = std::bit_cast<double>(Get(8)); Value.Y = std::bit_cast<double>(Get(8)); Value.Z = std::bit_cast<double>(Get(8));
+		return Value;
+	}
+	FSpatialBoundary Boundary() noexcept
+	{
+		FSpatialBoundary Value;
+		Value.Id = Get(8); Value.Polygon = Get(8); Value.Start = Point(); Value.End = Point(); Value.Kind = static_cast<ESpatialBoundaryKind>(Get(1));
+		return Value;
+	}
+};
+bool Valid(const FSpatialBoundary& Boundary, std::uint64_t Previous) noexcept
+{
+	return Boundary.Id > Previous && Boundary.Polygon != 0 && Boundary.Start.IsFinite() && Boundary.End.IsFinite()
+		&& (Boundary.Start.X != Boundary.End.X || Boundary.Start.Y != Boundary.End.Y) && Boundary.Kind <= ESpatialBoundaryKind::DropOff;
+}
+bool Same(FSpatialPoint Left, FSpatialPoint Right) noexcept
+{
+	return std::bit_cast<std::uint64_t>(Left.X) == std::bit_cast<std::uint64_t>(Right.X)
+		&& std::bit_cast<std::uint64_t>(Left.Y) == std::bit_cast<std::uint64_t>(Right.Y)
+		&& std::bit_cast<std::uint64_t>(Left.Z) == std::bit_cast<std::uint64_t>(Right.Z);
+}
+bool Same(const FSpatialBoundary& Left, const FSpatialBoundary& Right) noexcept
+{
+	return Left.Id == Right.Id && Left.Polygon == Right.Polygon && Left.Kind == Right.Kind && Same(Left.Start, Right.Start) && Same(Left.End, Right.End);
+}
+ESpatialStatus Validate(std::span<const std::byte> Bytes, FSpatialRevision& Revision, std::uint32_t& Count) noexcept
+{
+	if (Bytes.size() < FSpatialNavSourceCodec::HeaderBytes) { return ESpatialStatus::InvalidInput; }
+	FReader Reader{Bytes};
+	if (Reader.Get(4) != Magic) { return ESpatialStatus::InvalidInput; }
+	if (Reader.Get(2) != Version) { return ESpatialStatus::UnsupportedVersion; }
+	if (FSpatialProviderRevisionCodec::Decode(Bytes.subspan(Reader.Offset, FSpatialProviderRevisionCodec::EncodedBytes), Revision) != ESpatialStatus::Ready)
+	{
+		return ESpatialStatus::InvalidInput;
+	}
+	Reader.Offset += FSpatialProviderRevisionCodec::EncodedBytes;
+	Count = static_cast<std::uint32_t>(Reader.Get(4));
+	if (Count > FSpatialNavSourceCodec::MaxBoundaryCount) { return ESpatialStatus::Capacity; }
+	if (Bytes.size() != FSpatialNavSourceCodec::HeaderBytes + Count * FSpatialNavSourceCodec::BoundaryBytes) { return ESpatialStatus::InvalidInput; }
+	std::uint64_t Previous = 0;
+	for (std::uint32_t Index = 0; Index < Count; ++Index)
+	{
+		const auto Boundary = Reader.Boundary();
+		if (!Valid(Boundary, Previous)) { return ESpatialStatus::InvalidInput; }
+		Previous = Boundary.Id;
+	}
+	return ESpatialStatus::Ready;
+}
+}
+ESpatialStatus FSpatialNavSourceCodec::Measure(const FSpatialNavSnapshot& Nav, std::size_t& OutBytes) noexcept
+{
+	if (!Nav.GetRevision().IsValid()) { return ESpatialStatus::InvalidInput; }
+	const auto Boundaries = Nav.GetBoundaries();
+	if (Boundaries.size() > MaxBoundaryCount) { return ESpatialStatus::Capacity; }
+	std::uint64_t Previous = 0;
+	for (const auto& Boundary : Boundaries)
+	{
+		if (!Valid(Boundary, Previous)) { return ESpatialStatus::InvalidInput; }
+		Previous = Boundary.Id;
+	}
+	OutBytes = HeaderBytes + BoundaryBytes * Boundaries.size();
+	return ESpatialStatus::Ready;
+}
+ESpatialStatus FSpatialNavSourceCodec::Write(const FSpatialNavSnapshot& Nav, std::span<std::byte> Bytes, std::size_t& OutWritten) noexcept
+{
+	std::size_t Required = 0;
+	const auto Status = Measure(Nav, Required);
+	if (Status != ESpatialStatus::Ready) { return Status; }
+	if (Bytes.size() < Required) { return ESpatialStatus::Capacity; }
+	FWriter Writer{Bytes};
+	Writer.Put(Magic, 4); Writer.Put(Version, 2);
+	static_cast<void>(FSpatialProviderRevisionCodec::Encode(Nav.GetRevision(), Bytes.subspan(Writer.Offset, FSpatialProviderRevisionCodec::EncodedBytes)));
+	Writer.Offset += FSpatialProviderRevisionCodec::EncodedBytes;
+	Writer.Put(Nav.GetBoundaries().size(), 4);
+	for (const auto& Boundary : Nav.GetBoundaries()) { Writer.Boundary(Boundary); }
+	OutWritten = Writer.Offset;
+	return ESpatialStatus::Ready;
+}
+ESpatialStatus FSpatialNavSourceCodec::Load(std::span<const std::byte> Bytes, FSpatialNavLease& Out) noexcept
+{
+	FSpatialRevision Revision;
+	std::uint32_t Count = 0;
+	const auto Status = Validate(Bytes, Revision, Count);
+	if (Status != ESpatialStatus::Ready) { return Status; }
+	RuntimeSupport::FBuffer<FSpatialBoundary> Boundaries;
+	if (Count != 0 && !Boundaries.TryResize(Count)) { return ESpatialStatus::AllocationFailure; }
+	FReader Reader{Bytes, HeaderBytes};
+	for (std::uint32_t Index = 0; Index < Count; ++Index) { Boundaries[Index] = Reader.Boundary(); }
+	FSpatialNavLease Candidate;
+	const auto Created = FSpatialNavSnapshot::Create(Revision, {Boundaries.data(), Boundaries.size()}, Candidate);
+	if (Created != ESpatialStatus::Ready) { return Created; }
+	Out = std::move(Candidate);
+	return ESpatialStatus::Ready;
+}
+bool FSpatialNavSourceCodec::Equal(const FSpatialNavSnapshot& Left, const FSpatialNavSnapshot& Right) noexcept
+{
+	if (Left.GetRevision() != Right.GetRevision() || Left.GetBoundaries().size() != Right.GetBoundaries().size()) { return false; }
+	for (std::size_t Index = 0; Index < Left.GetBoundaries().size(); ++Index)
+	{
+		if (!Same(Left.GetBoundaries()[Index], Right.GetBoundaries()[Index])) { return false; }
+	}
+	return true;
+}
+bool FSpatialNavSourceCodec::Matches(const FSpatialNavSnapshot& Nav, std::span<const std::byte> Bytes) noexcept
+{
+	FSpatialRevision Revision; std::uint32_t Count = 0;
+	if (Validate(Bytes, Revision, Count) != ESpatialStatus::Ready || Nav.GetRevision() != Revision || Nav.GetBoundaries().size() != Count) { return false; }
+	FReader Reader{Bytes, HeaderBytes};
+	for (std::uint32_t Index = 0; Index < Count; ++Index)
+	{
+		if (!Same(Nav.GetBoundaries()[Index], Reader.Boundary())) { return false; }
+	}
+	return true;
+}
+}

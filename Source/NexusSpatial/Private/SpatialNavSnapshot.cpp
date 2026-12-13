@@ -29,6 +29,11 @@ FSpatialNavSnapshot::FSpatialNavSnapshot(FConstructionToken) noexcept
 {
 }
 
+std::uint64_t FSpatialNavSnapshot::GetRetainedStorageBytes() const noexcept
+{
+	return RuntimeSupport::SharedAllocationSize<FSpatialNavSnapshot>() + Boundaries.capacity() * sizeof(FSpatialBoundary);
+}
+
 ESpatialStatus FSpatialNavSnapshot::Create(const FSpatialRevision& Revision,
 	std::span<const FSpatialBoundary> Input, FSpatialNavLease& Out) noexcept
 {

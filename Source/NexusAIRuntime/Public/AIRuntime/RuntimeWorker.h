@@ -44,6 +44,11 @@ public:
 	[[nodiscard]] ERuntimeStatus ReadUtilityReplaySetup(FUtilityReplaySetup& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyUtilityCatalogVisibility(std::span<FUtilityCatalogVisibility> Out, std::size_t& OutCount) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyUtilityCatalogRevision(std::uint32_t Index, std::span<std::byte> Bytes, FUtilityRevisionKey& OutKey, std::size_t& OutWritten) const noexcept;
+	[[nodiscard]] ERuntimeStatus AcquireSpatialSourcePublisher(FSpatialSourcePublisher& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus ReadSpatialReplaySetup(FSpatialReplaySetup& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopySpatialSourceRevision(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialSourceKey& OutKey, std::size_t& OutWritten) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopySpatialSourceVisibility(std::span<FSpatialSourceVisibility> Values, std::size_t& OutCount) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopySpatialDispatch(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialDispatchRecord& Out, std::size_t& OutWritten) const noexcept;
 private:
 	friend struct Tests::FRuntimeWorkerTestAccess;
 	[[nodiscard]] RuntimeSupport::TShared<FRuntimeWorkerState> PinState() const noexcept;

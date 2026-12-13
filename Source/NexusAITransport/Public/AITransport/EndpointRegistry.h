@@ -23,6 +23,7 @@ struct FProducerPortDescription
 	std::size_t PayloadLimit = 0;
 	bool bSnapshotsEnabled = false;
 	FSnapshotConfig Snapshots;
+	std::uint32_t QueueSlots = 0;
 };
 
 // Each port owns one execution role. Moves/destruction require that role's operations to have returned.

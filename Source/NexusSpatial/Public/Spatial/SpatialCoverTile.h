@@ -20,6 +20,7 @@ class NEXUSSPATIAL_API FSpatialCoverTile
 	{
 	private:
 		friend class FSpatialCoverGenerator;
+		friend class FSpatialCoverPublicationPool;
 		FConstructionToken() noexcept = default;
 	};
 
@@ -33,8 +34,11 @@ public:
 
 private:
 	friend class FSpatialCoverGenerator;
+	friend class FSpatialCoverWork;
+	friend class FSpatialCoverPublicationPool;
 	static constexpr std::size_t HeaderBytes = 60;
 	static constexpr std::size_t PointBytes = 89;
+	void Reset() noexcept;
 	[[nodiscard]] bool Seal() noexcept;
 	[[nodiscard]] bool Encode() noexcept;
 	[[nodiscard]] static bool MakeCellKey(const FSpatialPoint& Point, double Size, std::uint64_t& Out) noexcept;

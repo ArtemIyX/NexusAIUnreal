@@ -20,12 +20,14 @@ ERuntimeStatus FInstanceState::StopInstance(std::uint64_t Tick, bool bRecordCont
 		Utility->Catalog->Close();
 		if (Utility->Captures) { Utility->Captures->Clear(); }
 	}
+	if (Spatial) { Spatial->Stop(Tick); }
 	if (OwnedRegistry) { OwnedRegistry->Shutdown(); bOwnedRegistryStopped = true; }
 	// Prepared topological order is deterministic; hooks may not borrow another stage's state or depend on its stop order.
 	for (std::size_t Position = 0; Position < StageCount; ++Position)
 	{
 		FInstanceStageSlot& Stage = Stages[Order[Position]];
-		const ERuntimeStatus Status = Stage.Stage->StopForInstance();
+		ERuntimeStatus Status = Stage.Stage->StopForInstance();
+		if (Stage.Definition.Id == SpatialStageId && Spatial && Spatial->bDispatchMismatch) { Status = ERuntimeStatus::InvalidReplay; }
 		Stage.Observation.LastStopStatus = Status;
 		if (Status != ERuntimeStatus::Ready)
 		{

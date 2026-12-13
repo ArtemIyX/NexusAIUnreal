@@ -78,6 +78,7 @@ ETransportStatus FProducerPort::Describe(FProducerPortDescription& Out) const no
 	Description.Source = bForward ? State->A : State->B;
 	Description.Destination = bForward ? State->B : State->A;
 	Description.PayloadLimit = State->PayloadLimit;
+	Description.QueueSlots = State->QueueSlots;
 	Description.bSnapshotsEnabled = (bForward ? State->ForwardSnapshots : State->ReverseSnapshots)
 		.Describe(Description.Snapshots) == ETransportStatus::Success;
 	Out = Description;
@@ -250,6 +251,7 @@ ETransportStatus FEndpointRegistry::Prepare(const FEndpointRegistryConfig& Confi
 		{
 			return Reverse;
 		}
+		Pair->QueueSlots = Config.Channel.Slots;
 		if (Config.bEnableSnapshots)
 		{
 			const ETransportStatus FirstSnapshot = Pair->ForwardSnapshots.Prepare(Config.Snapshots);

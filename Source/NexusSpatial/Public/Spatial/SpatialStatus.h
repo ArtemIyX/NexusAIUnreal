@@ -19,5 +19,6 @@ enum class ESpatialStatus : std::uint8_t
 	SearchBudgetExhausted,
 	RayBudgetExhausted,
 	UnsupportedVersion,
+	Busy,
 };
 }

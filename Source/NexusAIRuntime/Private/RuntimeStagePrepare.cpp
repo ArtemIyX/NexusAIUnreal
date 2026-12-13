@@ -12,6 +12,7 @@ struct FPreparedGraph
 	std::array<const FStageRegistration*, FInstanceState::MaxStages> Sorted{};
 	std::array<std::size_t, FInstanceState::MaxStages> Order{};
 	FStageRegistration Builtin;
+	FStageRegistration SpatialBuiltin;
 	std::size_t Count = 0;
 };
 
@@ -31,7 +32,9 @@ struct FPreparedGraph
 	std::span<const FStageEdge> Edges, FPreparedGraph& Out) noexcept
 {
 	if (Registrations.size() > FInstanceState::MaxStages) { return ERuntimeStatus::CapacityExceeded; }
-	const std::size_t Count = Registrations.size() + (Config.Utility.bEnabled ? 1 : 0);
+	const std::uint32_t Builtins = (Config.Utility.bEnabled ? 1u : 0u) + (Config.Spatial.bEnabled ? 1u : 0u);
+	if (Config.StageBudget > UINT32_MAX - Builtins) { return ERuntimeStatus::CapacityExceeded; }
+	const std::size_t Count = Registrations.size() + Builtins;
 	Out.Count = Count;
 	if (Config.MaxStages == 0 || Config.MaxStages > FInstanceState::MaxStages
 		|| Config.MaxStageDependencies > FInstanceState::MaxStages * FInstanceState::MaxStages
@@ -42,7 +45,8 @@ struct FPreparedGraph
 	for (std::size_t Index = 0; Index < Registrations.size(); ++Index)
 	{
 		const FStageRegistration& Entry = Registrations[Index];
-		if (!Entry.Stage || (Config.Utility.bEnabled && Entry.Definition.Id == UtilityStageId) || Entry.Definition.Id == 0 || Entry.Definition.PeriodTicks == 0 || Entry.Definition.Cost == 0
+		if (!Entry.Stage || (Config.Utility.bEnabled && Entry.Definition.Id == UtilityStageId)
+			|| (Config.Spatial.bEnabled && Entry.Definition.Id == SpatialStageId) || Entry.Definition.Id == 0 || Entry.Definition.PeriodTicks == 0 || Entry.Definition.Cost == 0
 			|| Entry.Definition.WorkClass > EStageWorkClass::Background)
 		{
 			return ERuntimeStatus::InvalidConfiguration;
@@ -60,6 +64,11 @@ struct FPreparedGraph
 	{
 		Out.Builtin.Definition = {UtilityStageId, 0, 1, 1, std::numeric_limits<std::int32_t>::max(), EStageWorkClass::Emergency};
 		Out.Sorted[Registrations.size()] = &Out.Builtin;
+	}
+	if (Config.Spatial.bEnabled)
+	{
+		Out.SpatialBuiltin.Definition = {SpatialStageId, 0, 1, 1, std::numeric_limits<std::int32_t>::max(), EStageWorkClass::Emergency};
+		Out.Sorted[Registrations.size() + (Config.Utility.bEnabled ? 1 : 0)] = &Out.SpatialBuiltin;
 	}
 	std::sort(Out.Sorted.begin(), Out.Sorted.begin() + Count, [](const auto* Left, const auto* Right)
 	{
@@ -131,7 +140,7 @@ void SchedulerView(const FPreparedGraph& Graph, std::size_t Count,
 	for (std::size_t Index = 0; Index < Count; ++Index)
 	{
 		Policies[Index] = {true, Graph.Sorted[Index]->Definition.PeriodTicks};
-		Slices[Index] = {static_cast<std::uint32_t>(Index + 1), Policies[Index].PeriodTicks, Graph.Sorted[Index] == &Graph.Builtin, Policies.subspan(Index, 1)};
+		Slices[Index] = {static_cast<std::uint32_t>(Index + 1), Policies[Index].PeriodTicks, Graph.Sorted[Index] == &Graph.Builtin || Graph.Sorted[Index] == &Graph.SpatialBuiltin, Policies.subspan(Index, 1)};
 	}
 }
 
@@ -209,13 +218,17 @@ ERuntimeStatus FInstanceState::Measure(const FRuntimeConfig& Config, FRuntimeCap
 	}
 	std::array<Scheduler::FSchedulerOptionalPolicy, MaxStages> Policies;
 	std::array<Scheduler::FSchedulerSliceView, MaxStages> Slices;
-	if (Config.Utility.bEnabled && !Add(1, sizeof(FUtilityAdapterStage), Candidate.RetainedStageBytes))
+	if (Config.Utility.bEnabled && !Add(1, RuntimeSupport::SharedAllocationSize<FUtilityAdapterStage>(), Candidate.RetainedStageBytes))
 	{
 		return ERuntimeStatus::CapacityExceeded;
 	}
 	const ERuntimeStatus UtilityReady = FRuntimeUtilityState::Measure(Config, Budget - Total, Candidate.UtilityBytes);
 	if (UtilityReady != ERuntimeStatus::Ready) { return UtilityReady; }
 	Total += Candidate.UtilityBytes;
+	if (Config.Spatial.bEnabled && !Add(1, RuntimeSupport::SharedAllocationSize<FSpatialAdapterStage>(), Candidate.RetainedStageBytes)) { return ERuntimeStatus::CapacityExceeded; }
+	const auto SpatialReady = FRuntimeSpatialState::Measure(Config, Budget - Total, Candidate.SpatialBytes);
+	if (SpatialReady != ERuntimeStatus::Ready) { return SpatialReady; }
+	Total += Candidate.SpatialBytes;
 	SchedulerView(Prepared, Prepared.Count, Policies, Slices);
 	const Scheduler::FSchedulerConfigView View{.Slices = std::span{Slices}.first(Prepared.Count),
 		.MaxRequests = static_cast<std::uint32_t>(Config.MaxStages), .Backend = Scheduler::ESchedulerBackend::ScalarFast,
@@ -265,11 +278,22 @@ ERuntimeStatus FInstanceState::PrepareStages(std::span<const FStageRegistration>
 		const ERuntimeStatus UtilityReady = Utility->Prepare(Config, Capacity.UtilityBytes);
 		if (UtilityReady != ERuntimeStatus::Ready) { return UtilityReady; }
 	}
+	RuntimeSupport::TShared<IRuntimeStage> SpatialAdapter;
+	if (Config.Spatial.bEnabled)
+	{
+		SpatialAdapter = RuntimeSupport::TryMakeShared<FSpatialAdapterStage>();
+		Spatial = RuntimeSupport::TryMakeUnique<FRuntimeSpatialState>();
+		if (!SpatialAdapter || !Spatial) { return ERuntimeStatus::AllocationFailure; }
+		const auto Ready = Spatial->Prepare(Config, NextSpatialProviderIncarnation);
+		if (Ready != ERuntimeStatus::Ready) { return Ready; }
+		Spatial->NextPin = NextSpatialPinOrdinal;
+	}
 	StageCount = Prepared.Count;
 	for (std::size_t Index = 0; Index < StageCount; ++Index)
 	{
 		Stages[Index].Definition = Prepared.Sorted[Index]->Definition;
-		Stages[Index].Stage = Prepared.Sorted[Index] == &Prepared.Builtin ? Adapter : Prepared.Sorted[Index]->Stage;
+		Stages[Index].Stage = Prepared.Sorted[Index] == &Prepared.Builtin ? Adapter
+			: Prepared.Sorted[Index] == &Prepared.SpatialBuiltin ? SpatialAdapter : Prepared.Sorted[Index]->Stage;
 		Stages[Index].Observation.Id = Stages[Index].Definition.Id;
 		Order[Index] = Prepared.Order[Index];
 	}

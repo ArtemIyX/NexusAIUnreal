@@ -257,4 +257,50 @@ ERuntimeStatus FRuntimeWorker::TryExtractAdmissionControl(FAdmissionControlRecor
 	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
 	return Current->Loop.TryExtractAdmissionControl(Out);
 }
+ERuntimeStatus FRuntimeWorker::AcquireSpatialSourcePublisher(FSpatialSourcePublisher& Out) noexcept
+{
+	const FGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	const FGate Loop(Current->LoopGate);
+	if (!Loop.Held()) { return ERuntimeStatus::Busy; }
+	return Current->Loop.AcquireSpatialSourcePublisher(Out);
+}
+ERuntimeStatus FRuntimeWorker::ReadSpatialReplaySetup(FSpatialReplaySetup& Out) const noexcept
+{
+	const FGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.ReadSpatialReplaySetup(Out);
+}
+ERuntimeStatus FRuntimeWorker::CopySpatialSourceRevision(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialSourceKey& OutKey, std::size_t& OutWritten) const noexcept
+{
+	const FGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopySpatialSourceRevision(Index, Bytes, OutKey, OutWritten);
+}
+ERuntimeStatus FRuntimeWorker::CopySpatialSourceVisibility(std::span<FSpatialSourceVisibility> Values, std::size_t& OutCount) const noexcept
+{
+	const FGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopySpatialSourceVisibility(Values, OutCount);
+}
+ERuntimeStatus FRuntimeWorker::CopySpatialDispatch(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialDispatchRecord& Out, std::size_t& OutWritten) const noexcept
+{
+	const FGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopySpatialDispatch(Index, Bytes, Out, OutWritten);
+}
 }

@@ -84,4 +84,24 @@ ERuntimeStatus FRuntimeExecutionSession::TryExtractAdmissionControl(FAdmissionCo
 {
 	return Instance ? Instance->TryExtractAdmissionControl(Owner, Out) : ERuntimeStatus::NotPrepared;
 }
+ERuntimeStatus FRuntimeExecutionSession::AcquireSpatialSourcePublisher(FSpatialSourcePublisher& Out) noexcept
+{
+	return Instance ? Instance->AcquireSpatialSourcePublisher(Owner, Out) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::ReadSpatialReplaySetup(FSpatialReplaySetup& Out) const noexcept
+{
+	return Instance ? Instance->ReadSpatialReplaySetup(Owner, Out) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::CopySpatialSourceRevision(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialSourceKey& OutKey, std::size_t& OutWritten) const noexcept
+{
+	return Instance ? Instance->CopySpatialSourceRevision(Owner, Index, Bytes, OutKey, OutWritten) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::CopySpatialSourceVisibility(std::span<FSpatialSourceVisibility> Values, std::size_t& OutCount) const noexcept
+{
+	return Instance ? Instance->CopySpatialSourceVisibility(Owner, Values, OutCount) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::CopySpatialDispatch(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialDispatchRecord& Out, std::size_t& OutWritten) const noexcept
+{
+	return Instance ? Instance->CopySpatialDispatch(Owner, Index, Bytes, Out, OutWritten) : ERuntimeStatus::NotPrepared;
+}
 }

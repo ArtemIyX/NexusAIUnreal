@@ -4,6 +4,7 @@
 #include "AIRuntime/RuntimeStage.h"
 #include "RuntimeAdmissionState.h"
 #include "RuntimeUtilityState.h"
+#include "RuntimeSpatialState.h"
 #include "AITransport/EndpointRegistry.h"
 #include "NexusRuntimeSupport/FallibleBuffer.h"
 #include "Scheduler/Scheduler.h"
@@ -90,8 +91,13 @@ struct FInstanceState
 	std::uint64_t DirectoryEpoch = 0;
 	std::uint64_t NextAgentOrdinal = 1;
 	RuntimeSupport::TUnique<FRuntimeUtilityState> Utility;
+	RuntimeSupport::TUnique<FRuntimeSpatialState> Spatial;
+	std::uint64_t NextSpatialTileIncarnation = 1;
+	std::uint64_t NextSpatialProviderIncarnation = 1;
+	std::uint64_t NextSpatialPinOrdinal = 1;
 #if defined(NEXUS_AI_RUNTIME_TEST_HOOKS)
 	std::atomic_uint8_t TestCutoffGate{0};
+	std::atomic_uint8_t TestSpatialCatalogGate{0};
 #endif
 };
 }

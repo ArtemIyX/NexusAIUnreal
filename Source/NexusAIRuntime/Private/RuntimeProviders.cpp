@@ -165,8 +165,9 @@ EProviderStatus FProviderLedger::Measure(const FProviderLedgerConfig& Config, FP
 	Out = {Total, 4 + (Config.MaxInputBytes != 0 ? 1u : 0u) + (Config.MaxResultBytes != 0 ? 1u : 0u)};
 	return EProviderStatus::Ready;
 }
-EProviderStatus FProviderLedger::Prepare(const FProviderLedgerConfig& Config) noexcept
+EProviderStatus FProviderLedger::Prepare(const FProviderLedgerConfig& Config, std::uint64_t InitialIncarnation) noexcept
 {
+	if (InitialIncarnation != 0 && (InitialIncarnation < NextIncarnation || InitialIncarnation == UINT64_MAX)) { return EProviderStatus::Invalid; }
 	if (State && State->Outstanding()) { return EProviderStatus::Busy; }
 	FProviderCapacity Capacity;
 	const auto Status = Measure(Config, Capacity);
@@ -185,6 +186,7 @@ EProviderStatus FProviderLedger::Prepare(const FProviderLedgerConfig& Config) no
 		return EProviderStatus::AllocationFailure;
 	}
 	State.swap(Candidate);
+	if (InitialIncarnation != 0) { NextIncarnation = InitialIncarnation; }
 	return EProviderStatus::Ready;
 }
 EProviderStatus FProviderLedger::Reset() noexcept

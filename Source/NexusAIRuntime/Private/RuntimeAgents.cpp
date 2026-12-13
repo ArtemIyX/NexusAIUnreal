@@ -65,6 +65,7 @@ void FInstanceState::CommitAgent(std::size_t Index, FAgentRegistration Registrat
 void FInstanceState::RemoveConnectionAgents(FAgentSourceKey Source) noexcept
 {
 	if (Utility && Utility->Captures) { Utility->Captures->RemoveSource(Source); }
+	if (Spatial) { Spatial->ClosePeer({Source.Id, Source.Generation, Source.Connection}, Clock.Observe().Tick); }
 	for (std::size_t Index = 0; Index < Agents.size(); ++Index)
 	{
 		auto& Slot = Agents[Index];

@@ -1,41 +1,10 @@
 #include "Spatial/SpatialCoverGenerator.h"
 #include "SpatialTrace.h"
-#include <algorithm>
-#include <cmath>
+
 #include <utility>
 
 namespace Nexus::Spatial
 {
-ESpatialStatus FSpatialCoverGenerator::ValidateSettings(const FSpatialCoverSettings& Settings) noexcept
-{
-	if (!std::isfinite(Settings.Spacing) || Settings.Spacing <= 0.0 || !std::isfinite(Settings.StandOff) || Settings.StandOff <= 0.0
-		|| !std::isfinite(Settings.MergeDistance) || Settings.MergeDistance < 0.0
-		|| !std::isfinite(Settings.CellSize) || Settings.CellSize <= 0.0)
-	{
-		return ESpatialStatus::InvalidInput;
-	}
-	if (Settings.Materials.size() > FSpatialCoverLimits::MaxMaterials)
-	{
-		return ESpatialStatus::Capacity;
-	}
-	for (std::size_t Index = 0; Index < Settings.Materials.size(); ++Index)
-	{
-		const FSpatialCoverMaterial& Entry = Settings.Materials[Index];
-		if (Entry.Material == 0)
-		{
-			return ESpatialStatus::InvalidInput;
-		}
-		for (std::size_t Earlier = 0; Earlier < Index; ++Earlier)
-		{
-			if (Settings.Materials[Earlier].Material == Entry.Material)
-			{
-				return ESpatialStatus::InvalidInput;
-			}
-		}
-	}
-	return ESpatialStatus::Ready;
-}
-
 ESpatialStatus FSpatialCoverGenerator::Prepare(const FSpatialCoverSettings& Settings) noexcept
 {
 	NEXUS_SPATIAL_SCOPE(NexusSpatial_CoverPrepare);
@@ -43,62 +12,78 @@ ESpatialStatus FSpatialCoverGenerator::Prepare(const FSpatialCoverSettings& Sett
 	{
 		return ESpatialStatus::Capacity;
 	}
-	const ESpatialStatus Validation = ValidateSettings(Settings);
-	if (Validation != ESpatialStatus::Ready)
+	FSpatialCoverWork Replacement;
+	const auto Result = Replacement.Prepare(Settings);
+	if (Result != ESpatialStatus::Ready)
 	{
-		return Validation;
+		return Result;
 	}
-	RuntimeSupport::TShared<FSpatialCoverTile> NewTile =
-		RuntimeSupport::TryMakeShared<FSpatialCoverTile>(FSpatialCoverTile::FConstructionToken{});
-	if (!NewTile)
+	auto Tile = RuntimeSupport::TryMakeShared<FSpatialCoverTile>(FSpatialCoverTile::FConstructionToken{});
+	if (!Tile)
 	{
 		return ESpatialStatus::AllocationFailure;
 	}
-	std::copy(Settings.Materials.begin(), Settings.Materials.end(), Materials.begin());
-	Config = Settings;
-	Config.Materials = std::span{Materials}.first(Settings.Materials.size());
-	NewTile->CellSize = Config.CellSize;
-	Candidate = std::move(NewTile);
+	Work = std::move(Replacement);
+	PreparedTile = std::move(Tile);
 	return ESpatialStatus::Ready;
 }
-
-ESpatialStatus FSpatialCoverGenerator::Begin(INavQuery& Nav, IPhysicsQuery& Physics, const FSpatialRevision& Revision) noexcept
+ESpatialStatus FSpatialCoverGenerator::Begin(INavQuery& Nav, IPhysicsQuery& Physics,
+	const FSpatialRevision& Revision) noexcept
 {
 	NEXUS_SPATIAL_SCOPE(NexusSpatial_CoverBegin);
 	if (IsBusy())
 	{
 		return ESpatialStatus::Capacity;
 	}
-	if (!Candidate || !Revision.IsValid())
+	if (!PreparedTile || !Revision.IsValid())
 	{
 		return ESpatialStatus::InvalidInput;
 	}
-	const ESpatialStatus Status = Nav.AcquireTile(Revision, Navigation);
-	if (Status != ESpatialStatus::Ready)
+	const auto Acquired = Nav.AcquireTile(Revision, Navigation);
+	if (Acquired != ESpatialStatus::Ready)
 	{
-		if (Status == ESpatialStatus::Empty || Status == ESpatialStatus::Pending)
-		{
-			return Finish(ESpatialStatus::Unavailable);
-		}
-		return Finish(Status);
+		return Finish(Acquired == ESpatialStatus::Empty || Acquired == ESpatialStatus::Pending
+			? ESpatialStatus::Unavailable : Acquired);
 	}
 	if (!Navigation || Navigation->GetRevision() != Revision)
 	{
 		return Finish(ESpatialStatus::StaleRevision);
 	}
-	Candidate->Revision = Revision;
-	SampleCount = 0;
-	Processed = 0;
-	StopReason = ESpatialStatus::Pending;
-	const ESpatialStatus SamplesStatus = CollectSamples(Nav);
-	if (SamplesStatus != ESpatialStatus::Ready)
+	const auto Started = Work.BeginUnpooled(PreparedTile, Revision, Navigation->GetBoundaries());
+	if (Started != ESpatialStatus::Pending)
 	{
-		return Finish(SamplesStatus);
+		return Finish(Started);
+	}
+	PreparedTile.reset();
+	StopReason = ESpatialStatus::Pending;
+	while (Work.ReadPhase() == ESpatialCoverWorkPhase::ProjectBase || Work.ReadPhase() == ESpatialCoverWorkPhase::ProjectLeft
+		|| Work.ReadPhase() == ESpatialCoverWorkPhase::ProjectRight)
+	{
+		FSpatialCoverProjectionWork Request;
+		(void)Work.GetNextProjection(Request);
+		FSpatialNavLocation Location;
+		auto Result = Nav.Project(Revision, Request.Projection, Location);
+		if (Result == ESpatialStatus::Capacity)
+		{
+			return Finish(Result);
+		}
+		if (Result == ESpatialStatus::Pending)
+		{
+			Result = ESpatialStatus::Failed;
+		}
+		Result = Work.AcceptProjectionResult(Request.Token, Revision, Result, Location);
+		if (Result != ESpatialStatus::Ready)
+		{
+			return Finish(Result);
+		}
+	}
+	if (Work.ReadPhase() == ESpatialCoverWorkPhase::Terminal)
+	{
+		return Finish(Work.ReadStatus());
 	}
 	PhysicsProvider = &Physics;
 	return ESpatialStatus::Pending;
 }
-
 ESpatialStatus FSpatialCoverGenerator::Advance(const FSpatialRevision& Current, FSpatialCoverLease& Out) noexcept
 {
 	NEXUS_SPATIAL_SCOPE(NexusSpatial_CoverAdvance);
@@ -106,56 +91,53 @@ ESpatialStatus FSpatialCoverGenerator::Advance(const FSpatialRevision& Current, 
 	{
 		return ESpatialStatus::InvalidInput;
 	}
-	if (Current != Candidate->Revision)
+	if (Current != Work.Candidate->Revision)
 	{
 		Stop(ESpatialStatus::StaleRevision);
 	}
 	if (Pending.IsValid())
 	{
-		const ESpatialStatus Status = PollBatch();
-		if (Status != ESpatialStatus::Ready)
+		const auto Polled = PollBatch();
+		if (Polled != ESpatialStatus::Ready)
 		{
-			return Status;
+			return Polled;
 		}
 	}
 	if (StopReason != ESpatialStatus::Pending)
 	{
 		return Finish(StopReason);
 	}
-	if (Processed == SampleCount)
+	if (Work.ReadPhase() == ESpatialCoverWorkPhase::Complete)
 	{
-		return FinishTile(Out);
+		return Finish(Work.Finish(Current, Out));
 	}
-
-	BuildBatch();
-	if (!std::all_of(Rays.begin(), Rays.begin() + BatchSamples * RaysPerSample, &FSpatialCoverGenerator::IsRayValid))
+	const auto Next = Work.GetNextRayBatch(FSpatialLimits::MaxRays, Offered);
+	if (Next != ESpatialStatus::Ready)
 	{
-		return Finish(ESpatialStatus::InvalidInput);
+		return Finish(Next);
 	}
-	const FSpatialRayBatch Batch{Candidate->Revision, std::span{Rays}.first(BatchSamples * RaysPerSample)};
-	const ESpatialStatus Status = PhysicsProvider->SubmitRays(Batch, Pending);
-	if (Status == ESpatialStatus::Capacity)
+	const FSpatialRayBatch Batch{Offered.Revision, Offered.Rays};
+	const auto Submitted = PhysicsProvider->SubmitRays(Batch, Pending);
+	if (Submitted == ESpatialStatus::Capacity)
 	{
 		return ESpatialStatus::Pending;
 	}
-	if (Status != ESpatialStatus::Pending)
+	if (Submitted != ESpatialStatus::Pending)
 	{
-		return Finish(Status == ESpatialStatus::Ready || Status == ESpatialStatus::Empty ? ESpatialStatus::Failed : Status);
+		return Finish(Submitted == ESpatialStatus::Ready || Submitted == ESpatialStatus::Empty
+			? ESpatialStatus::Failed : Submitted);
 	}
 	return Pending.IsValid() ? ESpatialStatus::Pending : Finish(ESpatialStatus::Failed);
 }
-
 ESpatialStatus FSpatialCoverGenerator::PollBatch() noexcept
 {
-	const std::size_t Expected = BatchSamples * RaysPerSample;
-	const FSpatialPoll Poll = PhysicsProvider->PollRays(Pending, std::span{Hits}.first(Expected));
-	if (Poll.Status == ESpatialStatus::Pending)
+	const auto Polled = PhysicsProvider->PollRays(Pending, std::span{Hits}.first(Offered.Rays.size()));
+	if (Polled.Status == ESpatialStatus::Pending)
 	{
 		return ESpatialStatus::Pending;
 	}
-	if (Poll.Status == ESpatialStatus::Capacity)
+	if (Polled.Status == ESpatialStatus::Capacity)
 	{
-		// The provider still owns this ticket after Capacity.
 		Stop(ESpatialStatus::Failed);
 		return ESpatialStatus::Pending;
 	}
@@ -164,23 +146,18 @@ ESpatialStatus FSpatialCoverGenerator::PollBatch() noexcept
 	{
 		return Finish(StopReason);
 	}
-	if (Poll.Status != ESpatialStatus::Ready)
+	if (Polled.Status != ESpatialStatus::Ready)
 	{
-		return Finish(Poll.Status == ESpatialStatus::Empty ? ESpatialStatus::Failed : Poll.Status);
+		return Finish(Polled.Status == ESpatialStatus::Empty ? ESpatialStatus::Failed : Polled.Status);
 	}
-	if (Poll.Count != Expected || !ConsumeBatch())
+	if (Polled.Count != Offered.Rays.size())
 	{
 		return Finish(ESpatialStatus::Failed);
 	}
-	Processed += BatchSamples;
-	return ESpatialStatus::Ready;
+	const auto Accepted = Work.AcceptRayResults(Offered.Token, Offered.Revision, ESpatialStatus::Ready,
+		std::span{Hits}.first(Polled.Count));
+	return Accepted == ESpatialStatus::Ready ? Accepted : Finish(ESpatialStatus::Failed);
 }
-
-bool FSpatialCoverGenerator::IsRayValid(const FSpatialRay& Ray) noexcept
-{
-	return Ray.Start.IsFinite() && Ray.End.IsFinite() && Ray.Start != Ray.End;
-}
-
 void FSpatialCoverGenerator::RequestCancel() noexcept
 {
 	if (IsBusy())
@@ -188,7 +165,6 @@ void FSpatialCoverGenerator::RequestCancel() noexcept
 		Stop(ESpatialStatus::Cancelled);
 	}
 }
-
 void FSpatialCoverGenerator::Stop(ESpatialStatus Reason) noexcept
 {
 	if (StopReason != ESpatialStatus::Pending)
@@ -201,25 +177,17 @@ void FSpatialCoverGenerator::Stop(ESpatialStatus Reason) noexcept
 		PhysicsProvider->RequestCancel(Pending);
 	}
 }
-
-ESpatialStatus FSpatialCoverGenerator::Finish(ESpatialStatus Status) noexcept
+ESpatialStatus FSpatialCoverGenerator::Finish(ESpatialStatus Result) noexcept
 {
-	Candidate.reset();
+	if (Work.IsBusy())
+	{
+		(void)Work.Abort(Result);
+	}
+	PreparedTile.reset();
 	Navigation.reset();
 	PhysicsProvider = nullptr;
 	Pending = {};
-	return Status;
-}
-
-ESpatialStatus FSpatialCoverGenerator::FinishTile(FSpatialCoverLease& Out) noexcept
-{
-	MergeDuplicates();
-	if (!Candidate->Seal())
-	{
-		return Finish(ESpatialStatus::InvalidInput);
-	}
-	const ESpatialStatus Status = Candidate->GetPoints().empty() ? ESpatialStatus::Empty : ESpatialStatus::Ready;
-	Out = std::move(Candidate);
-	return Finish(Status);
+	Offered = {};
+	return Result;
 }
 }

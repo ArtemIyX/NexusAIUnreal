@@ -22,6 +22,7 @@ struct FPairState
 	FRequestChannel ForwardRequests;
 	FRequestChannel ReverseRequests;
 	bool bRequestsEnabled = false;
+	std::uint32_t QueueSlots = 0;
 
 	[[nodiscard]] bool HasExternalSnapshots() noexcept
 	{

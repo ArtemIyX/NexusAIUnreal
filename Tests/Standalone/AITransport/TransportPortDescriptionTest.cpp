@@ -43,7 +43,7 @@ bool Equal(const FProducerPortDescription& Left, const FProducerPortDescription&
 {
 	return Left.Pair == Right.Pair && Left.Source == Right.Source && Left.Destination == Right.Destination
 		&& Left.PayloadLimit == Right.PayloadLimit && Left.bSnapshotsEnabled == Right.bSnapshotsEnabled
-		&& Equal(Left.Snapshots, Right.Snapshots);
+		&& Equal(Left.Snapshots, Right.Snapshots) && Left.QueueSlots == Right.QueueSlots;
 }
 
 struct FFixture
@@ -85,6 +85,8 @@ void Defaults()
 {
 	FProducerPort Empty;
 	FProducerPortDescription Sentinel{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}, 99, true, {5, 6, 7, 8}};
+	Require(Sentinel.QueueSlots == 0, "appended queue capacity defaults without changing aggregate arguments");
+	Sentinel.QueueSlots = 77;
 	const FProducerPortDescription Previous = Sentinel;
 	Require(Empty.Describe(Sentinel) == ETransportStatus::NotPrepared && Equal(Sentinel, Previous),
 		"default producer preserves description");
@@ -101,7 +103,7 @@ void Defaults()
 	FProducerPort Moved(std::move(Fixture.PortA.Send));
 	FProducerPortDescription Actual;
 	Require(Fixture.PortA.Send.Describe(Sentinel) == ETransportStatus::NotPrepared && Equal(Sentinel, Previous)
-		&& Moved.Describe(Actual) == ETransportStatus::Success && Actual.Pair == Fixture.Pair,
+		&& Moved.Describe(Actual) == ETransportStatus::Success && Actual.Pair == Fixture.Pair && Actual.QueueSlots == 4,
 		"moved producer transfers immutable identity");
 	FRequestProducer MovedProducer(std::move(Fixture.Producer));
 	FReplyConsumer MovedReplies(std::move(Fixture.Replies));
@@ -127,6 +129,7 @@ void Binding()
 	Require(Equal(Fixture.Producer.GetLimits(), Fixture.Config.Requests)
 		&& Equal(Fixture.Replies.GetLimits(), Fixture.Config.Requests)
 		&& Forward.PayloadLimit == Fixture.Config.Channel.MaxPayloadBytes && Forward.bSnapshotsEnabled
+		&& Forward.QueueSlots == 4 && Reverse.QueueSlots == 4
 		&& Equal(Forward.Snapshots, Fixture.Config.Snapshots), "exact configured capacities");
 	FRequestProducer ReverseProducer;
 	FReplyConsumer ReverseReplies;
@@ -165,7 +168,7 @@ void Generations()
 		&& Registry.RegisterEndpoint(2, B) == ETransportStatus::Success
 		&& Registry.Connect(A, B, First, PortA, PortB) == ETransportStatus::Success, "first generation");
 	FProducerPortDescription Old;
-	Require(PortA.Send.Describe(Old) == ETransportStatus::Success && Old.Pair == First && !Old.bSnapshotsEnabled,
+	Require(PortA.Send.Describe(Old) == ETransportStatus::Success && Old.Pair == First && !Old.bSnapshotsEnabled && Old.QueueSlots == 2,
 		"snapshot-disabled actual pair description");
 	Require(Registry.DisconnectPair(First) == ETransportStatus::Success, "retire first generation");
 	FProducerPortDescription Closed;
@@ -180,7 +183,8 @@ void Generations()
 	FProducerPortDescription New;
 	Require(PortA.Send.Describe(New) == ETransportStatus::Success && New.Pair == Second
 		&& New.Pair.Slot == Old.Pair.Slot && New.Pair.Generation != Old.Pair.Generation
-		&& New.Source == A && New.Destination == B, "reused slot carries new generation and correct direction");
+		&& New.Source == A && New.Destination == B && New.QueueSlots == 2,
+		"reused slot carries new generation and correct direction and capacity");
 }
 
 void Snapshots()
@@ -240,7 +244,7 @@ void Allocations()
 	{
 		FProducerPortDescription Description;
 		Require(Fixture.PortA.Send.Describe(Description) == ETransportStatus::Success
-			&& Description.Pair == Fixture.Producer.GetBinding().Pair
+			&& Description.Pair == Fixture.Producer.GetBinding().Pair && Description.QueueSlots == 4
 			&& Fixture.Producer.GetBinding() == Fixture.Replies.GetBinding()
 			&& Equal(Fixture.Producer.GetLimits(), Fixture.Replies.GetLimits()), "hot readonly introspection");
 	}

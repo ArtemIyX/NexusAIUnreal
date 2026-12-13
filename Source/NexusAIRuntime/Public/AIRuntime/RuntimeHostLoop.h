@@ -62,6 +62,16 @@ public:
 	[[nodiscard]] ERuntimeStatus TryExtractAdmissionTrace(std::uint64_t Source, FAdmissionTraceBuffers Buffers, FAdmissionTraceRecord& Out) noexcept
 	{ return Session.TryExtractAdmissionTrace(Source, Buffers, Out); }
 	[[nodiscard]] ERuntimeStatus TryExtractAdmissionControl(FAdmissionControlRecord& Out) noexcept { return Session.TryExtractAdmissionControl(Out); }
+	[[nodiscard]] ERuntimeStatus AcquireSpatialSourcePublisher(FSpatialSourcePublisher& Out) noexcept
+	{ return Session.AcquireSpatialSourcePublisher(Out); }
+	[[nodiscard]] ERuntimeStatus ReadSpatialReplaySetup(FSpatialReplaySetup& Out) const noexcept
+	{ return Session.ReadSpatialReplaySetup(Out); }
+	[[nodiscard]] ERuntimeStatus CopySpatialSourceRevision(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialSourceKey& OutKey, std::size_t& OutWritten) const noexcept
+	{ return Session.CopySpatialSourceRevision(Index, Bytes, OutKey, OutWritten); }
+	[[nodiscard]] ERuntimeStatus CopySpatialSourceVisibility(std::span<FSpatialSourceVisibility> Values, std::size_t& OutCount) const noexcept
+	{ return Session.CopySpatialSourceVisibility(Values, OutCount); }
+	[[nodiscard]] ERuntimeStatus CopySpatialDispatch(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialDispatchRecord& Out, std::size_t& OutWritten) const noexcept
+	{ return Session.CopySpatialDispatch(Index, Bytes, Out, OutWritten); }
 	[[nodiscard]] bool IsValid() const noexcept { return Session.IsValid(); }
 private:
 	[[nodiscard]] bool Deadline(std::uint64_t Index, std::uint64_t& Out) const noexcept;

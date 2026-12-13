@@ -9,6 +9,7 @@ get_filename_component(runtime "../../../Source/NexusAIRuntime" ABSOLUTE)
 include(../Scheduler/NexusScheduler.cmake)
 include(../AITransport/NexusAITransport.cmake)
 include(../Utility/NexusUtility.cmake)
+include(../Spatial/NexusSpatial.cmake)
 add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${runtime}/Private/RuntimeClock.cpp"
     "${runtime}/Private/RuntimeStagePrepare.cpp" "${runtime}/Private/RuntimeStages.cpp"
     "${runtime}/Private/RuntimeAdmission.cpp" "${runtime}/Private/RuntimeReplay.cpp"
@@ -16,6 +17,10 @@ add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${ru
     "${runtime}/Private/RuntimeWorker.cpp" "${runtime}/Private/RuntimeShutdown.cpp"
     "${runtime}/Private/RuntimeAgents.cpp" "${runtime}/Private/RuntimeUtility.cpp"
     "${runtime}/Private/RuntimeUtilityProtocol.cpp" "${runtime}/Private/RuntimeUtilityCatalogState.cpp"
+    "${runtime}/Private/RuntimeSpatial.cpp" "${runtime}/Private/RuntimeSpatialProtocol.cpp"
+    "${runtime}/Private/RuntimeSpatialProviderCodec.cpp" "${runtime}/Private/RuntimeSpatialProviders.cpp"
+    "${runtime}/Private/RuntimeSpatialCommands.cpp" "${runtime}/Private/RuntimeSpatialInstance.cpp"
+    "${runtime}/Private/RuntimeSpatialReplay.cpp" "${runtime}/Private/RuntimeSpatialSourceCatalogState.cpp"
     "${runtime}/Private/RuntimeUtilityCommands.cpp" "${runtime}/Private/RuntimeUtilityCapture.cpp"
     "${runtime}/Private/UtilityClientSession.cpp" "${runtime}/Private/UtilityClientCommands.cpp"
     "${runtime}/Private/UtilityClientReplies.cpp" "${runtime}/Private/UtilityClientCapture.cpp"
@@ -32,12 +37,24 @@ target_link_libraries(NexusAIRuntime PRIVATE Threads::Threads)
 nexus_link_scheduler(NexusAIRuntime PRIVATE)
 nexus_link_ai_transport(NexusAIRuntime PUBLIC)
 nexus_link_utility(NexusAIRuntime PUBLIC)
+nexus_link_spatial(NexusAIRuntime PUBLIC)
 target_compile_features(NexusAIRuntime PUBLIC cxx_std_20)
 target_include_directories(NexusAIRuntime PUBLIC "${runtime}/Public")
 nexus_link_runtime_support(NexusAIRuntime PUBLIC)
 nexus_compile_without_exceptions(NexusAIRuntime)
 
 if(BUILD_TESTING)
+    include(RuntimeSpatialProtocolTests.cmake)
+    include(RuntimeSpatialAdmission.cmake)
+    add_executable(RuntimeSpatialTest RuntimeSpatialTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeSpatialTest PRIVATE NexusAIRuntime Threads::Threads)
+    nexus_link_scheduler(RuntimeSpatialTest PRIVATE)
+    target_include_directories(RuntimeSpatialTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeSpatialTest)
+    foreach(spatial_case directory terrain builtins faults lifetime hot)
+        add_test(NAME RuntimeSpatial_${spatial_case} COMMAND RuntimeSpatialTest ${spatial_case})
+        set_tests_properties(RuntimeSpatial_${spatial_case} PROPERTIES TIMEOUT 30)
+    endforeach()
     include(RuntimeProviderAdmission.cmake)
     target_compile_definitions(NexusAIRuntime PUBLIC NEXUS_AI_RUNTIME_TEST_HOOKS=1)
     add_executable(RuntimeHarnessTest RuntimeHarnessTest.cpp)

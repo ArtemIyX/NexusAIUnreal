@@ -76,6 +76,7 @@ ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config, std::span
 		return ERuntimeStatus::GenerationExhausted;
 	}
 	if (State && State->Utility && !State->Utility->Catalog.IsUnique()) { return ERuntimeStatus::Busy; }
+	if (State && State->Spatial && State->Spatial->HasExternalReferences()) { return ERuntimeStatus::Busy; }
 	FRuntimeCapacity Capacity;
 	const ERuntimeStatus Measured = Measure(Config, Capacity, Stages, Edges);
 	if (Measured != ERuntimeStatus::Ready)
@@ -91,6 +92,11 @@ ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config, std::span
 	Candidate->Capacity = Capacity;
 	Candidate->DirectoryEpoch = DirectoryEpoch + 1;
 	Candidate->NextAgentOrdinal = State ? State->NextAgentOrdinal : SavedNextAgentOrdinal;
+	Candidate->NextSpatialTileIncarnation = State ? State->NextSpatialTileIncarnation : SavedNextSpatialTileIncarnation;
+	Candidate->NextSpatialProviderIncarnation = State && State->Spatial ? State->Spatial->Ledger.ReadNextIncarnation()
+		: State ? State->NextSpatialProviderIncarnation : SavedNextSpatialProviderIncarnation;
+	Candidate->NextSpatialPinOrdinal = State && State->Spatial ? State->Spatial->NextPin
+		: State ? State->NextSpatialPinOrdinal : SavedNextSpatialPinOrdinal;
 	const ERuntimeStatus ClockReady = Candidate->Clock.Prepare(Config.RateNumerator, Config.RateDenominator, Config.MaxCatchUpSteps);
 	if (ClockReady != ERuntimeStatus::Ready)
 	{
@@ -145,6 +151,7 @@ ERuntimeStatus FRuntimeInstance::Start(FRuntimeOwner& Out) noexcept
 		return ERuntimeStatus::GenerationExhausted;
 	}
 	if (State->Utility && State->Utility->Catalog->IsClosed()) { return ERuntimeStatus::InvalidTransition; }
+	if (State->Spatial && State->Spatial->bStopped) { return ERuntimeStatus::InvalidTransition; }
 	if (State->bOwnedRegistryStopped) { return ERuntimeStatus::InvalidTransition; }
 	++Epoch;
 	State->ArmStop();
@@ -318,7 +325,8 @@ ERuntimeStatus FRuntimeInstance::SetStageBudget(FRuntimeOwner Owner, std::uint32
 	{
 		return ERuntimeStatus::StaleOwner;
 	}
-	if (State->Config.Utility.bEnabled && Budget == std::numeric_limits<std::uint32_t>::max()) { return ERuntimeStatus::CapacityExceeded; }
+	const auto Builtins = (State->Config.Utility.bEnabled ? 1u : 0u) + (State->Config.Spatial.bEnabled ? 1u : 0u);
+	if (Budget > UINT32_MAX - Builtins) { return ERuntimeStatus::CapacityExceeded; }
 	const ERuntimeStatus Recorded = State->Admission.RecordBudget(Budget, State->Clock.Observe().Tick);
 	if (Recorded != ERuntimeStatus::Ready) { return Recorded; }
 	State->Config.StageBudget = Budget;
@@ -880,7 +888,14 @@ ERuntimeStatus FRuntimeInstance::Reset() noexcept
 		return ERuntimeStatus::InvalidTransition;
 	}
 	if (State && State->Utility && !State->Utility->Catalog.IsUnique()) { return ERuntimeStatus::Busy; }
-	if (State) { SavedNextAgentOrdinal = State->NextAgentOrdinal; }
+	if (State && State->Spatial && State->Spatial->HasExternalReferences()) { return ERuntimeStatus::Busy; }
+	if (State)
+	{
+		SavedNextAgentOrdinal = State->NextAgentOrdinal;
+		SavedNextSpatialTileIncarnation = State->NextSpatialTileIncarnation;
+		SavedNextSpatialProviderIncarnation = State->Spatial ? State->Spatial->Ledger.ReadNextIncarnation() : State->NextSpatialProviderIncarnation;
+		SavedNextSpatialPinOrdinal = State->Spatial ? State->Spatial->NextPin : State->NextSpatialPinOrdinal;
+	}
 	State.reset();
 	Lifecycle = ERuntimeLifecycle::Unprepared;
 	return ERuntimeStatus::Ready;
@@ -909,6 +924,7 @@ ERuntimeStatus FRuntimeInstance::ObserveOwned(FRuntimeOwner Owner, FRuntimeObser
 		Candidate.Capacity = State->Capacity;
 		Candidate.Clock = State->Clock.Observe();
 		if (State->Utility) { Candidate.Utility = State->Utility->Frame; }
+		if (State->Spatial) { Candidate.Spatial = State->Spatial->Frame; }
 		Candidate.Admission = State->Admission.Observe();
 		Candidate.Stop = State->StopDiagnostics;
 	}

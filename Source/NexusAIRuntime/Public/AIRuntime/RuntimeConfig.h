@@ -3,6 +3,7 @@
 #include "AIRuntime/RuntimeClock.h"
 #include "AIRuntime/RuntimeAdmission.h"
 #include "AIRuntime/RuntimeUtility.h"
+#include "AIRuntime/RuntimeSpatial.h"
 
 #include <cstdint>
 
@@ -12,7 +13,7 @@ struct FRuntimeConfig
 {
 	std::uint64_t MaxAgents = 1024;
 	std::uint64_t MaxStages = 64;
-	std::uint64_t MaxReservedBytes = 64ULL * 1024 * 1024;
+	std::uint64_t MaxReservedBytes = 128ULL * 1024 * 1024;
 	std::uint32_t RateNumerator = 70;
 	std::uint32_t RateDenominator = 1;
 	std::uint32_t MaxCatchUpSteps = 8;
@@ -23,6 +24,7 @@ struct FRuntimeConfig
 	FRuntimeAdmissionConfig Admission;
 	// Disabled allocates no Utility service buffers. Enabled storage uses MaxAgents and the explicit byte budget.
 	FRuntimeUtilityConfig Utility;
+	FRuntimeSpatialConfig Spatial;
 
 	bool operator==(const FRuntimeConfig&) const = default;
 };
@@ -44,6 +46,7 @@ struct FRuntimeCapacity
 	std::uint64_t AdmissionBytes = 0;
 	std::uint64_t OwnedRegistryBytes = 0;
 	std::uint64_t UtilityBytes = 0;
+	std::uint64_t SpatialBytes = 0;
 
 	bool operator==(const FRuntimeCapacity&) const = default;
 };
@@ -58,6 +61,7 @@ struct FRuntimeObservation
 	FAdmissionObservation Admission;
 	FRuntimeStopDiagnostics Stop;
 	FUtilityServiceFrame Utility;
+	FSpatialServiceFrame Spatial;
 
 	bool operator==(const FRuntimeObservation&) const = default;
 };

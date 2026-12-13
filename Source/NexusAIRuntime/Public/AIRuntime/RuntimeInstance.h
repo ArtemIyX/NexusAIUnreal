@@ -2,13 +2,14 @@
 
 #include "AIRuntime/RuntimeApi.h"
 #include "AIRuntime/RuntimeConfig.h"
+#include "AIRuntime/RuntimeSpatialReplay.h"
 #include "AIRuntime/RuntimeUtilityReplay.h"
 #include "AIRuntime/RuntimeStage.h"
 #include "NexusRuntimeSupport/FallibleOwner.h"
 
 #include <atomic>
 
-namespace Nexus::AITransport { class FEndpointRegistry; }
+namespace Nexus::AITransport { class FEndpointRegistry; class FProducerPort; }
 
 namespace Nexus::AIRuntime
 {
@@ -71,6 +72,35 @@ public:
 		std::span<const FUtilityReplayRevisionView> Manifest, std::span<const FUtilityCatalogVisibility> Visibility,
 		std::span<const FAdmissionReplayRecord> Records, std::span<const FAdmissionControlRecord> Controls = {}) noexcept;
 
+	[[nodiscard]] FSpatialServiceResult RegisterSpatialTile(FRuntimeOwner Owner, FSpatialTileDefinition Definition, FSpatialTileHandle& Out) noexcept;
+	[[nodiscard]] FSpatialServiceResult RequestSpatialCoverRevision(FRuntimeOwner Owner, FSpatialTileHandle Handle,
+		const Spatial::FSpatialRevision& Revision, FSpatialRequestProviders Providers) noexcept;
+	[[nodiscard]] FSpatialServiceResult RetireSpatialTile(FRuntimeOwner Owner, FSpatialTileHandle Handle) noexcept;
+	[[nodiscard]] ERuntimeStatus ReadSpatialTile(FRuntimeOwner Owner, FSpatialTileHandle Handle, FSpatialTileObservation& Out) const noexcept;
+	[[nodiscard]] FSpatialServiceResult AcquireSpatialCover(FRuntimeOwner Owner, FSpatialTileHandle Handle,
+		const Spatial::FSpatialRevision& Expected, Spatial::FSpatialCoverLease& Out) const noexcept;
+	[[nodiscard]] FSpatialServiceResult QueueSpatialTerrain(FRuntimeOwner Owner, FSpatialTileHandle Handle,
+		const Spatial::FSpatialRevision& Revision, const Spatial::FSpatialTerrainGrid& Grid,
+		std::span<const Spatial::FSpatialTerrainSample> Samples) noexcept;
+	[[nodiscard]] FSpatialServiceResult AcquireSpatialTerrain(FRuntimeOwner Owner, FSpatialTileHandle Handle,
+		const Spatial::FSpatialRevision& Expected, Spatial::FSpatialTerrainLease& Out) const noexcept;
+	// Cold paused tick-zero attachment. The port must be fresh, quiescent and never previously sent.
+	[[nodiscard]] FSpatialServiceResult AttachSpatialProvider(FRuntimeOwner Owner, FProviderDescriptor Descriptor,
+		AITransport::FProducerPort&& Outbound, FSpatialProviderHandle& Out) noexcept;
+	[[nodiscard]] FSpatialServiceResult ActivateSpatialProvider(FRuntimeOwner Owner, FSpatialProviderHandle Handle, bool bActivate, bool bReplace = false) noexcept;
+	[[nodiscard]] ERuntimeStatus AcquireSpatialSourcePublisher(FRuntimeOwner Owner, FSpatialSourcePublisher& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus BeginSpatialRecording(FRuntimeOwner Owner) noexcept;
+	[[nodiscard]] ERuntimeStatus ReadSpatialReplaySetup(FRuntimeOwner Owner, FSpatialReplaySetup& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopySpatialSourceRevision(FRuntimeOwner Owner, std::uint32_t Index,
+		std::span<std::byte> Bytes, FSpatialSourceKey& OutKey, std::size_t& OutWritten) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopySpatialSourceVisibility(FRuntimeOwner Owner, std::span<FSpatialSourceVisibility> Values, std::size_t& OutCount) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopySpatialDispatch(FRuntimeOwner Owner, std::uint32_t Index, std::span<std::byte> Bytes,
+		FSpatialDispatchRecord& Out, std::size_t& OutWritten) const noexcept;
+	[[nodiscard]] ERuntimeStatus PrepareSpatialReplay(FRuntimeOwner Owner, const FSpatialReplaySetup& Setup,
+		std::span<const FSpatialReplaySource> Manifest, std::span<const FSpatialSourceVisibility> Visibility,
+		std::span<const FSpatialReplayDispatch> Dispatches, std::span<const FAdmissionReplayRecord> Records,
+		std::span<const FAdmissionControlRecord> Controls = {}) noexcept;
+
 	// Manual paused control transfer only. Caller relinquishes all raw control aliases on success.
 	// Owned transport shuts down permanently at Stop; restart requires fresh Prepare. Legacy unowned restart is unchanged.
 	[[nodiscard]] ERuntimeStatus AdoptEndpointRegistry(FRuntimeOwner Owner, RuntimeSupport::TUnique<AITransport::FEndpointRegistry>&& Registry) noexcept;
@@ -108,6 +138,9 @@ private:
 	std::uint64_t Epoch = 0;
 	std::uint64_t DirectoryEpoch = 0;
 	std::uint64_t SavedNextAgentOrdinal = 1;
+	std::uint64_t SavedNextSpatialTileIncarnation = 1;
+	std::uint64_t SavedNextSpatialProviderIncarnation = 1;
+	std::uint64_t SavedNextSpatialPinOrdinal = 1;
 	ERuntimeLifecycle Lifecycle = ERuntimeLifecycle::Unprepared;
 	std::atomic_uint64_t HostClaimEpoch{0};
 	mutable std::atomic_flag Operation = ATOMIC_FLAG_INIT;

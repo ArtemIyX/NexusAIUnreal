@@ -37,6 +37,18 @@ FSpatialCoverTile::FSpatialCoverTile(FConstructionToken) noexcept
 {
 }
 
+void FSpatialCoverTile::Reset() noexcept
+{
+	Revision = {};
+	CellSize = 0.0;
+	Points = {};
+	Cells = {};
+	Obstacles = {};
+	Bytes = {};
+	PointCount = 0;
+	ByteCount = 0;
+}
+
 bool FSpatialCoverTile::MakeCellKey(const FSpatialPoint& Point, double Size, std::uint64_t& Out) noexcept
 {
 	const double X = std::floor(Point.X / Size);

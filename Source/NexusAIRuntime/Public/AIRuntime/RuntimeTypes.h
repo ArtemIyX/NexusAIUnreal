@@ -31,7 +31,13 @@ enum class ERuntimeStatus : std::uint8_t
 	AgentCapacity,
 	UtilityDisabled,
 	UtilityFailure,
-	StaleCapture
+	StaleCapture,
+	SpatialDisabled,
+	SpatialFailure,
+	StaleSpatialTile,
+	StaleSpatialProvider,
+	StaleSpatialPin,
+	UnknownSpatialDispatch
 };
 
 struct FRuntimeStopDiagnostics

@@ -127,7 +127,8 @@ public:
 	FProviderLedger(FProviderLedger&&) = delete;
 	FProviderLedger& operator=(FProviderLedger&&) = delete;
 	[[nodiscard]] static EProviderStatus Measure(const FProviderLedgerConfig& Config, FProviderCapacity& Out) noexcept;
-	[[nodiscard]] EProviderStatus Prepare(const FProviderLedgerConfig& Config) noexcept;
+	[[nodiscard]] EProviderStatus Prepare(const FProviderLedgerConfig& Config, std::uint64_t InitialIncarnation = 0) noexcept;
+	[[nodiscard]] std::uint64_t ReadNextIncarnation() const noexcept { return NextIncarnation; }
 	[[nodiscard]] EProviderStatus Reset() noexcept;
 	[[nodiscard]] EProviderStatus Bind(FProviderDescriptor Descriptor, FProviderDataLease LocalData, FProviderBinding& Out) noexcept;
 	[[nodiscard]] EProviderStatus Replace(FProviderBinding Binding, FProviderDescriptor Descriptor, FProviderDataLease LocalData, FProviderBinding& Out) noexcept;

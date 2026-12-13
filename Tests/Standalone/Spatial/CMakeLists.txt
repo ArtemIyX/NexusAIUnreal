@@ -5,49 +5,25 @@ include(CTest)
 include(../NexusRuntimeCompile.cmake)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-get_filename_component(spatial "../../../Source/NexusSpatial" ABSOLUTE)
-add_library(NexusSpatial STATIC
-    "${spatial}/Private/SpatialCookedQuery.cpp"
-    "${spatial}/Private/SpatialCoverGenerator.cpp"
-    "${spatial}/Private/SpatialCoverMerge.cpp"
-    "${spatial}/Private/SpatialCoverProbes.cpp"
-    "${spatial}/Private/SpatialCoverSampling.cpp"
-    "${spatial}/Private/SpatialCoverTile.cpp"
-    "${spatial}/Private/SpatialCoverWire.cpp"
-    "${spatial}/Private/SpatialExposureRaster.cpp"
-    "${spatial}/Private/SpatialGridAxis.cpp"
-    "${spatial}/Private/SpatialNavSnapshot.cpp"
-    "${spatial}/Private/SpatialPathContext.cpp"
-    "${spatial}/Private/SpatialProviderRevision.cpp"
-    "${spatial}/Private/SpatialQueryCandidates.cpp"
-    "${spatial}/Private/SpatialQueryDefinition.cpp"
-    "${spatial}/Private/SpatialQueryDiagnostics.cpp"
-    "${spatial}/Private/SpatialQueryGeometry.cpp"
-    "${spatial}/Private/SpatialQueryJob.cpp"
-    "${spatial}/Private/SpatialQueryNavigation.cpp"
-    "${spatial}/Private/SpatialQueryOverwatch.cpp"
-    "${spatial}/Private/SpatialQueryRanking.cpp"
-    "${spatial}/Private/SpatialQueryRayResolve.cpp"
-    "${spatial}/Private/SpatialQueryRays.cpp"
-    "${spatial}/Private/SpatialQueryService.cpp"
-    "${spatial}/Private/SpatialQueryServiceLifetime.cpp"
-    "${spatial}/Private/SpatialQueryServiceNavBatch.cpp"
-    "${spatial}/Private/SpatialQueryServiceNavigation.cpp"
-    "${spatial}/Private/SpatialQueryServicePort.cpp"
-    "${spatial}/Private/SpatialQueryServiceRays.cpp"
-    "${spatial}/Private/SpatialQueryServiceTick.cpp"
-    "${spatial}/Private/SpatialQueryWire.cpp"
-    "${spatial}/Private/SpatialReachabilityRequest.cpp"
-    "${spatial}/Private/SpatialTerrainAnalysis.cpp"
-    "${spatial}/Private/SpatialTerrainDirection.cpp"
-    "${spatial}/Private/SpatialTerrainQuantization.cpp"
-    "${spatial}/Private/SpatialTerrainTile.cpp"
-    "${spatial}/Private/SpatialTerrainWire.cpp")
-target_compile_features(NexusSpatial PUBLIC cxx_std_20)
-target_compile_definitions(NexusSpatial PUBLIC NEXUSSPATIAL_API=)
-target_include_directories(NexusSpatial PUBLIC "${spatial}/Public")
-nexus_link_runtime_support(NexusSpatial PUBLIC)
-nexus_compile_without_exceptions(NexusSpatial)
+include(NexusSpatial.cmake)
+nexus_define_spatial()
+
+find_package(Threads REQUIRED)
+set(allocation_probe "${CMAKE_CURRENT_SOURCE_DIR}/../Attention/Fixtures")
+add_executable(SpatialCoverWorkTest SpatialCoverWorkTest.cpp SpatialFakeNav.cpp SpatialFakePhysics.cpp)
+target_link_libraries(SpatialCoverWorkTest PRIVATE NexusSpatial Threads::Threads)
+nexus_compile_without_exceptions(SpatialCoverWorkTest)
+foreach(case IN ITEMS preparation parity projection pool tokens lifetime allocations)
+    add_test(NAME SpatialCoverWork_${case} COMMAND SpatialCoverWorkTest ${case})
+endforeach()
+
+add_executable(SpatialTerrainPoolTest SpatialTerrainPoolTest.cpp "${allocation_probe}/AttentionAllocationProbe.cpp")
+target_include_directories(SpatialTerrainPoolTest PRIVATE "${allocation_probe}")
+target_link_libraries(SpatialTerrainPoolTest PRIVATE NexusSpatial Threads::Threads)
+nexus_compile_without_exceptions(SpatialTerrainPoolTest)
+foreach(case IN ITEMS preparation parity reuse capacity lifetime allocations)
+    add_test(NAME SpatialTerrainPool_${case} COMMAND SpatialTerrainPoolTest ${case})
+endforeach()
 
 add_executable(SpatialProviderContractTest SpatialProviderContractTest.cpp)
 target_link_libraries(SpatialProviderContractTest PRIVATE NexusSpatial)
@@ -59,7 +35,6 @@ target_link_libraries(SpatialProviderTest PRIVATE NexusSpatial)
 nexus_compile_without_exceptions(SpatialProviderTest)
 add_test(NAME SpatialProviderTest COMMAND SpatialProviderTest)
 
-set(allocation_probe "${CMAKE_CURRENT_SOURCE_DIR}/../Attention/Fixtures")
 add_executable(SpatialCoverTest SpatialCoverTest.cpp SpatialFakeNav.cpp SpatialFakePhysics.cpp
     "${allocation_probe}/AttentionAllocationProbe.cpp")
 target_include_directories(SpatialCoverTest PRIVATE "${allocation_probe}")

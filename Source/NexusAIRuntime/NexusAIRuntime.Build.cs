@@ -11,5 +11,6 @@ public class NexusAIRuntime : ModuleRules
         PublicDependencyModuleNames.Add("NexusRuntimeSupport");
         PublicDependencyModuleNames.Add("NexusAITransport");
         PublicDependencyModuleNames.Add("NexusUtility");
+        PublicDependencyModuleNames.Add("NexusSpatial");
     }
 }
