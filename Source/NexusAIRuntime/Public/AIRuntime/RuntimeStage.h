@@ -15,6 +15,7 @@ namespace Nexus::AIRuntime
 struct FInstanceState;
 class FStageContext;
 class FRuntimeBlackboardState;
+class FRuntimeActionsState;
 class FRuntimeBlackboardBindings;
 
 enum class EStageWorkClass : std::uint8_t
@@ -137,11 +138,12 @@ private:
 	friend class FBeliefsAdapterStage;
 	friend class FBlackboardAdapterStage;
 	friend class FRuntimeBlackboardState;
+	friend class FRuntimeActionsState;
 	friend ERuntimeStatus ApplyRuntimeBlackboardProjections(FStageContext&, FRuntimeBlackboardState&, const RuntimeSupport::TShared<const FRuntimeBlackboardBindings>&) noexcept;
-	[[nodiscard]] ERuntimeStatus PreflightBlackboardSubject(FAgentRegistration Registration, FAgentLogicalKey& OutProposed, std::uint32_t& OutSlot) const noexcept;
-	void CommitBlackboardSubject(std::uint32_t Slot, FAgentRegistration Registration, FAgentLogicalKey& Out) noexcept;
-	[[nodiscard]] ERuntimeStatus ValidateBlackboardSubject(FAgentLogicalKey Key) const noexcept;
-	[[nodiscard]] ERuntimeStatus RemoveBlackboardSubject(FAgentLogicalKey Key) noexcept;
+	[[nodiscard]] ERuntimeStatus PreflightSubject(FAgentRegistration Registration, FAgentLogicalKey& OutProposed, std::uint32_t& OutSlot) const noexcept;
+	void CommitSubject(std::uint32_t Slot, FAgentRegistration Registration, FAgentLogicalKey& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus ValidateSubject(FAgentLogicalKey Key) const noexcept;
+	[[nodiscard]] ERuntimeStatus RemoveSubject(FAgentLogicalKey Key) noexcept;
 	FStageContext(FInstanceState& InState, std::size_t InStage, std::uint64_t InTick) noexcept
 		: State(InState), StageIndex(InStage), CurrentTick(InTick) {}
 	FInstanceState& State;

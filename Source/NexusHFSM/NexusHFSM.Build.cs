@@ -7,6 +7,7 @@ public class NexusHFSM : ModuleRules
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         CppStandard = CppStandardVersion.Cpp20;
         PrivateDependencyModuleNames.Add("Core");
+        PublicDependencyModuleNames.Add("NexusRuntimeSupport");
 
         // Force rules reevaluation with -NoUBTMakefiles when changing this setting.
         string RequestedInsightsLevel = System.Environment.GetEnvironmentVariable("NEXUSHFSM_INSIGHTS") ?? "0";

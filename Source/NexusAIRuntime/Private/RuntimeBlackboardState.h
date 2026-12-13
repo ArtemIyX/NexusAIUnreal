@@ -38,6 +38,15 @@ public:
 	[[nodiscard]] EBlackboardDisposition ReadBoardValues(FRuntimeBoardKey, std::span<FRuntimeBoardFieldValue>,
 														 FRuntimeBoardRevision& OutRevision, std::size_t& OutCount) const noexcept;
 
+	// ExpectedEpoch zero captures the current committed epoch without consuming stage8 peer budgets.
+	[[nodiscard]] EBlackboardDisposition ValidateTrustedGuardContext(FAgentSourceKey Source, FRuntimeBoardKey Agent, FRuntimeBoardKey Squad,
+		const ConditionVM::FConditionBundleLease& Bundle, std::uint64_t Program, std::uint64_t RequiredTick,
+		std::uint64_t ExpectedEpoch, std::uint64_t& OutEpoch) const noexcept;
+	// Validation failure preserves Out; VM failure publishes an explicit EvaluationFailed diagnostic.
+	[[nodiscard]] EBlackboardDisposition EvaluateTrustedGuard(FAgentSourceKey Source, FRuntimeBoardKey Agent, FRuntimeBoardKey Squad,
+		const ConditionVM::FConditionBundleLease& Bundle, std::uint64_t Program, std::uint32_t ConditionEvents,
+		std::uint64_t RequiredTick, std::uint64_t ExpectedEpoch, FRuntimeBlackboardEvaluation& Out) const noexcept;
+
 private:
 	friend struct FRuntimeBlackboardData;
 	friend struct Tests::FRuntimeBlackboardTestAccess;

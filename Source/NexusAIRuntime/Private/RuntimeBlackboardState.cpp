@@ -131,19 +131,19 @@ ERuntimeStatus FRuntimeBlackboardState::Prepare(const FRuntimeBlackboardConfig& 
 ERuntimeStatus FRuntimeBlackboardState::PreflightSubject(FStageContext& C, FAgentRegistration R, FAgentLogicalKey& Key,
 														 std::uint32_t& Slot) const noexcept
 {
-	return C.PreflightBlackboardSubject(R, Key, Slot);
+	return C.PreflightSubject(R, Key, Slot);
 }
 void FRuntimeBlackboardState::CommitSubject(FStageContext& C, std::uint32_t Slot, FAgentRegistration R, FAgentLogicalKey& Out) noexcept
 {
-	C.CommitBlackboardSubject(Slot, R, Out);
+	C.CommitSubject(Slot, R, Out);
 }
 ERuntimeStatus FRuntimeBlackboardState::ValidateSubject(FStageContext& C, FAgentLogicalKey Key) const noexcept
 {
-	return C.ValidateBlackboardSubject(Key);
+	return C.ValidateSubject(Key);
 }
 ERuntimeStatus FRuntimeBlackboardState::RemoveSubject(FStageContext& C, FAgentLogicalKey Key) noexcept
 {
-	return C.RemoveBlackboardSubject(Key);
+	return C.RemoveSubject(Key);
 }
 void FRuntimeBlackboardState::SetVisiblePrefix(std::uint32_t Prefix) noexcept
 {

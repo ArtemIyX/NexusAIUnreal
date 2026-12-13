@@ -5,7 +5,7 @@
 
 namespace Nexus::AIRuntime
 {
-ERuntimeStatus FStageContext::PreflightBlackboardSubject(FAgentRegistration Registration, FAgentLogicalKey& OutProposed, std::uint32_t& OutSlot) const noexcept
+ERuntimeStatus FStageContext::PreflightSubject(FAgentRegistration Registration, FAgentLogicalKey& OutProposed, std::uint32_t& OutSlot) const noexcept
 {
 	for (const auto& Agent : State.Agents)
 	{
@@ -19,15 +19,15 @@ ERuntimeStatus FStageContext::PreflightBlackboardSubject(FAgentRegistration Regi
 	OutProposed = {Registration.Source, Registration.LogicalId, State.NextAgentOrdinal}; OutSlot = static_cast<std::uint32_t>(Slot);
 	return ERuntimeStatus::Ready;
 }
-void FStageContext::CommitBlackboardSubject(std::uint32_t Slot, FAgentRegistration Registration, FAgentLogicalKey& Out) noexcept
+void FStageContext::CommitSubject(std::uint32_t Slot, FAgentRegistration Registration, FAgentLogicalKey& Out) noexcept
 {
 	FAgentRegistrationResult Result; State.CommitAgent(Slot, Registration, false, Result); State.Agents[Slot].bConnectionOwned = true; Out = Result.Key;
 }
-ERuntimeStatus FStageContext::ValidateBlackboardSubject(FAgentLogicalKey Key) const noexcept
+ERuntimeStatus FStageContext::ValidateSubject(FAgentLogicalKey Key) const noexcept
 {
 	std::size_t Index = 0; return State.FindAgentLogicalKey(Key, Index);
 }
-ERuntimeStatus FStageContext::RemoveBlackboardSubject(FAgentLogicalKey Key) noexcept
+ERuntimeStatus FStageContext::RemoveSubject(FAgentLogicalKey Key) noexcept
 {
 	std::size_t Index = 0; const auto Status = State.FindAgentLogicalKey(Key, Index);
 	if (Status != ERuntimeStatus::Ready) { return Status; }

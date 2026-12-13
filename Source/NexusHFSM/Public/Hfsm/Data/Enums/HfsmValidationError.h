@@ -25,6 +25,9 @@ enum class EHfsmValidationError : std::uint8_t
 	InvalidTarget,
 	InvalidGuard,
 	InvalidTrigger,
-	InvalidEventMask
+	InvalidEventMask,
+	InvalidSettings,
+	CapacityExceeded,
+	AllocationFailure
 };
 }

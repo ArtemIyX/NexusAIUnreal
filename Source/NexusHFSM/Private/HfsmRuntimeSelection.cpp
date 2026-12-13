@@ -121,7 +121,7 @@ bool FHfsmRuntime::PassesGuard(
 	const FHfsmGuard Guard = Program.Guards[Transition.Guard];
 	while (true)
 	{
-		const FHfsmGuardArgs Args{Transition.Source, Transition.Target, Candidate.CompletingState, Events};
+		const FHfsmGuardArgs Args{Transition.Source, Transition.Target, Candidate.CompletingState, Events, Transition.Guard};
 		if (Guard(Instance.Host, Args))
 		{
 			return true;

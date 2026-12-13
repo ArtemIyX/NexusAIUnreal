@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Hfsm/HfsmTypes.h"
+#include "Hfsm/Data/Structs/HfsmLimits.h"
 
 namespace Nexus::HFSM
 {
@@ -11,5 +11,6 @@ struct FHfsmGuardArgs
 	// When several matching states complete together, try their signals in path order.
 	FHfsmStateId CompletingState;
 	FHfsmEventMask Events;
+	FHfsmGuardId Guard = FHfsmLimits::InvalidId;
 };
 }

@@ -6,7 +6,9 @@
 #include <array>
 #include <optional>
 #include <span>
-#include <vector>
+#include "Hfsm/Data/Structs/HfsmPreparation.h"
+#include "Hfsm/Data/Enums/HfsmStatus.h"
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 namespace Nexus::HFSM
 {
@@ -18,7 +20,13 @@ class FHfsmInstance
 public:
 	// Provision once before Start. Stop a running instance before destroying
 	// it, its host context, or its program. Serialize operations per instance.
-	NEXUSHFSM_API explicit FHfsmInstance(std::size_t BindingCapacity = 0);
+	NEXUSHFSM_API FHfsmInstance() noexcept;
+	// Legacy convenience: allocation failure leaves empty storage; Start reports InsufficientStorage.
+	NEXUSHFSM_API explicit FHfsmInstance(std::size_t BindingCapacity) noexcept;
+	[[nodiscard]] static NEXUSHFSM_API EHfsmStatus MeasurePreparation(std::size_t BindingCapacity,
+		std::size_t MaxBytes, FHfsmPreparationCapacity& Out) noexcept;
+	[[nodiscard]] NEXUSHFSM_API EHfsmStatus Prepare(std::size_t BindingCapacity,
+		std::size_t MaxBytes = FHfsmPreparationLimits::DefaultPreparedBytes) noexcept;
 	NEXUSHFSM_API ~FHfsmInstance();
 	FHfsmInstance(const FHfsmInstance&) = delete;
 	FHfsmInstance& operator=(const FHfsmInstance&) = delete;
@@ -26,7 +34,7 @@ public:
 	[[nodiscard]] std::span<const FHfsmStateId> GetActivePath() const noexcept { return {ActivePath.data(), PathSize}; }
 
 	// Slots outside the active path, including spare capacity, are Inactive.
-	[[nodiscard]] std::span<const EHfsmTaskStatus> GetTaskStatuses() const noexcept { return Statuses; }
+	[[nodiscard]] std::span<const EHfsmTaskStatus> GetTaskStatuses() const noexcept { return {Statuses.data(), Statuses.size()}; }
 	[[nodiscard]] NEXUSHFSM_API std::size_t GetStorageBytes() const noexcept;
 
 	// A value (including zero) means the instance only needs stepping when one of these events arrives.
@@ -40,8 +48,8 @@ private:
 
 	const FHfsmProgram* Program = nullptr;
 	void* Host = nullptr;
-	std::vector<EHfsmTaskStatus> Statuses;
-	std::vector<FHfsmEventMask> WakeMasks;
+	RuntimeSupport::FBuffer<EHfsmTaskStatus> Statuses;
+	RuntimeSupport::FBuffer<FHfsmEventMask> WakeMasks;
 	std::array<FHfsmStateId, FHfsmLimits::MaxDepth> ActivePath{};
 	std::array<EHfsmTaskStatus, FHfsmLimits::MaxDepth> PendingCompletions{};
 	std::array<bool, FHfsmLimits::MaxDepth> bHasCompleted{};

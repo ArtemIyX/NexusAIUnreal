@@ -13,6 +13,10 @@ enum class EHfsmStatus : std::uint8_t
 	NotPrepared,
 	InsufficientStorage,
 	AlreadyRunning,
-	InvalidStopReason
+	InvalidStopReason,
+	Ready,
+	InvalidConfiguration,
+	CapacityExceeded,
+	AllocationFailure
 };
 }

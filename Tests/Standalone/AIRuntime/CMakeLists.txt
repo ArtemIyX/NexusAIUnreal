@@ -48,6 +48,7 @@ add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${ru
     "${runtime}/Private/RuntimeBlackboardProjectionState.cpp" "${runtime}/Private/RuntimePerceptionConditions.cpp"
     "${runtime}/Private/RuntimeBlackboardState.cpp" "${runtime}/Private/RuntimeBlackboardCommands.cpp"
     "${runtime}/Private/RuntimeBlackboardExecution.cpp" "${runtime}/Private/RuntimeBlackboardProtocol.cpp" "${runtime}/Private/RuntimeBlackboardFrameCodec.cpp"
+    "${runtime}/Private/RuntimeBlackboardGuardAccess.cpp"
     "${runtime}/Private/RuntimeStimulusProtocol.cpp" "${runtime}/Private/RuntimeStimulusFrameCodec.cpp"
     "${runtime}/Private/RuntimeStimulusState.cpp" "${runtime}/Private/RuntimeStimulusAdmission.cpp" "${runtime}/Private/RuntimeStimulusAmbient.cpp"
     "${runtime}/Private/RuntimeHearingState.cpp" "${runtime}/Private/RuntimeHearingProtocol.cpp" "${runtime}/Private/RuntimeHearingExecution.cpp"
@@ -90,6 +91,13 @@ else()
 endif()
 
 if(BUILD_TESTING)
+    add_executable(RuntimeTrustedGuardTest RuntimeTrustedGuardTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeTrustedGuardTest PRIVATE NexusAIRuntime NexusScheduler Threads::Threads)
+    target_include_directories(RuntimeTrustedGuardTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeTrustedGuardTest)
+    foreach(trusted_guard_case contexts validation diagnostics hot)
+        add_test(NAME RuntimeTrustedGuard_${trusted_guard_case} COMMAND RuntimeTrustedGuardTest ${trusted_guard_case})
+    endforeach()
     add_executable(RuntimeBlackboardPerceptionTest RuntimeBlackboardPerceptionTest.cpp ../Utility/UtilityProfileFixture.cpp ../AITransport/TransportAllocationProbe.cpp)
     target_link_libraries(RuntimeBlackboardPerceptionTest PRIVATE NexusAIRuntime NexusScheduler Threads::Threads)
     target_include_directories(RuntimeBlackboardPerceptionTest PRIVATE "${runtime}/Private")

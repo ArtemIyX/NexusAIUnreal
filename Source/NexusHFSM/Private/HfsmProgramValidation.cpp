@@ -2,7 +2,7 @@
 
 namespace Nexus::HFSM
 {
-FHfsmDiagnostic FHfsmProgram::ValidateTables(const FHfsmProgramDefinition& Definition)
+FHfsmDiagnostic FHfsmProgram::ValidateTables(const FHfsmProgramDefinition& Definition) noexcept
 {
 	if (Definition.States.size() > FHfsmLimits::InvalidId)
 	{
@@ -30,10 +30,12 @@ FHfsmDiagnostic FHfsmProgram::ValidateTables(const FHfsmProgramDefinition& Defin
 	{
 		return States;
 	}
-	const FHfsmDiagnostic Bindings = ValidateBindings(Definition);
-	if (Bindings.Error != EHfsmValidationError::None)
+	for (FHfsmBindingId Id = 0; Id < Definition.Bindings.size(); ++Id)
 	{
-		return Bindings;
+		if (Definition.Bindings[Id].Task >= Definition.Tasks.size())
+		{
+			return {EHfsmValidationError::InvalidTask, EHfsmTable::Bindings, Id};
+		}
 	}
 	const FHfsmDiagnostic Callbacks = ValidateCallbacks(Definition);
 	if (Callbacks.Error != EHfsmValidationError::None)
@@ -43,7 +45,7 @@ FHfsmDiagnostic FHfsmProgram::ValidateTables(const FHfsmProgramDefinition& Defin
 	return ValidateTransitions(Definition);
 }
 
-FHfsmDiagnostic FHfsmProgram::ValidateStates(const FHfsmProgramDefinition& Definition)
+FHfsmDiagnostic FHfsmProgram::ValidateStates(const FHfsmProgramDefinition& Definition) noexcept
 {
 	std::size_t RootCount = 0;
 	for (FHfsmStateId Id = 0; Id < Definition.States.size(); ++Id)
@@ -74,9 +76,8 @@ FHfsmDiagnostic FHfsmProgram::ValidateStates(const FHfsmProgramDefinition& Defin
 	return {};
 }
 
-FHfsmDiagnostic FHfsmProgram::ValidateBindings(const FHfsmProgramDefinition& Definition)
+FHfsmDiagnostic FHfsmProgram::ValidateBindings(const FHfsmProgramDefinition& Definition, std::span<std::uint8_t> Claimed) noexcept
 {
-	std::vector<bool> Claimed(Definition.Bindings.size(), false);
 	for (const FHfsmState& State : Definition.States)
 	{
 		const FHfsmBindingId End = State.FirstBinding + State.BindingCount;
