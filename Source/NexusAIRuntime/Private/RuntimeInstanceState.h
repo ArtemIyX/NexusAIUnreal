@@ -11,6 +11,9 @@
 #include "RuntimeVisionState.h"
 #include "RuntimeCognitionState.h"
 #include "RuntimeBeliefNavigationCatalogState.h"
+#include "RuntimeConditionBundleCatalogState.h"
+#include "RuntimeBlackboardState.h"
+#include "RuntimeBlackboardProjectionState.h"
 #include "AIRuntime/RuntimePerceptionReplay.h"
 #include "RuntimePerceptionStages.h"
 #include "AITransport/EndpointRegistry.h"
@@ -29,14 +32,14 @@ inline std::uint32_t EnabledBuiltinStageCount(const FRuntimeConfig& Config) noex
 {
 	return (Config.Utility.bEnabled ? 1u : 0u) + (Config.Spatial.bEnabled ? 1u : 0u)
 		+ (Config.Stimulus.bEnabled ? 1u : 0u) + (Config.Hearing.bEnabled ? 1u : 0u) + (Config.Vision.bEnabled ? 1u : 0u)
-		+ (Config.Attention.bEnabled ? 1u : 0u) + (Config.Beliefs.bEnabled ? 1u : 0u);
+		+ (Config.Attention.bEnabled ? 1u : 0u) + (Config.Beliefs.bEnabled ? 1u : 0u) + (Config.Blackboard.bEnabled ? 1u : 0u);
 }
 inline bool IsEnabledBuiltinStage(const FRuntimeConfig& Config, std::uint64_t Id) noexcept
 {
 	return (Config.Utility.bEnabled && Id == UtilityStageId) || (Config.Spatial.bEnabled && Id == SpatialStageId)
 		|| (Config.Stimulus.bEnabled && Id == StimulusStageId) || (Config.Hearing.bEnabled && Id == HearingStageId)
 		|| (Config.Vision.bEnabled && Id == VisionStageId) || (Config.Attention.bEnabled && Id == AttentionStageId)
-		|| (Config.Beliefs.bEnabled && Id == BeliefsStageId);
+		|| (Config.Beliefs.bEnabled && Id == BeliefsStageId) || (Config.Blackboard.bEnabled && Id == BlackboardStageId);
 }
 struct FInstanceAgentSlot
 {
@@ -78,6 +81,7 @@ struct FInstanceState
 	void RunTicks(FRuntimeAdvanceResult& Result) noexcept;
 	void CaptureFoliageVisibility(std::uint64_t Tick) noexcept;
 	void CaptureBeliefNavigationVisibility(std::uint64_t Tick) noexcept;
+	void CaptureConditionBundleVisibility(std::uint64_t Tick) noexcept;
 	[[nodiscard]] std::size_t FindStage(std::uint64_t Id) const noexcept;
 	[[nodiscard]] std::span<std::byte> PublicationBuffer(std::size_t Index, std::uint8_t Buffer) noexcept;
 	[[nodiscard]] std::span<const std::byte> PublicationBuffer(std::size_t Index, std::uint8_t Buffer) const noexcept;
@@ -85,10 +89,11 @@ struct FInstanceState
 	[[nodiscard]] ERuntimeStatus FindAgent(FAgentHandle Handle, std::size_t& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus FindAgentSlot(FAgentRegistration Registration, std::size_t& Out) const noexcept;
 	void CommitAgent(std::size_t Index, FAgentRegistration Registration, bool bUtility, FAgentRegistrationResult& Out) noexcept;
-	void RemoveAgentAt(std::size_t Index) noexcept;
+	[[nodiscard]] ERuntimeStatus FindAgentLogicalKey(FAgentLogicalKey Key, std::size_t& Out) const noexcept;
+	void RemoveAgentAt(std::size_t Index, std::uint64_t Tick) noexcept;
 	void RemoveConnectionAgents(FAgentSourceKey Source, std::uint64_t Tick) noexcept;
 	[[nodiscard]] ERuntimeStatus FindUtility(FAgentHandle Handle, std::size_t& Out) const noexcept;
-	[[nodiscard]] ERuntimeStatus RemoveAgent(FAgentHandle Handle) noexcept;
+	[[nodiscard]] ERuntimeStatus RemoveAgent(FAgentHandle Handle, std::uint64_t Tick) noexcept;
 
 	FRuntimeConfig Config;
 	FRuntimeCapacity Capacity;
@@ -121,6 +126,12 @@ struct FInstanceState
 	RuntimeSupport::TUnique<FRuntimeVisionState> Vision;
 	RuntimeSupport::TShared<FRuntimeBeliefNavigationCatalogState> BeliefNavigation;
 	RuntimeSupport::TUnique<FRuntimeCognitionState> Cognition;
+	RuntimeSupport::TShared<FRuntimeConditionBundleCatalogState> ConditionBundles;
+	RuntimeSupport::TUnique<FRuntimeBlackboardState> Blackboard;
+	FRuntimeBlackboardProjectionState BlackboardProjection;
+	RuntimeSupport::FBuffer<FConditionBundleVisibility> ConditionBundleVisibility;
+	std::uint32_t ConditionBundleVisiblePrefix = 0, ConditionBundleVisibilityCursor = 0;
+	bool bConditionBundleVisibilityFailure = false;
 	RuntimeSupport::FBuffer<FBeliefNavigationVisibility> NavigationVisibility;
 	std::uint32_t NavigationVisiblePrefix = 0, NavigationVisibilityCursor = 0;
 	bool bNavigationVisibilityFailure = false;
@@ -136,6 +147,8 @@ struct FInstanceState
 	FRuntimeHearingSeeds HearingSeeds;
 	FRuntimeVisionSeeds VisionSeeds;
 	FRuntimeCognitionSeeds CognitionSeeds;
+	FRuntimeBlackboardSeeds BlackboardSeeds;
+	std::uint64_t PerceptionInitialNextAgentOrdinal = 1;
 	std::array<FVisionProviderSetup, 4> VisionInitialProviders{};
 	std::uint32_t VisionInitialProviderCount = 0;
 	std::uint32_t PerceptionInitialBudget = 0;

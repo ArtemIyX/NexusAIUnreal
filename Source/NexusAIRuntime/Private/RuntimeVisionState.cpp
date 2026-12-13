@@ -67,9 +67,8 @@ template <class T> bool Charge(std::uint64_t& Total, std::uint64_t Count) noexce
 }
 bool ValidSeeds(FRuntimeVisionSeeds Seeds) noexcept
 {
-	return Seeds.Kernel.NextSequence && Seeds.Kernel.NextSequence != UINT64_MAX && Seeds.Kernel.NextObservation &&
-		   Seeds.Kernel.NextObservation != UINT64_MAX && Seeds.NextProviderIncarnation && Seeds.NextProviderIncarnation != UINT64_MAX &&
-		   Seeds.NextDomainIncarnation && Seeds.NextDomainIncarnation != UINT64_MAX;
+	return Seeds.Kernel.NextSequence && Seeds.Kernel.NextObservation && Seeds.NextProviderIncarnation &&
+		   Seeds.NextDomainIncarnation;
 }
 FProviderLedgerConfig LedgerConfig(const FRuntimeVisionConfig& C) noexcept
 {

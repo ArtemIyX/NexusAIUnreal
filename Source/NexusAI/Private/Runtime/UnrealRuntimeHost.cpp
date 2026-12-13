@@ -414,6 +414,34 @@ ERuntimeStatus FUnrealRuntimeHost::TryExtractAdmissionControl(FAdmissionControlR
 	return Current->Loop.TryExtractAdmissionControl(Out);
 }
 
+ERuntimeStatus FUnrealRuntimeHost::AcquireConditionBundlePublisher(FConditionBundlePublisher& Out) noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	const FUnrealHostGate Loop(Current->LoopGate);
+	if (!Loop.Held()) { return ERuntimeStatus::Busy; }
+	return Current->Loop.AcquireConditionBundlePublisher(Out);
+}
+ERuntimeStatus FUnrealRuntimeHost::CopyConditionBundleRevision(std::uint32_t Index, std::span<std::byte> Bytes, ConditionVM::FConditionBundleKey& OutKey, std::size_t& OutWritten) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopyConditionBundleRevision(Index, Bytes, OutKey, OutWritten);
+}
+ERuntimeStatus FUnrealRuntimeHost::CopyConditionBundleVisibility(std::span<FConditionBundleVisibility> Values, std::size_t& OutCount) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopyConditionBundleVisibility(Values, OutCount);
+}
 ERuntimeStatus FUnrealRuntimeHost::AcquireBeliefNavigationPublisher(FBeliefNavigationPublisher& Out) noexcept
 {
 	const FUnrealHostGate Control(ControllerGate);

@@ -5,6 +5,35 @@
 
 namespace Nexus::AIRuntime
 {
+ERuntimeStatus FStageContext::PreflightBlackboardSubject(FAgentRegistration Registration, FAgentLogicalKey& OutProposed, std::uint32_t& OutSlot) const noexcept
+{
+	for (const auto& Agent : State.Agents)
+	{
+		if (Agent.bOccupied && Agent.Key.Source == Registration.Source && Agent.Key.Id == Registration.LogicalId)
+		{
+			OutProposed = Agent.Key; return ERuntimeStatus::DuplicateAgent;
+		}
+	}
+	std::size_t Slot = 0; const auto Status = State.FindAgentSlot(Registration, Slot);
+	if (Status != ERuntimeStatus::Ready) { return Status; }
+	OutProposed = {Registration.Source, Registration.LogicalId, State.NextAgentOrdinal}; OutSlot = static_cast<std::uint32_t>(Slot);
+	return ERuntimeStatus::Ready;
+}
+void FStageContext::CommitBlackboardSubject(std::uint32_t Slot, FAgentRegistration Registration, FAgentLogicalKey& Out) noexcept
+{
+	FAgentRegistrationResult Result; State.CommitAgent(Slot, Registration, false, Result); State.Agents[Slot].bConnectionOwned = true; Out = Result.Key;
+}
+ERuntimeStatus FStageContext::ValidateBlackboardSubject(FAgentLogicalKey Key) const noexcept
+{
+	std::size_t Index = 0; return State.FindAgentLogicalKey(Key, Index);
+}
+ERuntimeStatus FStageContext::RemoveBlackboardSubject(FAgentLogicalKey Key) noexcept
+{
+	std::size_t Index = 0; const auto Status = State.FindAgentLogicalKey(Key, Index);
+	if (Status != ERuntimeStatus::Ready) { return Status; }
+	State.RemoveAgentAt(Index, CurrentTick); return ERuntimeStatus::Ready;
+}
+
 std::size_t FInstanceState::FindStage(std::uint64_t Id) const noexcept
 {
 	for (std::size_t Index = 0; Index < StageCount; ++Index)

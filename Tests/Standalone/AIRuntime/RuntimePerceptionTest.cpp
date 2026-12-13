@@ -489,7 +489,7 @@ bool PerceptionLifecycle()
 		{
 			case 0: Invalid.Stimulus.NextFramePin = 0; break;
 			case 1: Invalid.Hearing.NextListener = 1; break;
-			case 2: Invalid.Hearing.NextResult = UINT64_MAX; break;
+			case 2: Invalid.Hearing.NextResult = 0; break;
 			case 3: Invalid.Config.RateNumerator = 71; break;
 			case 4: Invalid.Config.Hearing.Categories[0].MaxRangeM = 999; break;
 		}

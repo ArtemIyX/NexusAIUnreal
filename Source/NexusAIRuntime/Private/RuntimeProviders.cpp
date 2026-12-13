@@ -167,7 +167,7 @@ EProviderStatus FProviderLedger::Measure(const FProviderLedgerConfig& Config, FP
 }
 EProviderStatus FProviderLedger::Prepare(const FProviderLedgerConfig& Config, std::uint64_t InitialIncarnation) noexcept
 {
-	if (InitialIncarnation != 0 && (InitialIncarnation < NextIncarnation || InitialIncarnation == UINT64_MAX)) { return EProviderStatus::Invalid; }
+	if (InitialIncarnation != 0 && InitialIncarnation < NextIncarnation) { return EProviderStatus::Invalid; }
 	if (State && State->Outstanding()) { return EProviderStatus::Busy; }
 	FProviderCapacity Capacity;
 	const auto Status = Measure(Config, Capacity);

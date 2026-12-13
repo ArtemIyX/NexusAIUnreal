@@ -57,8 +57,7 @@ EVisionStatus FVision::SetInitialIdentitySeeds(FVisionIdentitySeeds Seeds) noexc
 		return EVisionStatus::NotPrepared;
 	}
 	if (Storage->LastFrame != 0 || !Storage->IsDrained() || Storage->ActiveCount() != 0 || !Seeds.NextSequence || !Seeds.NextObservation ||
-		Seeds.NextSequence == UINT64_MAX || Seeds.NextObservation == UINT64_MAX || Seeds.NextSequence < NextSequence ||
-		Seeds.NextObservation < NextObservation)
+		Seeds.NextSequence < NextSequence || Seeds.NextObservation < NextObservation)
 	{
 		return EVisionStatus::InvalidInput;
 	}

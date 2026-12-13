@@ -3,6 +3,10 @@
 
 namespace Nexus::AIRuntime
 {
+ERuntimeStatus FBlackboardAdapterStage::Execute(FStageContext& Context) noexcept
+{
+	return Context.State.Blackboard->Execute(Context);
+}
 ERuntimeStatus FStimulusAdapterStage::Execute(FStageContext& Context) noexcept
 {
 	return Context.State.Stimulus->Execute(Context);

@@ -11,6 +11,8 @@
 #include "AIRuntime/RuntimeBeliefNavigationCatalog.h"
 #include "AIRuntime/RuntimeAttention.h"
 #include "AIRuntime/RuntimeBeliefs.h"
+#include "AIRuntime/RuntimeConditionBundleCatalog.h"
+#include "AIRuntime/RuntimeBlackboardBindings.h"
 
 #include <cstdint>
 
@@ -39,8 +41,35 @@ struct FRuntimeConfig
 	FRuntimeBeliefNavigationCatalogConfig BeliefNavigation;
 	FRuntimeAttentionConfig Attention;
 	FRuntimeBeliefsConfig Beliefs;
+	FRuntimeBlackboardConfig Blackboard;
+	FRuntimeConditionBundleCatalogConfig ConditionBundles;
+	FRuntimeBlackboardBindingsLease BlackboardBindings;
 
-	bool operator==(const FRuntimeConfig&) const = default;
+	bool operator==(const FRuntimeConfig& Other) const noexcept
+	{
+		return MaxAgents == Other.MaxAgents
+			&& MaxStages == Other.MaxStages
+			&& MaxReservedBytes == Other.MaxReservedBytes
+			&& RateNumerator == Other.RateNumerator
+			&& RateDenominator == Other.RateDenominator
+			&& MaxCatchUpSteps == Other.MaxCatchUpSteps
+			&& MaxStageDependencies == Other.MaxStageDependencies
+			&& MaxStageOutputBytes == Other.MaxStageOutputBytes
+			&& StageBudget == Other.StageBudget
+			&& Admission == Other.Admission
+			&& Utility == Other.Utility
+			&& Spatial == Other.Spatial
+			&& Stimulus == Other.Stimulus
+			&& Hearing == Other.Hearing
+			&& Foliage == Other.Foliage
+			&& Vision == Other.Vision
+			&& BeliefNavigation == Other.BeliefNavigation
+			&& Attention == Other.Attention
+			&& Beliefs == Other.Beliefs
+			&& Blackboard == Other.Blackboard
+			&& ConditionBundles == Other.ConditionBundles
+			&& ((!BlackboardBindings && !Other.BlackboardBindings) || (BlackboardBindings && Other.BlackboardBindings && BlackboardBindings->ContentEquals(*Other.BlackboardBindings)));
+	}
 };
 
 // Payload reservations include state, prepared buffers, scheduler and stage-reported storage.
@@ -67,6 +96,7 @@ struct FRuntimeCapacity
 	std::uint64_t VisionBytes = 0;
 	std::uint64_t BeliefNavigationBytes = 0;
 	std::uint64_t CognitionBytes = 0;
+	std::uint64_t ConditionBundleBytes = 0, BlackboardBytes = 0, BlackboardBindingBytes = 0;
 
 	bool operator==(const FRuntimeCapacity&) const = default;
 };

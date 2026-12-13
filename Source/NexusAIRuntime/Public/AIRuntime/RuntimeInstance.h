@@ -72,6 +72,10 @@ public:
 	[[nodiscard]] ERuntimeStatus CopyPerceptionSceneVisibility(FRuntimeOwner Owner, std::span<FFoliageSceneVisibility> Values, std::size_t& OutCount) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyPerceptionVisionDispatch(FRuntimeOwner Owner, std::uint32_t Index, std::span<std::byte> Bytes,
 		FVisionDispatchRecord& Out, std::size_t& OutWritten) const noexcept;
+	[[nodiscard]] ERuntimeStatus AcquireConditionBundlePublisher(FRuntimeOwner Owner, FConditionBundlePublisher& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus CopyConditionBundleRevision(FRuntimeOwner Owner, std::uint32_t Index, std::span<std::byte> Bytes,
+		ConditionVM::FConditionBundleKey& OutKey, std::size_t& OutWritten) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopyConditionBundleVisibility(FRuntimeOwner Owner, std::span<FConditionBundleVisibility> Values, std::size_t& OutCount) const noexcept;
 	[[nodiscard]] ERuntimeStatus AcquireBeliefNavigationPublisher(FRuntimeOwner Owner, FBeliefNavigationPublisher& Out) noexcept;
 	[[nodiscard]] ERuntimeStatus CopyPerceptionNavigationRevision(FRuntimeOwner Owner, std::uint32_t Index, std::span<std::byte> Bytes,
 		Beliefs::FBeliefNavigationKey& OutKey, std::size_t& OutWritten) const noexcept;
@@ -82,7 +86,8 @@ public:
 		std::span<const FAdmissionReplayRecord> Records, std::span<const FAdmissionControlRecord> Controls,
 		std::span<const FPerceptionReplayScene> Scenes = {}, std::span<const FFoliageSceneVisibility> Visibility = {},
 		std::span<const FVisionReplayDispatch> Dispatches = {},
-		std::span<const FPerceptionReplayNavigation> Navigation = {}, std::span<const FBeliefNavigationVisibility> NavigationVisibility = {}) noexcept;
+		std::span<const FPerceptionReplayNavigation> Navigation = {}, std::span<const FBeliefNavigationVisibility> NavigationVisibility = {},
+		std::span<const FPerceptionReplayConditionBundle> ConditionBundles = {}, std::span<const FConditionBundleVisibility> ConditionVisibility = {}) noexcept;
 	[[nodiscard]] ERuntimeStatus BeginUtilityRecording(FRuntimeOwner Owner) noexcept;
 	[[nodiscard]] ERuntimeStatus ReadUtilityReplaySetup(FRuntimeOwner Owner, FUtilityReplaySetup& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyUtilityCatalogVisibility(FRuntimeOwner Owner, std::span<FUtilityCatalogVisibility> Out, std::size_t& OutCount) const noexcept;
@@ -175,6 +180,7 @@ private:
 	FRuntimeHearingSeeds SavedHearingSeeds;
 	FRuntimeVisionSeeds SavedVisionSeeds;
 	FRuntimeCognitionSeeds SavedCognitionSeeds;
+	FRuntimeBlackboardSeeds SavedBlackboardSeeds;
 	std::uint64_t SavedNextSpatialTileIncarnation = 1;
 	std::uint64_t SavedNextSpatialProviderIncarnation = 1;
 	std::uint64_t SavedNextSpatialPinOrdinal = 1;

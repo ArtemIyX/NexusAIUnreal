@@ -75,6 +75,8 @@ ERuntimeStatus FRuntimeUtilityState::ApplyCommands(FInstanceState& State, FStage
 			Utility::FUtilityAgentKernel Candidate;
 			Reply.Detail = Candidate.Prepare(Profile, Command.Bindings);
 			if (Reply.Detail) { Reply.Status = ERuntimeStatus::UtilityFailure; continue; }
+			Reply.Detail = ValidateMappedProfile(Registration.Source, Registration.LogicalId, *Profile);
+			if (Reply.Detail) { Reply.Status = ERuntimeStatus::UtilityFailure; continue; }
 			auto& Slot = Slots[Index];
 			Slot.Kernel = std::move(Candidate); Slot.Preferred = Profile; Slot.bFar = Command.bFar;
 			FAgentRegistrationResult Registered;
@@ -96,11 +98,17 @@ ERuntimeStatus FRuntimeUtilityState::ApplyCommands(FInstanceState& State, FStage
 		{
 			case EUtilityCommand::Remove:
 			{
-				State.RemoveAgentAt(Index);
+				State.RemoveAgentAt(Index, Context.Tick());
 				break;
 			}
-			case EUtilityCommand::SelectRevision: Slot.Preferred = std::move(Profile); Slot.Kernel.Wake(); break;
-			case EUtilityCommand::SetFacts: Reply.Detail = Slot.Kernel.SetFacts(*Slot.Kernel.SelectInputProfile(Slot.Preferred), Command.Facts, Command.bWake); break;
+			case EUtilityCommand::SelectRevision:
+			{
+				const auto Effective = Slot.Kernel.SelectInputProfile(Profile);
+				Reply.Detail = ValidateMappedProfile(State.Agents[Index].Key.Source, State.Agents[Index].Key.Id, *Effective);
+				if (!Reply.Detail) { Slot.Preferred = std::move(Profile); Slot.Kernel.Wake(); }
+				break;
+			}
+			case EUtilityCommand::SetFacts: Reply.Detail = SetExternalFacts(Index, State.Agents[Index].Key, *Slot.Kernel.SelectInputProfile(Slot.Preferred), Command.Facts, Command.bWake); break;
 			case EUtilityCommand::ReplaceTargets:
 				if (!Request.bHasSnapshot || Request.SnapshotSchema != static_cast<std::uint32_t>(EUtilityWireSchema::Targets))
 				{

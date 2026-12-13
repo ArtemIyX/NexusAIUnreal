@@ -35,7 +35,7 @@ add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${ru
     "${runtime}/Private/RuntimeSpatialQueryProviders.cpp" "${runtime}/Private/RuntimeSpatialQueryCommands.cpp"
     "${runtime}/Private/RuntimeSpatialQueryState.cpp" "${runtime}/Private/RuntimeSpatialQueryInstance.cpp"
     "${runtime}/Private/RuntimeSpatialQueryArtifact.cpp" "${runtime}/Private/RuntimeSpatialExposureCatalogState.cpp"
-    "${runtime}/Private/RuntimeUtilityCommands.cpp" "${runtime}/Private/RuntimeUtilityCapture.cpp"
+    "${runtime}/Private/RuntimeUtilityCommands.cpp" "${runtime}/Private/RuntimeUtilityCapture.cpp" "${runtime}/Private/RuntimeUtilityMappings.cpp"
     "${runtime}/Private/UtilityClientSession.cpp" "${runtime}/Private/UtilityClientCommands.cpp"
     "${runtime}/Private/UtilityClientReplies.cpp" "${runtime}/Private/UtilityClientCapture.cpp"
     "${runtime}/Private/RuntimeProviderData.cpp" "${runtime}/Private/RuntimeProviders.cpp"
@@ -44,6 +44,10 @@ add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${ru
     "${runtime}/Private/SpatialClientArtifact.cpp"
     "${runtime}/Private/RuntimeSimulationTime.cpp" "${runtime}/Private/RuntimePerceptionStages.cpp"
     "${runtime}/Private/RuntimePerceptionReplay.cpp"
+    "${runtime}/Private/RuntimeConditionBundleCatalogState.cpp" "${runtime}/Private/RuntimeBlackboardBindings.cpp"
+    "${runtime}/Private/RuntimeBlackboardProjectionState.cpp" "${runtime}/Private/RuntimePerceptionConditions.cpp"
+    "${runtime}/Private/RuntimeBlackboardState.cpp" "${runtime}/Private/RuntimeBlackboardCommands.cpp"
+    "${runtime}/Private/RuntimeBlackboardExecution.cpp" "${runtime}/Private/RuntimeBlackboardProtocol.cpp" "${runtime}/Private/RuntimeBlackboardFrameCodec.cpp"
     "${runtime}/Private/RuntimeStimulusProtocol.cpp" "${runtime}/Private/RuntimeStimulusFrameCodec.cpp"
     "${runtime}/Private/RuntimeStimulusState.cpp" "${runtime}/Private/RuntimeStimulusAdmission.cpp" "${runtime}/Private/RuntimeStimulusAmbient.cpp"
     "${runtime}/Private/RuntimeHearingState.cpp" "${runtime}/Private/RuntimeHearingProtocol.cpp" "${runtime}/Private/RuntimeHearingExecution.cpp"
@@ -74,13 +78,64 @@ nexus_link_hearing(NexusAIRuntime PUBLIC)
 target_link_libraries(NexusAIRuntime PUBLIC NexusFoliage)
 nexus_link_vision(NexusAIRuntime PUBLIC)
 nexus_link_attention(NexusAIRuntime PUBLIC)
-target_link_libraries(NexusAIRuntime PUBLIC NexusBeliefs)
+target_link_libraries(NexusAIRuntime PUBLIC NexusBeliefs NexusBlackboard NexusConditionVM)
 target_compile_features(NexusAIRuntime PUBLIC cxx_std_20)
 target_include_directories(NexusAIRuntime PUBLIC "${runtime}/Public")
 nexus_link_runtime_support(NexusAIRuntime PUBLIC)
 nexus_compile_without_exceptions(NexusAIRuntime)
+if(MSVC)
+    target_compile_options(NexusAIRuntime PRIVATE /fp:strict)
+else()
+    target_compile_options(NexusAIRuntime PRIVATE -fno-fast-math -ffp-contract=off)
+endif()
 
 if(BUILD_TESTING)
+    add_executable(RuntimeBlackboardPerceptionTest RuntimeBlackboardPerceptionTest.cpp ../Utility/UtilityProfileFixture.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeBlackboardPerceptionTest PRIVATE NexusAIRuntime NexusScheduler Threads::Threads)
+    target_include_directories(RuntimeBlackboardPerceptionTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeBlackboardPerceptionTest)
+    foreach(blackboard_perception_case pipeline replay)
+        add_test(NAME RuntimeBlackboardPerception_${blackboard_perception_case} COMMAND RuntimeBlackboardPerceptionTest ${blackboard_perception_case})
+        set_tests_properties(RuntimeBlackboardPerception_${blackboard_perception_case} PROPERTIES TIMEOUT 90)
+    endforeach()
+    add_executable(RuntimeSeedContinuityTest RuntimeSeedContinuityTest.cpp)
+    target_link_libraries(RuntimeSeedContinuityTest PRIVATE NexusAIRuntime NexusScheduler Threads::Threads)
+    target_include_directories(RuntimeSeedContinuityTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeSeedContinuityTest)
+    foreach(seed_continuity_case hearing cognition vision intake provider replay)
+        add_test(NAME RuntimeSeedContinuity_${seed_continuity_case} COMMAND RuntimeSeedContinuityTest ${seed_continuity_case})
+        set_tests_properties(RuntimeSeedContinuity_${seed_continuity_case} PROPERTIES TIMEOUT 30)
+    endforeach()
+    add_executable(RuntimeBlackboardIntegrationTest RuntimeBlackboardIntegrationTest.cpp ../Utility/UtilityProfileFixture.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeBlackboardIntegrationTest PRIVATE NexusAIRuntime NexusScheduler Threads::Threads)
+    target_include_directories(RuntimeBlackboardIntegrationTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeBlackboardIntegrationTest)
+    foreach(blackboard_integration_case config catalog mapping floating)
+        add_test(NAME RuntimeBlackboardIntegration_${blackboard_integration_case} COMMAND RuntimeBlackboardIntegrationTest ${blackboard_integration_case})
+        set_tests_properties(RuntimeBlackboardIntegration_${blackboard_integration_case} PROPERTIES TIMEOUT 30)
+    endforeach()
+    add_executable(RuntimeConditionBundleHostTest RuntimeConditionBundleHostTest.cpp)
+    target_link_libraries(RuntimeConditionBundleHostTest PRIVATE NexusAIRuntime Threads::Threads)
+    nexus_compile_without_exceptions(RuntimeConditionBundleHostTest)
+    foreach(condition_host_case session loop native)
+        add_test(NAME RuntimeConditionBundleHost_${condition_host_case} COMMAND RuntimeConditionBundleHostTest ${condition_host_case})
+        set_tests_properties(RuntimeConditionBundleHost_${condition_host_case} PROPERTIES TIMEOUT 30)
+    endforeach()
+    add_executable(RuntimeBlackboardTest RuntimeBlackboardTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeBlackboardTest PRIVATE NexusAIRuntime NexusScheduler Threads::Threads)
+    target_include_directories(RuntimeBlackboardTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeBlackboardTest)
+    foreach(blackboard_case preparation lifecycle writes revisions evaluation hot)
+        add_test(NAME RuntimeBlackboard_${blackboard_case} COMMAND RuntimeBlackboardTest ${blackboard_case})
+        set_tests_properties(RuntimeBlackboard_${blackboard_case} PROPERTIES TIMEOUT 30)
+    endforeach()
+    add_executable(RuntimeBlackboardCodecTest RuntimeBlackboardCodecTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeBlackboardCodecTest PRIVATE NexusAIRuntime Threads::Threads)
+    nexus_compile_without_exceptions(RuntimeBlackboardCodecTest)
+    foreach(blackboard_codec_case commands replies frames aliases limits allocations)
+        add_test(NAME RuntimeBlackboardCodec_${blackboard_codec_case} COMMAND RuntimeBlackboardCodecTest ${blackboard_codec_case})
+        set_tests_properties(RuntimeBlackboardCodec_${blackboard_codec_case} PROPERTIES TIMEOUT 30)
+    endforeach()
     add_executable(RuntimeAttentionTest RuntimeAttentionTest.cpp ../AITransport/TransportAllocationProbe.cpp)
     target_link_libraries(RuntimeAttentionTest PRIVATE NexusAIRuntime Threads::Threads)
     target_include_directories(RuntimeAttentionTest PRIVATE "${runtime}/Private")

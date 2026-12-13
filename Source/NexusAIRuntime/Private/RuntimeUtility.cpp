@@ -108,6 +108,8 @@ ERuntimeStatus FRuntimeUtilityState::Measure(const FRuntimeConfig& Config, std::
 	{
 		return ERuntimeStatus::CapacityExceeded;
 	}
+	if (Config.Blackboard.bEnabled && Config.BlackboardBindings && Config.BlackboardBindings->HasUtilityMappings()
+		&& !Add(Config.BlackboardBindings->GetTemplates().size(), sizeof(FRuntimeUtilityMappedSlot))) { return ERuntimeStatus::CapacityExceeded; }
 	std::uint64_t CaptureBytes = 0;
 	const auto CaptureReady = FRuntimeUtilityCaptureState::Measure(Config.Utility.Capture, Budget - Total, CaptureBytes);
 	if (CaptureReady != ERuntimeStatus::Ready) { return CaptureReady; }
@@ -137,6 +139,11 @@ ERuntimeStatus FRuntimeUtilityState::Prepare(const FRuntimeConfig& Config, std::
 		const auto CaptureReady = Captures->Prepare(Config.Utility.Capture);
 		if (CaptureReady != ERuntimeStatus::Ready) { return CaptureReady; }
 	}
+	if (Config.Blackboard.bEnabled && Config.BlackboardBindings && Config.BlackboardBindings->HasUtilityMappings())
+	{
+		Bindings = Config.BlackboardBindings.get();
+		if (!MappedSlots.TryResize(Bindings->GetTemplates().size())) { return ERuntimeStatus::AllocationFailure; }
+	}
 	const std::size_t Count = static_cast<std::size_t>(Config.MaxAgents);
 	if (Count != 0 && (!Slots.TryResize(Count) || !Indices.TryResize(Count) || !Requests.TryResize(Count)
 		|| !Decisions.TryResize(Count)
@@ -154,6 +161,7 @@ void FRuntimeUtilityState::Remove(std::size_t Index) noexcept
 {
 	if (Captures) { Captures->Remove(Index); }
 	Slots[Index] = FRuntimeUtilitySlot{};
+	for (auto& Cache : MappedSlots) { if (Cache.Slot == Index) { Cache = {}; } }
 }
 
 ERuntimeStatus FRuntimeUtilityState::Execute(FInstanceState& State, std::uint64_t Tick) noexcept
@@ -216,6 +224,8 @@ ERuntimeStatus FRuntimeUtilityState::Execute(FInstanceState& State, std::uint64_
 			continue;
 		}
 		++Frame.Admitted;
+		const auto MappingError = MappedError(Index, State.Agents[Index].Key);
+		if (MappingError) { Slot.LastError = MappingError; ++Frame.Failures; Slot.FirstEligible = Due; continue; }
 		Utility::FUtilityRuntimeResult Result;
 		const std::size_t CaptureIndex = Captures ? Captures->Pending(Index) : FRuntimeUtilityCaptureState::NotFound;
 		Slot.LastError = Slot.Kernel.Evaluate(Evaluator, Slot.Preferred, Tick, State.Agents[Index].Key.Incarnation ^ Tick,
@@ -254,6 +264,7 @@ ERuntimeStatus FUtilityAdapterStage::Execute(FStageContext& Context) noexcept
 {
 	const ERuntimeStatus Applied = Context.State.Utility->ApplyCommands(Context.State, Context);
 	if (Applied != ERuntimeStatus::Ready) { return Applied; }
+	Context.State.Utility->ApplyMappedFacts(Context.State, Context.Tick());
 	const ERuntimeStatus Status = Context.State.Utility->Execute(Context.State, Context.Tick());
 	const ERuntimeStatus Completed = Context.State.Utility->CompleteCommands(Context.State, Context);
 	if (Completed != ERuntimeStatus::Ready) { return Completed; }

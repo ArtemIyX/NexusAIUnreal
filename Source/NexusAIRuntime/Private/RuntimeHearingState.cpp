@@ -178,8 +178,8 @@ ERuntimeStatus FRuntimeHearingState::SetSeeds(FRuntimeHearingSeeds Seeds) noexce
 	{
 		return ERuntimeStatus::NotPrepared;
 	}
-	if (!Data->bPristine || !Seeds.NextListener || !Seeds.NextResult || Seeds.NextListener == UINT64_MAX ||
-		Seeds.NextResult == UINT64_MAX || Seeds.NextListener < Data->Seeds.NextListener || Seeds.NextResult < Data->Seeds.NextResult)
+	if (!Data->bPristine || !Seeds.NextListener || !Seeds.NextResult ||
+		Seeds.NextListener < Data->Seeds.NextListener || Seeds.NextResult < Data->Seeds.NextResult)
 	{
 		return ERuntimeStatus::InvalidConfiguration;
 	}

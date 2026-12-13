@@ -1,5 +1,8 @@
 #pragma once
 
+#include "AIRuntime/RuntimeConditionBundleCatalog.h"
+#include "AIRuntime/RuntimePerceptionReplay.h"
+
 #include "AIRuntime/RuntimeHostLoop.h"
 
 namespace Nexus::AIRuntime
@@ -44,6 +47,9 @@ public:
 	[[nodiscard]] ERuntimeStatus ReadUtilityReplaySetup(FUtilityReplaySetup& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyUtilityCatalogVisibility(std::span<FUtilityCatalogVisibility> Out, std::size_t& OutCount) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyUtilityCatalogRevision(std::uint32_t Index, std::span<std::byte> Bytes, FUtilityRevisionKey& OutKey, std::size_t& OutWritten) const noexcept;
+	[[nodiscard]] ERuntimeStatus AcquireConditionBundlePublisher(FConditionBundlePublisher& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus CopyConditionBundleRevision(std::uint32_t Index, std::span<std::byte> Bytes, ConditionVM::FConditionBundleKey& OutKey, std::size_t& OutWritten) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopyConditionBundleVisibility(std::span<FConditionBundleVisibility> Values, std::size_t& OutCount) const noexcept;
 	[[nodiscard]] ERuntimeStatus AcquireBeliefNavigationPublisher(FBeliefNavigationPublisher& Out) noexcept;
 	[[nodiscard]] ERuntimeStatus CopyPerceptionNavigationRevision(std::uint32_t Index, std::span<std::byte> Bytes, Beliefs::FBeliefNavigationKey& OutKey, std::size_t& OutWritten) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyPerceptionNavigationVisibility(std::span<FBeliefNavigationVisibility> Values, std::size_t& OutCount) const noexcept;

@@ -19,6 +19,7 @@ struct FPreparedGraph
 	FStageRegistration VisionBuiltin;
 	FStageRegistration AttentionBuiltin;
 	FStageRegistration BeliefsBuiltin;
+	FStageRegistration BlackboardBuiltin;
 	std::size_t Count = 0;
 };
 
@@ -34,7 +35,7 @@ struct FPreparedGraph
 	return Stages.size();
 }
 
-std::size_t PerceptionBuiltinEdges(const FRuntimeConfig& Config, std::array<FStageEdge, 5>& Out) noexcept
+std::size_t PerceptionBuiltinEdges(const FRuntimeConfig& Config, std::array<FStageEdge, 7>& Out) noexcept
 {
 	std::size_t Count = 0;
 	if (Config.Hearing.bEnabled) { Out[Count++] = {StimulusStageId, HearingStageId, EStageVisibility::SameTick}; }
@@ -46,6 +47,11 @@ std::size_t PerceptionBuiltinEdges(const FRuntimeConfig& Config, std::array<FSta
 	{
 		Out[Count++] = {HearingStageId, BeliefsStageId, EStageVisibility::SameTick};
 	}
+	if (Config.Blackboard.bEnabled && Config.BlackboardBindings)
+	{
+		if (Config.BlackboardBindings->HasBeliefsProjection()) { Out[Count++] = {BeliefsStageId, BlackboardStageId, EStageVisibility::SameTick}; }
+		if (Config.BlackboardBindings->HasUtilityMappings()) { Out[Count++] = {BlackboardStageId, UtilityStageId, EStageVisibility::SameTick}; }
+	}
 	return Count;
 }
 [[nodiscard]] ERuntimeStatus Graph(const FRuntimeConfig& Config, std::span<const FStageRegistration> Registrations,
@@ -54,7 +60,7 @@ std::size_t PerceptionBuiltinEdges(const FRuntimeConfig& Config, std::array<FSta
 	if (Registrations.size() > FInstanceState::MaxStages) { return ERuntimeStatus::CapacityExceeded; }
 	if (Config.Hearing.bEnabled && !Config.Stimulus.bEnabled) { return ERuntimeStatus::InvalidConfiguration; }
 	const std::uint32_t Builtins = EnabledBuiltinStageCount(Config);
-	std::array<FStageEdge, 5> BuiltinEdges;
+	std::array<FStageEdge, 7> BuiltinEdges;
 	const auto BuiltinEdgeCount = PerceptionBuiltinEdges(Config, BuiltinEdges);
 	if (Config.StageBudget > UINT32_MAX - Builtins) { return ERuntimeStatus::CapacityExceeded; }
 	const std::size_t Count = Registrations.size() + Builtins;
@@ -116,7 +122,12 @@ std::size_t PerceptionBuiltinEdges(const FRuntimeConfig& Config, std::array<FSta
 	if (Config.Beliefs.bEnabled)
 	{
 		Out.BeliefsBuiltin.Definition = {BeliefsStageId, 0, 1, 1, std::numeric_limits<std::int32_t>::max(), EStageWorkClass::Emergency};
-		Out.Sorted[NextBuiltin] = &Out.BeliefsBuiltin;
+		Out.Sorted[NextBuiltin++] = &Out.BeliefsBuiltin;
+	}
+	if (Config.Blackboard.bEnabled)
+	{
+		Out.BlackboardBuiltin.Definition = {BlackboardStageId, 0, 1, 1, std::numeric_limits<std::int32_t>::max(), EStageWorkClass::Emergency};
+		Out.Sorted[NextBuiltin] = &Out.BlackboardBuiltin;
 	}
 	std::sort(Out.Sorted.begin(), Out.Sorted.begin() + Count, [](const auto* Left, const auto* Right)
 	{
@@ -195,7 +206,7 @@ void SchedulerView(const FPreparedGraph& Graph, std::size_t Count,
 		Slices[Index] = {static_cast<std::uint32_t>(Index + 1), Policies[Index].PeriodTicks, Graph.Sorted[Index] == &Graph.Builtin || Graph.Sorted[Index] == &Graph.SpatialBuiltin
 			|| Graph.Sorted[Index] == &Graph.StimulusBuiltin || Graph.Sorted[Index] == &Graph.HearingBuiltin
 			|| Graph.Sorted[Index] == &Graph.VisionBuiltin || Graph.Sorted[Index] == &Graph.AttentionBuiltin
-			|| Graph.Sorted[Index] == &Graph.BeliefsBuiltin, Policies.subspan(Index, 1)};
+			|| Graph.Sorted[Index] == &Graph.BeliefsBuiltin || Graph.Sorted[Index] == &Graph.BlackboardBuiltin, Policies.subspan(Index, 1)};
 	}
 }
 
@@ -249,6 +260,27 @@ ERuntimeStatus FInstanceState::Measure(const FRuntimeConfig& Config, FRuntimeCap
 		if (Vision::FVision::MeasurePreparation(Config.Vision.Profile, Producer) != Vision::EVisionStatus::Ok
 			|| Config.Beliefs.MaxInputBytes < Config.Vision.MaxPublicationBytes || Producer.MaxObservations > Config.Beliefs.VisionInputObservations
 			|| Producer.MaxTransitions > Config.Beliefs.VisionInputTransitions) { return ERuntimeStatus::InvalidConfiguration; }
+	}
+	if (Config.Blackboard.bEnabled)
+	{
+		if (!Config.ConditionBundles.bEnabled || !Config.MaxAgents || Config.MaxStageOutputBytes < Config.Blackboard.MaxOutputBytes) { return ERuntimeStatus::InvalidConfiguration; }
+		if (Config.BlackboardBindings)
+		{
+			if ((Config.BlackboardBindings->HasBeliefsProjection() && !Config.Beliefs.bEnabled)
+				|| (Config.BlackboardBindings->HasUtilityMappings() && !Config.Utility.bEnabled)) { return ERuntimeStatus::InvalidConfiguration; }
+			std::uint64_t TotalProjectionWrites = 0;
+			for (const auto& Template : Config.BlackboardBindings->GetTemplates())
+			{
+				if (Template.Kind != ERuntimeBlackboardBindingKind::BeliefsProjection) { continue; }
+				TotalProjectionWrites += Template.Rows.size(); std::uint64_t SourceProjectionWrites = 0;
+				for (const auto& Other : Config.BlackboardBindings->GetTemplates())
+				{
+					if (Other.Kind == ERuntimeBlackboardBindingKind::BeliefsProjection && Other.Source == Template.Source) { SourceProjectionWrites += Other.Rows.size(); }
+				}
+				if (SourceProjectionWrites > Config.Blackboard.WritesPerSource) { return ERuntimeStatus::InvalidConfiguration; }
+			}
+			if (TotalProjectionWrites > Config.Blackboard.WritesPerTick) { return ERuntimeStatus::InvalidConfiguration; }
+		}
 	}
 	constexpr std::uint64_t MaxBytes = std::numeric_limits<std::ptrdiff_t>::max();
 	if (Config.MaxAgents > std::numeric_limits<std::uint32_t>::max())
@@ -357,6 +389,25 @@ ERuntimeStatus FInstanceState::Measure(const FRuntimeConfig& Config, FRuntimeCap
 	if (CognitionReady != ERuntimeStatus::Ready) { return CognitionReady; }
 	if (Candidate.CognitionBytes > Budget - Total) { return ERuntimeStatus::CapacityExceeded; }
 	Total += Candidate.CognitionBytes;
+	if (Config.ConditionBundles.bEnabled)
+	{
+		FRuntimeConditionBundleCatalogCapacity Catalog;
+		const auto Ready = FRuntimeConditionBundleCatalogState::Measure(Config.ConditionBundles, Catalog);
+		if (Ready != EConditionBundlePublicationStatus::Ready) { return Ready == EConditionBundlePublicationStatus::ByteCapacity ? ERuntimeStatus::CapacityExceeded : ERuntimeStatus::InvalidConfiguration; }
+		if (!Add(1, Catalog.ReservedBytes, Candidate.ConditionBundleBytes)
+			|| !Add(static_cast<std::uint64_t>(Config.ConditionBundles.MaxRevisions) + 1, sizeof(FConditionBundleVisibility), Candidate.ConditionBundleBytes)) { return ERuntimeStatus::CapacityExceeded; }
+	}
+	if (Config.BlackboardBindings && !Add(1, Config.BlackboardBindings->GetRetainedBytes(), Candidate.BlackboardBindingBytes)) { return ERuntimeStatus::CapacityExceeded; }
+	if (Config.Blackboard.bEnabled)
+	{
+		if (!Add(1, RuntimeSupport::SharedAllocationSize<FBlackboardAdapterStage>(), Candidate.RetainedStageBytes)) { return ERuntimeStatus::CapacityExceeded; }
+		std::size_t BlackboardBytes = 0; const auto Ready = FRuntimeBlackboardState::Measure(Config.Blackboard, BlackboardBytes);
+		if (Ready != ERuntimeStatus::Ready) { return Ready; }
+		if (!Add(1, BlackboardBytes, Candidate.BlackboardBytes)) { return ERuntimeStatus::CapacityExceeded; }
+		std::uint64_t ProjectionBytes = 0; const auto ProjectionReady = FRuntimeBlackboardProjectionState::Measure(Config, ProjectionBytes);
+		if (ProjectionReady != ERuntimeStatus::Ready) { return ProjectionReady; }
+		if (!Add(1, ProjectionBytes, Candidate.BlackboardBytes)) { return ERuntimeStatus::CapacityExceeded; }
+	}
 	SchedulerView(Prepared, Prepared.Count, Policies, Slices);
 	const Scheduler::FSchedulerConfigView View{.Slices = std::span{Slices}.first(Prepared.Count),
 		.MaxRequests = static_cast<std::uint32_t>(Config.MaxStages), .Backend = Scheduler::ESchedulerBackend::ScalarFast,
@@ -469,6 +520,23 @@ ERuntimeStatus FInstanceState::PrepareStages(std::span<const FStageRegistration>
 		const auto Ready = Cognition->Prepare(Config.Attention, Config.Beliefs, OwnerIdentity, DirectoryEpoch, Config.RateNumerator, Config.RateDenominator, BeliefNavigation, CognitionSeeds);
 		if (Ready != ERuntimeStatus::Ready) { return Ready; }
 	}
+	if (Config.ConditionBundles.bEnabled)
+	{
+		const auto Ready = FRuntimeConditionBundleCatalogState::Prepare(Config.ConditionBundles, ConditionBundles);
+		if (Ready != EConditionBundlePublicationStatus::Ready) { return Ready == EConditionBundlePublicationStatus::AllocationFailure ? ERuntimeStatus::AllocationFailure : ERuntimeStatus::InvalidConfiguration; }
+		if (!ConditionBundleVisibility.TryReserve(static_cast<std::size_t>(Config.ConditionBundles.MaxRevisions) + 1)) { return ERuntimeStatus::AllocationFailure; }
+	}
+	RuntimeSupport::TShared<IRuntimeStage> BlackboardAdapter;
+	if (Config.Blackboard.bEnabled)
+	{
+		Blackboard = RuntimeSupport::TryMakeUnique<FRuntimeBlackboardState>();
+		BlackboardAdapter = RuntimeSupport::TryMakeShared<FBlackboardAdapterStage>();
+		if (!Blackboard || !BlackboardAdapter) { return ERuntimeStatus::AllocationFailure; }
+		const auto Ready = Blackboard->Prepare(Config.Blackboard, OwnerIdentity, DirectoryEpoch, ConditionBundles, Config.BlackboardBindings, BlackboardSeeds);
+		if (Ready != ERuntimeStatus::Ready) { return Ready; }
+		const auto ProjectionReady = BlackboardProjection.Prepare(Config);
+		if (ProjectionReady != ERuntimeStatus::Ready) { return ProjectionReady; }
+	}
 	StageCount = Prepared.Count;
 	for (std::size_t Index = 0; Index < StageCount; ++Index)
 	{
@@ -479,7 +547,8 @@ ERuntimeStatus FInstanceState::PrepareStages(std::span<const FStageRegistration>
 			: Prepared.Sorted[Index] == &Prepared.HearingBuiltin ? HearingAdapter
 			: Prepared.Sorted[Index] == &Prepared.VisionBuiltin ? VisionAdapter
 			: Prepared.Sorted[Index] == &Prepared.AttentionBuiltin ? AttentionAdapter
-			: Prepared.Sorted[Index] == &Prepared.BeliefsBuiltin ? BeliefsAdapter : Prepared.Sorted[Index]->Stage;
+			: Prepared.Sorted[Index] == &Prepared.BeliefsBuiltin ? BeliefsAdapter
+			: Prepared.Sorted[Index] == &Prepared.BlackboardBuiltin ? BlackboardAdapter : Prepared.Sorted[Index]->Stage;
 		Stages[Index].Observation.Id = Stages[Index].Definition.Id;
 		Order[Index] = Prepared.Order[Index];
 	}
@@ -488,7 +557,7 @@ ERuntimeStatus FInstanceState::PrepareStages(std::span<const FStageRegistration>
 		Edges.resize(Dependencies.size());
 		std::copy(Dependencies.begin(), Dependencies.end(), Edges.begin());
 	}
-	std::array<FStageEdge, 5> BuiltinEdges;
+	std::array<FStageEdge, 7> BuiltinEdges;
 	const auto BuiltinEdgeCount = PerceptionBuiltinEdges(Config, BuiltinEdges);
 	Edges.resize(Dependencies.size() + BuiltinEdgeCount);
 	std::copy_n(BuiltinEdges.begin(), BuiltinEdgeCount, Edges.begin() + Dependencies.size());

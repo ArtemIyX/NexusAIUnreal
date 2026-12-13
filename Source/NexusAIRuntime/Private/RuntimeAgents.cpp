@@ -70,14 +70,24 @@ void FInstanceState::RemoveConnectionAgents(FAgentSourceKey Source, std::uint64_
 	if (Hearing) { Hearing->CloseSource(Source, Tick); }
 	if (Vision) { Vision->CloseSource(Source, Tick); }
 	if (Cognition) { Cognition->CloseSource(Source, Tick); }
+	if (Blackboard) { Blackboard->CloseSource(Source, Tick); }
 	for (std::size_t Index = 0; Index < Agents.size(); ++Index)
 	{
 		auto& Slot = Agents[Index];
 		if (Slot.bOccupied && Slot.bConnectionOwned && Slot.Key.Source == Source)
 		{
-			static_cast<void>(RemoveAgent(FAgentHandle(OwnerIdentity, DirectoryEpoch, static_cast<std::uint32_t>(Index), Slot.Generation)));
+			static_cast<void>(RemoveAgent(FAgentHandle(OwnerIdentity, DirectoryEpoch, static_cast<std::uint32_t>(Index), Slot.Generation), Tick));
 		}
 	}
+}
+
+ERuntimeStatus FInstanceState::FindAgentLogicalKey(FAgentLogicalKey Key, std::size_t& Out) const noexcept
+{
+	for (std::size_t Index = 0; Index < Agents.size(); ++Index)
+	{
+		if (Agents[Index].bOccupied && Agents[Index].Key == Key) { Out = Index; return ERuntimeStatus::Ready; }
+	}
+	return ERuntimeStatus::StaleAgent;
 }
 
 ERuntimeStatus FInstanceState::FindUtility(FAgentHandle Handle, std::size_t& Out) const noexcept
@@ -91,18 +101,19 @@ ERuntimeStatus FInstanceState::FindUtility(FAgentHandle Handle, std::size_t& Out
 	return ERuntimeStatus::Ready;
 }
 
-ERuntimeStatus FInstanceState::RemoveAgent(FAgentHandle Handle) noexcept
+ERuntimeStatus FInstanceState::RemoveAgent(FAgentHandle Handle, std::uint64_t Tick) noexcept
 {
 	std::size_t Index = 0;
 	const ERuntimeStatus Status = FindAgent(Handle, Index);
 	if (Status != ERuntimeStatus::Ready) { return Status; }
-	RemoveAgentAt(Index);
+	RemoveAgentAt(Index, Tick);
 	return ERuntimeStatus::Ready;
 }
 
-void FInstanceState::RemoveAgentAt(std::size_t Index) noexcept
+void FInstanceState::RemoveAgentAt(std::size_t Index, std::uint64_t Tick) noexcept
 {
 	FInstanceAgentSlot& Slot = Agents[Index];
+	if (Blackboard) { Blackboard->OnAgentRemoved(Slot.Key, Tick); }
 	if (Slot.bUtility) { Utility->Remove(Index); }
 	Slot.Key = {};
 	Slot.bOccupied = false;

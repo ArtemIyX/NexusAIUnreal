@@ -152,7 +152,7 @@ bool Preparation()
 	REQUIRE(Tail == C);
 	Tail.CategoryCount = 999;
 	REQUIRE(!(Tail == Tail));
-	REQUIRE(State.SetSeeds({UINT64_MAX, 1}) == ERuntimeStatus::InvalidConfiguration);
+	REQUIRE(State.SetSeeds({0, 1}) == ERuntimeStatus::InvalidConfiguration);
 	Hearing::FHearing Domain;
 	Hearing::FHearingPreparation M;
 	REQUIRE(Hearing::FHearing::MeasurePreparation(C.Domain, {C.Categories.data(), 1}, M) == Hearing::EHearingStatus::Ok);

@@ -76,8 +76,7 @@ template <class T, class F> std::size_t WireSize(F Operation) noexcept
 }
 bool SeedsValid(FRuntimeCognitionSeeds S) noexcept
 {
-	return S.NextAudience && S.NextAudience != UINT64_MAX && S.NextCue && S.NextCue != UINT64_MAX && S.NextVisionEvidence &&
-		   S.NextVisionEvidence != UINT64_MAX;
+	return S.NextAudience && S.NextCue && S.NextVisionEvidence;
 }
 } // namespace RuntimeCognitionPreparation
 bool CognitionProfilesEqual(const FRuntimeAttentionProfile& Left, const FRuntimeAttentionProfile& Right) noexcept

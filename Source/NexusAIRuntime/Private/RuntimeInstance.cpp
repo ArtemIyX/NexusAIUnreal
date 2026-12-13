@@ -1,5 +1,7 @@
 #include "AIRuntime/RuntimeInstance.h"
 #include "RuntimeInstanceState.h"
+#include "NexusRuntimeSupport/ScopedFloatingPointEnvironment.h"
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -79,6 +81,7 @@ ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config, std::span
 	if (State && State->Spatial && State->Spatial->HasExternalReferences()) { return ERuntimeStatus::Busy; }
 	if (State && State->Foliage && !State->Foliage.IsUnique()) { return ERuntimeStatus::Busy; }
 	if (State && State->BeliefNavigation && !State->BeliefNavigation.IsUnique()) { return ERuntimeStatus::Busy; }
+	if (State && State->ConditionBundles && !State->ConditionBundles.IsUnique()) { return ERuntimeStatus::Busy; }
 	FRuntimeCapacity Capacity;
 	const ERuntimeStatus Measured = Measure(Config, Capacity, Stages, Edges);
 	if (Measured != ERuntimeStatus::Ready)
@@ -98,6 +101,7 @@ ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config, std::span
 	Candidate->HearingSeeds = State && State->Hearing ? State->Hearing->GetSeeds() : State ? State->HearingSeeds : SavedHearingSeeds;
 	Candidate->VisionSeeds = State && State->Vision ? State->Vision->GetSeeds() : State ? State->VisionSeeds : SavedVisionSeeds;
 	Candidate->CognitionSeeds = State && State->Cognition ? State->Cognition->GetSeeds() : State ? State->CognitionSeeds : SavedCognitionSeeds;
+	Candidate->BlackboardSeeds = State && State->Blackboard ? State->Blackboard->GetSeeds() : State ? State->BlackboardSeeds : SavedBlackboardSeeds;
 	Candidate->NextAgentOrdinal = State ? State->NextAgentOrdinal : SavedNextAgentOrdinal;
 	Candidate->NextSpatialTileIncarnation = State ? State->NextSpatialTileIncarnation : SavedNextSpatialTileIncarnation;
 	Candidate->NextSpatialProviderIncarnation = State && State->Spatial ? State->Spatial->Ledger.ReadNextIncarnation()
@@ -159,7 +163,7 @@ ERuntimeStatus FRuntimeInstance::Start(FRuntimeOwner& Out) noexcept
 	{
 		return ERuntimeStatus::GenerationExhausted;
 	}
-	if (Lifecycle == ERuntimeLifecycle::Stopped && (State->Stimulus || State->Hearing || State->Vision || State->Cognition || State->Foliage || State->BeliefNavigation))
+	if (Lifecycle == ERuntimeLifecycle::Stopped && (State->Stimulus || State->Hearing || State->Vision || State->Cognition || State->Foliage || State->BeliefNavigation || State->Blackboard || State->ConditionBundles))
 	{
 		return ERuntimeStatus::InvalidTransition;
 	}
@@ -257,6 +261,8 @@ ERuntimeStatus FRuntimeInstance::Advance(FRuntimeOwner Owner, double DeltaSecond
 	{
 		return ERuntimeStatus::StaleOwner;
 	}
+	RuntimeSupport::FScopedFloatingPointEnvironment FloatingPoint;
+	if (FloatingPoint.GetStatus() != RuntimeSupport::EFloatingPointEnvironmentStatus::Ready) { return ERuntimeStatus::FloatingPointEnvironmentFailure; }
 	FRuntimeAdvanceResult Result;
 	FRuntimeClock Candidate = State->Clock;
 	ERuntimeStatus Status = ERuntimeStatus::InvalidTransition;
@@ -265,7 +271,12 @@ ERuntimeStatus FRuntimeInstance::Advance(FRuntimeOwner Owner, double DeltaSecond
 	if (Status == ERuntimeStatus::InvalidTransition) { Status = Candidate.Advance(DeltaSeconds, Result); }
 	if (Status == ERuntimeStatus::Ready)
 	{
-		if (!State->Admission.ReplayRangeValid(Result.EndTick)) { return ERuntimeStatus::InvalidReplay; }
+		if (!State->Admission.ReplayRangeValid(Result.EndTick))
+		{
+			const auto Restored = FloatingPoint.Restore();
+			NEXUS_ENSURE_MSGF(Restored == RuntimeSupport::EFloatingPointEnvironmentStatus::Ready, "Owner floating point environment restoration failed");
+			return Restored == RuntimeSupport::EFloatingPointEnvironmentStatus::Ready ? ERuntimeStatus::InvalidReplay : ERuntimeStatus::FloatingPointEnvironmentFailure;
+		}
 		State->Clock = Candidate;
 		State->RunTicks(Result);
 		if (State->Admission.ReplayStopsAt(Result.EndTick))
@@ -276,7 +287,9 @@ ERuntimeStatus FRuntimeInstance::Advance(FRuntimeOwner Owner, double DeltaSecond
 		if (State->StopStatus != ERuntimeStatus::Ready && Result.FirstFailure == ERuntimeStatus::Ready) { Result.FirstFailure = State->StopStatus; }
 		Out = Result;
 	}
-	return Status;
+	const auto Restored = FloatingPoint.Restore();
+	NEXUS_ENSURE_MSGF(Restored == RuntimeSupport::EFloatingPointEnvironmentStatus::Ready, "Owner floating point environment restoration failed");
+	return Restored == RuntimeSupport::EFloatingPointEnvironmentStatus::Ready ? Status : ERuntimeStatus::FloatingPointEnvironmentFailure;
 }
 
 ERuntimeStatus FRuntimeInstance::StepTicks(FRuntimeOwner Owner, std::uint64_t Count, FRuntimeAdvanceResult& Out) noexcept
@@ -291,12 +304,19 @@ ERuntimeStatus FRuntimeInstance::StepTicks(FRuntimeOwner Owner, std::uint64_t Co
 	{
 		return ERuntimeStatus::StaleOwner;
 	}
+	RuntimeSupport::FScopedFloatingPointEnvironment FloatingPoint;
+	if (FloatingPoint.GetStatus() != RuntimeSupport::EFloatingPointEnvironmentStatus::Ready) { return ERuntimeStatus::FloatingPointEnvironmentFailure; }
 	FRuntimeAdvanceResult Result;
 	FRuntimeClock Candidate = State->Clock;
 	const ERuntimeStatus Status = Candidate.StepTicks(Count, Result);
 	if (Status == ERuntimeStatus::Ready)
 	{
-		if (!State->Admission.ReplayRangeValid(Result.EndTick)) { return ERuntimeStatus::InvalidReplay; }
+		if (!State->Admission.ReplayRangeValid(Result.EndTick))
+		{
+			const auto Restored = FloatingPoint.Restore();
+			NEXUS_ENSURE_MSGF(Restored == RuntimeSupport::EFloatingPointEnvironmentStatus::Ready, "Owner floating point environment restoration failed");
+			return Restored == RuntimeSupport::EFloatingPointEnvironmentStatus::Ready ? ERuntimeStatus::InvalidReplay : ERuntimeStatus::FloatingPointEnvironmentFailure;
+		}
 		State->Clock = Candidate;
 		State->RunTicks(Result);
 		if (State->Admission.ReplayStopsAt(Result.EndTick))
@@ -307,7 +327,9 @@ ERuntimeStatus FRuntimeInstance::StepTicks(FRuntimeOwner Owner, std::uint64_t Co
 		if (State->StopStatus != ERuntimeStatus::Ready && Result.FirstFailure == ERuntimeStatus::Ready) { Result.FirstFailure = State->StopStatus; }
 		Out = Result;
 	}
-	return Status;
+	const auto Restored = FloatingPoint.Restore();
+	NEXUS_ENSURE_MSGF(Restored == RuntimeSupport::EFloatingPointEnvironmentStatus::Ready, "Owner floating point environment restoration failed");
+	return Restored == RuntimeSupport::EFloatingPointEnvironmentStatus::Ready ? Status : ERuntimeStatus::FloatingPointEnvironmentFailure;
 }
 
 ERuntimeStatus FRuntimeInstance::WakeStage(FRuntimeOwner Owner, std::uint64_t Id) noexcept
@@ -420,6 +442,7 @@ ERuntimeStatus FRuntimeInstance::RegisterAgent(FRuntimeOwner Owner, FAgentRegist
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (State->Utility && State->Utility->IsManaged()) { return ERuntimeStatus::InvalidTransition; }
+	if (State->Blackboard && (State->bPerceptionRecording || State->Admission.Observe().bReplay)) { return ERuntimeStatus::InvalidTransition; }
 	std::size_t Index = 0;
 	const ERuntimeStatus Found = State->FindAgentSlot(Registration, Index);
 	if (Found != ERuntimeStatus::Ready) { return Found; }
@@ -432,7 +455,8 @@ ERuntimeStatus FRuntimeInstance::RemoveAgent(FRuntimeOwner Owner, FAgentHandle H
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (State->Utility && State->Utility->IsManaged()) { return ERuntimeStatus::InvalidTransition; }
-	return State->RemoveAgent(Handle);
+	if (State->Blackboard && (State->bPerceptionRecording || State->Admission.Observe().bReplay)) { return ERuntimeStatus::InvalidTransition; }
+	return State->RemoveAgent(Handle, State->Clock.Observe().Tick);
 }
 ERuntimeStatus FRuntimeInstance::ReadAgent(FRuntimeOwner Owner, FAgentHandle Handle, FAgentLogicalKey& Out) const noexcept
 {
@@ -475,6 +499,8 @@ FUtilityServiceStatus FRuntimeInstance::RegisterUtilityAgent(FRuntimeOwner Owner
 	const auto Published = FUtilityCatalogState::BeginPublish(State->Utility->Catalog, Definition.Profile, Transaction);
 	if (Published != EUtilityPublicationStatus::Ready) { return {PublicationStatus(Published)}; }
 	const auto Profile = Transaction.CanonicalProfile();
+	const auto MappingError = State->Utility->ValidateMappedProfile(Registration.Source, Registration.LogicalId, *Profile);
+	if (MappingError) { return {ERuntimeStatus::UtilityFailure, MappingError}; }
 	Utility::FUtilityAgentKernel Candidate;
 	const auto Error = Candidate.Prepare(Profile, Definition.Bindings);
 	if (Error) { return {ERuntimeStatus::UtilityFailure, Error}; }
@@ -504,11 +530,19 @@ FUtilityServiceStatus FRuntimeInstance::SetUtilityPreferredProfile(FRuntimeOwner
 		const auto Published = FUtilityCatalogState::BeginPublish(State->Utility->Catalog, Profile, Transaction);
 		if (Published != EUtilityPublicationStatus::Ready) { return {PublicationStatus(Published)}; }
 		auto Canonical = Transaction.CanonicalProfile();
+		const auto MappingError = State->Utility->ValidateMappedProfile(State->Agents[Index].Key.Source, State->Agents[Index].Key.Id, *Canonical);
+		if (MappingError) { return {ERuntimeStatus::UtilityFailure, MappingError}; }
 		const auto Committed = Transaction.Commit();
 		if (Committed != EUtilityPublicationStatus::Ready) { return {PublicationStatus(Committed)}; }
 		Slot.Preferred = std::move(Canonical);
 	}
-	else { Slot.Preferred.reset(); }
+	else
+	{
+		const auto Effective = Slot.Kernel.SelectInputProfile({});
+		const auto MappingError = State->Utility->ValidateMappedProfile(State->Agents[Index].Key.Source, State->Agents[Index].Key.Id, *Effective);
+		if (MappingError) { return {ERuntimeStatus::UtilityFailure, MappingError}; }
+		Slot.Preferred.reset();
+	}
 	Slot.Kernel.Wake();
 	return {};
 }
@@ -524,7 +558,7 @@ FUtilityServiceStatus FRuntimeInstance::SetUtilityFacts(FRuntimeOwner Owner, FAg
 	if (Found != ERuntimeStatus::Ready) { return {Found}; }
 	auto& Slot = State->Utility->Slots[Index];
 	const auto Profile = Slot.Kernel.SelectInputProfile(Slot.Preferred);
-	const auto Error = Slot.Kernel.SetFacts(*Profile, Facts, bWake);
+	const auto Error = State->Utility->SetExternalFacts(Index, State->Agents[Index].Key, *Profile, Facts, bWake);
 	return Error ? FUtilityServiceStatus{ERuntimeStatus::UtilityFailure, Error} : FUtilityServiceStatus{};
 }
 FUtilityServiceStatus FRuntimeInstance::SetUtilityTargets(FRuntimeOwner Owner, FAgentHandle Handle, std::uint64_t Sequence,
@@ -642,7 +676,7 @@ ERuntimeStatus FRuntimeInstance::BeginUtilityRecording(FRuntimeOwner Owner) noex
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->Utility) { return ERuntimeStatus::UtilityDisabled; }
-	if (State->Config.Stimulus.bEnabled || State->Config.Hearing.bEnabled || State->Config.Vision.bEnabled || State->Config.Attention.bEnabled || State->Config.Beliefs.bEnabled) { return ERuntimeStatus::InvalidReplay; }
+	if (State->Config.Stimulus.bEnabled || State->Config.Hearing.bEnabled || State->Config.Vision.bEnabled || State->Config.Attention.bEnabled || State->Config.Beliefs.bEnabled || State->Config.Blackboard.bEnabled || State->Config.ConditionBundles.bEnabled) { return ERuntimeStatus::InvalidReplay; }
 	auto& Utility = *State->Utility;
 	if (Utility.IsManaged() || State->Clock.Observe().Tick != 0 || State->Config.Admission.TraceRecordsPerStream == 0) { return ERuntimeStatus::InvalidTransition; }
 	for (std::size_t Index = 0; Index < State->Agents.size(); ++Index)
@@ -705,7 +739,7 @@ ERuntimeStatus FRuntimeInstance::PrepareUtilityReplay(FRuntimeOwner Owner, const
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->Utility) { return ERuntimeStatus::UtilityDisabled; }
-	if (State->Config.Stimulus.bEnabled || State->Config.Hearing.bEnabled || State->Config.Vision.bEnabled || State->Config.Attention.bEnabled || State->Config.Beliefs.bEnabled) { return ERuntimeStatus::InvalidReplay; }
+	if (State->Config.Stimulus.bEnabled || State->Config.Hearing.bEnabled || State->Config.Vision.bEnabled || State->Config.Attention.bEnabled || State->Config.Beliefs.bEnabled || State->Config.Blackboard.bEnabled || State->Config.ConditionBundles.bEnabled) { return ERuntimeStatus::InvalidReplay; }
 	auto& Utility = *State->Utility;
 	if (State->Clock.Observe().Tick != 0 || Utility.IsManaged() || State->Admission.Observe().bReplay
 		|| !Utility.Catalog.IsUnique()) { return ERuntimeStatus::InvalidTransition; }
@@ -849,7 +883,7 @@ ERuntimeStatus FRuntimeInstance::PrepareAdmissionReplay(FRuntimeOwner Owner, std
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (State->Clock.Observe().Tick != 0) { return ERuntimeStatus::InvalidTransition; }
-	if (State->Config.Utility.bEnabled || State->Config.Stimulus.bEnabled || State->Config.Hearing.bEnabled || State->Config.Vision.bEnabled || State->Config.Attention.bEnabled || State->Config.Beliefs.bEnabled) { return ERuntimeStatus::InvalidReplay; }
+	if (State->Config.Utility.bEnabled || State->Config.Stimulus.bEnabled || State->Config.Hearing.bEnabled || State->Config.Vision.bEnabled || State->Config.Attention.bEnabled || State->Config.Beliefs.bEnabled || State->Config.Blackboard.bEnabled || State->Config.ConditionBundles.bEnabled) { return ERuntimeStatus::InvalidReplay; }
 	const ERuntimeStatus Status = State->Admission.PrepareReplay(Records, Controls);
 	if (Status != ERuntimeStatus::Ready) { return Status; }
 	State->Admission.StartReplay(*State);
@@ -913,6 +947,7 @@ ERuntimeStatus FRuntimeInstance::Reset() noexcept
 	if (State && State->Spatial && State->Spatial->HasExternalReferences()) { return ERuntimeStatus::Busy; }
 	if (State && State->Foliage && !State->Foliage.IsUnique()) { return ERuntimeStatus::Busy; }
 	if (State && State->BeliefNavigation && !State->BeliefNavigation.IsUnique()) { return ERuntimeStatus::Busy; }
+	if (State && State->ConditionBundles && !State->ConditionBundles.IsUnique()) { return ERuntimeStatus::Busy; }
 	if (State)
 	{
 		SavedNextAgentOrdinal = State->NextAgentOrdinal;
@@ -920,6 +955,7 @@ ERuntimeStatus FRuntimeInstance::Reset() noexcept
 		SavedHearingSeeds = State->Hearing ? State->Hearing->GetSeeds() : State->HearingSeeds;
 		SavedVisionSeeds = State->Vision ? State->Vision->GetSeeds() : State->VisionSeeds;
 		SavedCognitionSeeds = State->Cognition ? State->Cognition->GetSeeds() : State->CognitionSeeds;
+		SavedBlackboardSeeds = State->Blackboard ? State->Blackboard->GetSeeds() : State->BlackboardSeeds;
 		SavedNextSpatialTileIncarnation = State->NextSpatialTileIncarnation;
 		SavedNextSpatialProviderIncarnation = State->Spatial ? State->Spatial->Ledger.ReadNextIncarnation() : State->NextSpatialProviderIncarnation;
 		SavedNextSpatialPinOrdinal = State->Spatial ? State->Spatial->NextPin : State->NextSpatialPinOrdinal;

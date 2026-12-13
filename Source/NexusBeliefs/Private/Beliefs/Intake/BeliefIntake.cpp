@@ -244,7 +244,7 @@ FBeliefIntakeSeeds FBeliefIntake::GetSeeds() const noexcept { return Storage ? S
 EBeliefStatus FBeliefIntake::SetInitialSeeds(FBeliefIntakeSeeds S) noexcept
 {
 	if (!Storage) { return EBeliefStatus::NotPrepared; }
-	if (!IsPristine() || S.NextVisionOrdinal == 0 || S.NextVisionOrdinal == UINT64_MAX) { return EBeliefStatus::InvalidSettings; }
+	if (!IsPristine() || S.NextVisionOrdinal == 0) { return EBeliefStatus::InvalidSettings; }
 	Storage->Seeds = S; return EBeliefStatus::Ok;
 }
 bool FBeliefIntake::IsPristine() const noexcept { return Storage && Storage->Pristine && !Storage->HasUpdated; }

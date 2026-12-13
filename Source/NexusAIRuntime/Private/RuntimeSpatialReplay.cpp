@@ -24,7 +24,7 @@ ERuntimeStatus FRuntimeInstance::PrepareSpatialReplay(FRuntimeOwner Owner, const
 	if (!Guard.bHeld) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->Spatial) { return ERuntimeStatus::SpatialDisabled; }
-	if (State->Config.Stimulus.bEnabled || State->Config.Hearing.bEnabled || State->Config.Vision.bEnabled || State->Config.Attention.bEnabled || State->Config.Beliefs.bEnabled) { return ERuntimeStatus::InvalidReplay; }
+	if (State->Config.Stimulus.bEnabled || State->Config.Hearing.bEnabled || State->Config.Vision.bEnabled || State->Config.Attention.bEnabled || State->Config.Beliefs.bEnabled || State->Config.Blackboard.bEnabled || State->Config.ConditionBundles.bEnabled) { return ERuntimeStatus::InvalidReplay; }
 	auto& Previous = *State->Spatial;
 	if (State->Clock.Observe().Tick != 0 || Previous.IsManaged() || State->Admission.Observe().bReplay
 		|| Previous.HasExternalReferences() || Previous.Setup.Providers != 0) { return ERuntimeStatus::InvalidTransition; }

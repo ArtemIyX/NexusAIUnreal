@@ -5,6 +5,8 @@ public class NexusAIRuntime : ModuleRules
     public NexusAIRuntime(ReadOnlyTargetRules Target) : base(Target)
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+        PrivatePCHHeaderFile = "Private/NexusAIRuntimePch.h";
+        FPSemantics = FPSemanticsMode.Precise;
         CppStandard = CppStandardVersion.Cpp20;
         PrivateDependencyModuleNames.Add("Core");
         PrivateDependencyModuleNames.Add("NexusScheduler");
@@ -18,5 +20,7 @@ public class NexusAIRuntime : ModuleRules
         PublicDependencyModuleNames.Add("NexusVision");
         PublicDependencyModuleNames.Add("NexusAttention");
         PublicDependencyModuleNames.Add("NexusBeliefs");
+        PublicDependencyModuleNames.Add("NexusBlackboard");
+        PublicDependencyModuleNames.Add("NexusConditionVM");
     }
 }

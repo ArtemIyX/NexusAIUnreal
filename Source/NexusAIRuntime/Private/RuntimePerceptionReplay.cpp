@@ -22,24 +22,26 @@ private:
 	std::atomic_flag& Flag;
 	bool bAcquired;
 };
-bool PerceptionSeedsValid(FRuntimeStimulusSeeds Stimulus, FRuntimeHearingSeeds Hearing, FRuntimeVisionSeeds Vision, FRuntimeCognitionSeeds Cognition) noexcept
+bool PerceptionSeedsValid(FRuntimeStimulusSeeds Stimulus, FRuntimeHearingSeeds Hearing, FRuntimeVisionSeeds Vision, FRuntimeCognitionSeeds Cognition, FRuntimeBlackboardSeeds Blackboard, std::uint64_t NextAgentOrdinal) noexcept
 {
-	return Stimulus.NextFramePin != 0 && Stimulus.NextFramePin != UINT64_MAX
-		&& Stimulus.NextAmbientControl != 0 && Stimulus.NextAmbientControl != UINT64_MAX
-		&& Hearing.NextListener != 0 && Hearing.NextListener != UINT64_MAX && Hearing.NextResult != 0 && Hearing.NextResult != UINT64_MAX
-		&& Vision.Kernel.NextSequence != 0 && Vision.Kernel.NextSequence != UINT64_MAX
-		&& Vision.Kernel.NextObservation != 0 && Vision.Kernel.NextObservation != UINT64_MAX
-		&& Vision.NextProviderIncarnation != 0 && Vision.NextProviderIncarnation != UINT64_MAX
-		&& Vision.NextDomainIncarnation != 0 && Vision.NextDomainIncarnation != UINT64_MAX
-		&& Cognition.NextAudience != 0 && Cognition.NextAudience != UINT64_MAX
-		&& Cognition.NextCue != 0 && Cognition.NextCue != UINT64_MAX
-		&& Cognition.NextVisionEvidence != 0 && Cognition.NextVisionEvidence != UINT64_MAX;
+	return Stimulus.NextFramePin != 0
+		&& Stimulus.NextAmbientControl != 0
+		&& Hearing.NextListener != 0 && Hearing.NextResult != 0
+		&& Vision.Kernel.NextSequence != 0
+		&& Vision.Kernel.NextObservation != 0
+		&& Vision.NextProviderIncarnation != 0
+		&& Vision.NextDomainIncarnation != 0
+		&& Cognition.NextAudience != 0
+		&& Cognition.NextCue != 0
+		&& Cognition.NextVisionEvidence != 0
+		&& Blackboard.NextBoard != 0 && NextAgentOrdinal != 0;
 }
 bool PerceptionPristine(const FInstanceState& State) noexcept
 {
+	for (const auto& Agent : State.Agents) { if (Agent.bOccupied) { return false; } }
 	return State.Clock.Observe().Tick == 0 && (!State.Stimulus || State.Stimulus->IsPristine())
 		&& (!State.Hearing || State.Hearing->IsPristine()) && (!State.Vision || State.Vision->IsPristine())
-		&& (!State.Cognition || State.Cognition->IsPristine());
+		&& (!State.Cognition || State.Cognition->IsPristine()) && (!State.Blackboard || State.Blackboard->IsPristine());
 }
 bool PerceptionDescriptorEqual(const FProviderDescriptor& A, const FProviderDescriptor& B) noexcept
 {
@@ -69,6 +71,7 @@ ERuntimeStatus PerceptionSceneStatus(EFoliageSceneStatus Status) noexcept
 bool FPerceptionReplaySetup::operator==(const FPerceptionReplaySetup& Other) const noexcept
 {
 	if (!(Config == Other.Config) || !(Stimulus == Other.Stimulus) || !(Hearing == Other.Hearing) || !(Vision == Other.Vision) || !(Cognition == Other.Cognition) || NavigationManifestCount != Other.NavigationManifestCount
+		|| Blackboard != Other.Blackboard || InitialNextAgentOrdinal != Other.InitialNextAgentOrdinal || ConditionBundleManifestCount != Other.ConditionBundleManifestCount
 		|| VisionProviderCount != Other.VisionProviderCount || VisionProviderCount > VisionProviders.size()
 		|| SceneManifestCount != Other.SceneManifestCount || VisionDispatchCount != Other.VisionDispatchCount) { return false; }
 	for (std::size_t Index = 0; Index < VisionProviderCount; ++Index)
@@ -85,13 +88,14 @@ ERuntimeStatus FRuntimeInstance::BeginPerceptionRecording(FRuntimeOwner Owner) n
 	FPerceptionOperation Guard(Operation);
 	if (!Guard) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
-	if ((!State->Stimulus && !State->Vision && !State->Cognition) || State->Config.Utility.bEnabled || State->Config.Spatial.bEnabled) { return ERuntimeStatus::InvalidReplay; }
+	if ((!State->Stimulus && !State->Vision && !State->Cognition && !State->Blackboard && !State->ConditionBundles) || State->Config.Utility.bEnabled || State->Config.Spatial.bEnabled) { return ERuntimeStatus::InvalidReplay; }
 	if (State->bPerceptionRecording || State->Admission.Observe().bReplay || !PerceptionPristine(*State)
 		|| State->Config.Admission.TraceRecordsPerStream == 0) { return ERuntimeStatus::InvalidTransition; }
 	const auto Stimulus = State->Stimulus ? State->Stimulus->GetSeeds() : State->StimulusSeeds;
 	const auto Hearing = State->Hearing ? State->Hearing->GetSeeds() : State->HearingSeeds;
 	const auto Cognition = State->Cognition ? State->Cognition->GetSeeds() : State->CognitionSeeds;
-	if (!PerceptionSeedsValid(Stimulus,Hearing,State->VisionSeeds,Cognition)) { return ERuntimeStatus::GenerationExhausted; }
+	const auto Blackboard = State->Blackboard ? State->Blackboard->GetSeeds() : State->BlackboardSeeds;
+	if (!PerceptionSeedsValid(Stimulus,Hearing,State->VisionSeeds,Cognition,Blackboard,State->NextAgentOrdinal)) { return ERuntimeStatus::GenerationExhausted; }
 	std::array<FVisionProviderSetup,4> Providers{};
 	const auto Count = State->Vision ? State->Vision->ProviderCount() : 0;
 	if (Count > Providers.size()) { return ERuntimeStatus::InvalidReplay; }
@@ -106,6 +110,7 @@ ERuntimeStatus FRuntimeInstance::BeginPerceptionRecording(FRuntimeOwner Owner) n
 		if (Status!=ERuntimeStatus::Ready) { return Status; }
 	}
 	State->StimulusSeeds=Stimulus; State->HearingSeeds=Hearing; State->CognitionSeeds=Cognition;
+	State->BlackboardSeeds = Blackboard; State->PerceptionInitialNextAgentOrdinal = State->NextAgentOrdinal;
 	State->VisionInitialProviders=Providers; State->VisionInitialProviderCount=Count;
 	State->PerceptionInitialBudget=State->Config.StageBudget;
 	State->bPerceptionRecording=true;
@@ -118,11 +123,13 @@ ERuntimeStatus FRuntimeInstance::ReadPerceptionReplaySetup(FRuntimeOwner Owner, 
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->bPerceptionRecording || Lifecycle != ERuntimeLifecycle::Stopped) { return ERuntimeStatus::InvalidTransition; }
 	const auto VisionStage=State->FindStage(VisionStageId);
-	if (State->bFoliageVisibilityFailure || State->bNavigationVisibilityFailure || (VisionStage!=State->StageCount
+	if (State->bFoliageVisibilityFailure || State->bNavigationVisibilityFailure || State->bConditionBundleVisibilityFailure || (VisionStage!=State->StageCount
 		&& State->Stages[VisionStage].Observation.LastStopStatus==ERuntimeStatus::InvalidReplay)) { return ERuntimeStatus::InvalidReplay; }
 	FPerceptionReplaySetup Candidate;
 	Candidate.Config=State->Config; Candidate.Config.StageBudget=State->PerceptionInitialBudget;
 	Candidate.Stimulus=State->StimulusSeeds; Candidate.Hearing=State->HearingSeeds; Candidate.Vision=State->VisionSeeds;
+	Candidate.Blackboard = State->BlackboardSeeds; Candidate.InitialNextAgentOrdinal = State->PerceptionInitialNextAgentOrdinal;
+	Candidate.ConditionBundleManifestCount = State->ConditionBundles ? State->ConditionBundles->PublishedCount() : 0;
 	Candidate.Cognition=State->CognitionSeeds; Candidate.NavigationManifestCount=State->BeliefNavigation ? State->BeliefNavigation->PublishedCount() : 0;
 	Candidate.VisionProviders=State->VisionInitialProviders; Candidate.VisionProviderCount=State->VisionInitialProviderCount;
 	Candidate.SceneManifestCount=State->Foliage ? State->Foliage->PublishedCount() : 0;
@@ -134,34 +141,40 @@ ERuntimeStatus FRuntimeInstance::PreparePerceptionReplay(FRuntimeOwner Owner, co
 	std::span<const FAdmissionReplayRecord> Records, std::span<const FAdmissionControlRecord> Controls,
 	std::span<const FPerceptionReplayScene> Scenes,std::span<const FFoliageSceneVisibility> Visibility,
 	std::span<const FVisionReplayDispatch> Dispatches, std::span<const FPerceptionReplayNavigation> Navigation,
-	std::span<const FBeliefNavigationVisibility> NavigationVisibility) noexcept
+	std::span<const FBeliefNavigationVisibility> NavigationVisibility, std::span<const FPerceptionReplayConditionBundle> ConditionBundles,
+	std::span<const FConditionBundleVisibility> ConditionVisibility) noexcept
 {
 	FPerceptionOperation Guard(Operation);
 	if (!Guard) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
-	if ((!State->Stimulus && !State->Vision && !State->Cognition) || State->Config.Utility.bEnabled || State->Config.Spatial.bEnabled
-		|| !(Setup.Config==State->Config) || !PerceptionSeedsValid(Setup.Stimulus,Setup.Hearing,Setup.Vision,Setup.Cognition)
+	if ((!State->Stimulus && !State->Vision && !State->Cognition && !State->Blackboard && !State->ConditionBundles) || State->Config.Utility.bEnabled || State->Config.Spatial.bEnabled
+		|| !(Setup.Config==State->Config) || !PerceptionSeedsValid(Setup.Stimulus,Setup.Hearing,Setup.Vision,Setup.Cognition,Setup.Blackboard,Setup.InitialNextAgentOrdinal)
 		|| Setup.VisionProviderCount>Setup.VisionProviders.size() || Setup.VisionProviderCount>State->Config.Vision.MaxProviderLinks
 		|| Setup.SceneManifestCount!=Scenes.size() || Setup.VisionDispatchCount!=Dispatches.size()
 		|| (!State->Vision && (Setup.VisionProviderCount!=0 || !Dispatches.empty()))
 		|| (!State->Foliage && (!Scenes.empty() || !Visibility.empty()))
 		|| Setup.NavigationManifestCount != Navigation.size()
-		|| (!State->BeliefNavigation && (!Navigation.empty() || !NavigationVisibility.empty()))) { return ERuntimeStatus::InvalidReplay; }
+		|| (!State->BeliefNavigation && (!Navigation.empty() || !NavigationVisibility.empty()))
+		|| Setup.ConditionBundleManifestCount != ConditionBundles.size()
+		|| (!State->ConditionBundles && (!ConditionBundles.empty() || !ConditionVisibility.empty()))) { return ERuntimeStatus::InvalidReplay; }
 	if (State->bPerceptionRecording || State->Admission.Observe().bReplay || !PerceptionPristine(*State)
 		|| (State->Vision && State->Vision->ProviderCount()!=0)
 		|| (State->Foliage && (State->Foliage->PublishedCount()!=0 || !State->Foliage.IsUnique()))
-		|| (State->BeliefNavigation && (State->BeliefNavigation->PublishedCount()!=0 || !State->BeliefNavigation.IsUnique()))) { return ERuntimeStatus::InvalidTransition; }
+		|| (State->BeliefNavigation && (State->BeliefNavigation->PublishedCount()!=0 || !State->BeliefNavigation.IsUnique()))
+		|| (State->ConditionBundles && (State->ConditionBundles->PublishedCount()!=0 || !State->ConditionBundles.IsUnique()))) { return ERuntimeStatus::InvalidTransition; }
 	for (const auto& Stream:State->Admission.Streams) { if (Stream.bAttached) { return ERuntimeStatus::InvalidTransition; } }
 	const auto StimulusSeed=State->Stimulus ? State->Stimulus->GetSeeds() : State->StimulusSeeds;
 	const auto HearingSeed=State->Hearing ? State->Hearing->GetSeeds() : State->HearingSeeds;
 	const auto VisionSeed=State->Vision ? State->Vision->GetSeeds() : State->VisionSeeds;
 	const auto CognitionSeed=State->Cognition ? State->Cognition->GetSeeds() : State->CognitionSeeds;
+	const auto BlackboardSeed = State->Blackboard ? State->Blackboard->GetSeeds() : State->BlackboardSeeds;
 	if (Setup.Stimulus.NextFramePin<StimulusSeed.NextFramePin || Setup.Stimulus.NextAmbientControl<StimulusSeed.NextAmbientControl
 		|| Setup.Hearing.NextListener<HearingSeed.NextListener || Setup.Hearing.NextResult<HearingSeed.NextResult
 		|| Setup.Vision.Kernel.NextSequence<VisionSeed.Kernel.NextSequence || Setup.Vision.Kernel.NextObservation<VisionSeed.Kernel.NextObservation
 		|| Setup.Vision.NextProviderIncarnation<VisionSeed.NextProviderIncarnation || Setup.Vision.NextDomainIncarnation<VisionSeed.NextDomainIncarnation
 		|| Setup.Cognition.NextAudience<CognitionSeed.NextAudience || Setup.Cognition.NextCue<CognitionSeed.NextCue
-		|| Setup.Cognition.NextVisionEvidence<CognitionSeed.NextVisionEvidence) { return ERuntimeStatus::InvalidReplay; }
+		|| Setup.Cognition.NextVisionEvidence<CognitionSeed.NextVisionEvidence || Setup.Blackboard.NextBoard < BlackboardSeed.NextBoard
+		|| Setup.InitialNextAgentOrdinal < State->NextAgentOrdinal) { return ERuntimeStatus::InvalidReplay; }
 	const auto Builtins=EnabledBuiltinStageCount(State->Config);
 	std::uint64_t StopTick=UINT64_MAX;
 	for (const auto& Control:Controls)
@@ -214,6 +227,22 @@ ERuntimeStatus FRuntimeInstance::PreparePerceptionReplay(FRuntimeOwner Owner, co
 		const auto& Entry = Navigation[Index];
 		if (!Entry.Key.Id || !Entry.Key.Revision || Entry.Bytes.empty() || Entry.Bytes.size() > State->Config.BeliefNavigation.SnapshotLimits.MaxCanonicalBytes) { return ERuntimeStatus::InvalidReplay; }
 		for (std::size_t Prior = 0; Prior < Index; ++Prior) { if (Navigation[Prior].Key.Revision == Entry.Key.Revision) { return ERuntimeStatus::InvalidReplay; } }
+	}
+	if (ConditionBundles.size() > State->Config.ConditionBundles.MaxRevisions || ConditionVisibility.size() > State->ConditionBundleVisibility.capacity()) { return ERuntimeStatus::InvalidReplay; }
+	LastTick = 0; Prefix = 0;
+	for (const auto& Value : ConditionVisibility)
+	{
+		if (Value.Tick <= LastTick || Value.Tick > StopTick || Value.PublishedPrefix <= Prefix || Value.PublishedPrefix > ConditionBundles.size()) { return ERuntimeStatus::InvalidReplay; }
+		LastTick = Value.Tick; Prefix = Value.PublishedPrefix;
+	}
+	std::uint64_t ConditionBytes = 0;
+	for (std::size_t Index = 0; Index < ConditionBundles.size(); ++Index)
+	{
+		const auto& Entry = ConditionBundles[Index]; ConditionVM::FConditionBundleCapacity Capacity;
+		if (!Entry.Key.Id || !Entry.Key.Revision || ConditionVM::FConditionBundle::MeasureCanonical(Entry.Bytes, State->Config.ConditionBundles.BundleLimits, Capacity).Status != ConditionVM::EConditionBundleStatus::Ready) { return ERuntimeStatus::InvalidReplay; }
+		if (Capacity.ReservedBytes > State->Config.ConditionBundles.MaxRetainedBytes - ConditionBytes) { return ERuntimeStatus::CapacityExceeded; }
+		ConditionBytes += Capacity.ReservedBytes;
+		for (std::size_t Prior = 0; Prior < Index; ++Prior) { if (ConditionBundles[Prior].Key == Entry.Key) { return ERuntimeStatus::InvalidReplay; } }
 	}
 	std::uint64_t LaneBytes=0;
 	for (std::uint32_t Index=0;Index<Setup.VisionProviderCount;++Index)
@@ -270,6 +299,33 @@ ERuntimeStatus FRuntimeInstance::PreparePerceptionReplay(FRuntimeOwner Owner, co
 			if (Published != EBeliefNavigationPublicationStatus::Ready) { return Published == EBeliefNavigationPublicationStatus::ByteCapacity ? ERuntimeStatus::CapacityExceeded : ERuntimeStatus::InvalidReplay; }
 		}
 	}
+	RuntimeSupport::TShared<FRuntimeConditionBundleCatalogState> ConditionCatalog;
+	RuntimeSupport::FBuffer<FConditionBundleVisibility> CandidateConditionVisibility;
+	if (State->ConditionBundles)
+	{
+		const auto Prepared = FRuntimeConditionBundleCatalogState::Prepare(State->Config.ConditionBundles, ConditionCatalog);
+		if (Prepared != EConditionBundlePublicationStatus::Ready) { return Prepared == EConditionBundlePublicationStatus::AllocationFailure ? ERuntimeStatus::AllocationFailure : ERuntimeStatus::InvalidReplay; }
+		if (!CandidateConditionVisibility.TryReserve(State->ConditionBundleVisibility.capacity())) { return ERuntimeStatus::AllocationFailure; }
+		CandidateConditionVisibility.resize(ConditionVisibility.size()); std::copy(ConditionVisibility.begin(), ConditionVisibility.end(), CandidateConditionVisibility.begin());
+		for (const auto& Entry : ConditionBundles)
+		{
+			ConditionVM::FConditionBundleLease Lease;
+			const auto Decoded = ConditionVM::FConditionBundle::Decode(Entry.Bytes, State->Config.ConditionBundles.BundleLimits, Lease);
+			if (Decoded.Status != ConditionVM::EConditionBundleStatus::Ready) { return Decoded.Status == ConditionVM::EConditionBundleStatus::AllocationFailure ? ERuntimeStatus::AllocationFailure : ERuntimeStatus::InvalidReplay; }
+			if (Lease->GetKey() != Entry.Key) { return ERuntimeStatus::InvalidReplay; }
+			auto Publisher = FRuntimeConditionBundleCatalogState::MakePublisher(ConditionCatalog); ConditionVM::FConditionBundleKey Key;
+			const auto Published = Publisher.TryPublish(Lease, Key);
+			if (Published != EConditionBundlePublicationStatus::Ready) { return Published == EConditionBundlePublicationStatus::ByteCapacity ? ERuntimeStatus::CapacityExceeded : ERuntimeStatus::InvalidReplay; }
+		}
+	}
+	RuntimeSupport::TUnique<FRuntimeBlackboardState> Blackboard;
+	if (State->Blackboard)
+	{
+		Blackboard = RuntimeSupport::TryMakeUnique<FRuntimeBlackboardState>();
+		if (!Blackboard) { return ERuntimeStatus::AllocationFailure; }
+		const auto Ready = Blackboard->Prepare(State->Config.Blackboard, State->OwnerIdentity, State->DirectoryEpoch, ConditionCatalog, State->Config.BlackboardBindings, Setup.Blackboard);
+		if (Ready != ERuntimeStatus::Ready) { return Ready; }
+	}
 	RuntimeSupport::TUnique<FRuntimeCognitionState> Cognition;
 	RuntimeSupport::TUnique<FRuntimeStimulusState> Stimulus;
 	RuntimeSupport::TUnique<FRuntimeHearingState> Hearing;
@@ -320,6 +376,9 @@ ERuntimeStatus FRuntimeInstance::PreparePerceptionReplay(FRuntimeOwner Owner, co
 	Status=State->Admission.PrepareReplay(Records,Controls);
 	if (Status!=ERuntimeStatus::Ready) { return Status; }
 	// Destroy the old child before replacing its borrowed catalog anchor.
+	State->Blackboard.reset(); State->ConditionBundles = std::move(ConditionCatalog); State->Blackboard = std::move(Blackboard);
+	State->ConditionBundleVisibility = std::move(CandidateConditionVisibility); State->ConditionBundleVisiblePrefix = 0; State->ConditionBundleVisibilityCursor = 0;
+	State->BlackboardSeeds = Setup.Blackboard; State->NextAgentOrdinal = Setup.InitialNextAgentOrdinal; State->PerceptionInitialNextAgentOrdinal = Setup.InitialNextAgentOrdinal;
 	State->Cognition.reset(); State->BeliefNavigation=std::move(NavigationCatalog); State->Cognition=std::move(Cognition);
 	State->NavigationVisibility=std::move(CandidateNavigationVisibility); State->NavigationVisiblePrefix=0; State->NavigationVisibilityCursor=0;
 	State->Vision.reset(); State->Foliage=std::move(Foliage); State->Vision=std::move(Vision);

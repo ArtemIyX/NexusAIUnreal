@@ -92,6 +92,18 @@ ERuntimeStatus FRuntimeExecutionSession::TryExtractAdmissionControl(FAdmissionCo
 {
 	return Instance ? Instance->TryExtractAdmissionControl(Owner, Out) : ERuntimeStatus::NotPrepared;
 }
+ERuntimeStatus FRuntimeExecutionSession::AcquireConditionBundlePublisher(FConditionBundlePublisher& Out) noexcept
+{
+	return Instance ? Instance->AcquireConditionBundlePublisher(Owner, Out) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::CopyConditionBundleRevision(std::uint32_t Index, std::span<std::byte> Bytes, ConditionVM::FConditionBundleKey& OutKey, std::size_t& OutWritten) const noexcept
+{
+	return Instance ? Instance->CopyConditionBundleRevision(Owner, Index, Bytes, OutKey, OutWritten) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::CopyConditionBundleVisibility(std::span<FConditionBundleVisibility> Values, std::size_t& OutCount) const noexcept
+{
+	return Instance ? Instance->CopyConditionBundleVisibility(Owner, Values, OutCount) : ERuntimeStatus::NotPrepared;
+}
 ERuntimeStatus FRuntimeExecutionSession::AcquireBeliefNavigationPublisher(FBeliefNavigationPublisher& Out) noexcept
 {
 	return Instance ? Instance->AcquireBeliefNavigationPublisher(Owner, Out) : ERuntimeStatus::NotPrepared;

@@ -526,7 +526,7 @@ bool CognitionCombinedReplay()
 			switch (Case)
 			{
 				case 0: Setup.Cognition.NextAudience = 0; break;
-				case 1: Setup.Cognition.NextCue = UINT64_MAX; break;
+				case 1: Setup.Cognition.NextCue = 0; break;
 				case 2: Setup.Cognition.NextVisionEvidence = 0; break;
 				case 3: ++Setup.NavigationManifestCount; break;
 				case 4: Navigation[1].Key.Revision = Navigation[0].Key.Revision; break;
