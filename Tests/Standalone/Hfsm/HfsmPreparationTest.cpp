@@ -2,13 +2,140 @@
 #include "NexusRuntimeSupport/AllocationFailureScope.h"
 #include "../AITransport/TransportAllocationProbe.h"
 #include <limits>
+#include <algorithm>
 using namespace Nexus::HFSM;
 using namespace Nexus::HFSM::Tests;
 namespace Support = Nexus::RuntimeSupport;
 namespace Probe = Nexus::AITransport::Tests::AllocationProbe;
+namespace
+{
+void StateCopy()
+{
+	static_assert(noexcept(std::declval<FHfsmInstance&>().CopyStateFrom(std::declval<const FHfsmInstance&>(), nullptr)));
+	FFixture Fixture;
+	Fixture.Transitions = {{{1, 2, EHfsmTrigger::Event, 1}, {2, 1, EHfsmTrigger::Success}}};
+	auto Definition = Fixture.Definition();
+	Definition.Guards = {};
+	FHfsmProgram Program;
+	Require(Program.Prepare(Definition).Error == EHfsmValidationError::None, "copy fixture program");
+	FHfsmInstance Source, Scratch, TooSmall, Larger, DefaultSource, DefaultDestination;
+	Require(Source.Prepare(2) == EHfsmStatus::Ready && Scratch.Prepare(2) == EHfsmStatus::Ready &&
+		TooSmall.Prepare(1) == EHfsmStatus::Ready && Larger.Prepare(4) == EHfsmStatus::Ready, "copy destinations preallocated");
+	FHost SourceHost, ScratchHost, LargerHost, ReboundHost;
+	Require(FHfsmRuntime::Start(Program, Source, &SourceHost).ActiveLeaf == 1 &&
+		FHfsmRuntime::Step(Source, 0).Status == EHfsmStatus::Waiting && Source.GetParkedEventMask() == 3, "source parked state");
+	const std::array<FHfsmState, 1> FourStates{{{FHfsmLimits::InvalidId, FHfsmLimits::InvalidId, 0, 4}}};
+	const std::array<FHfsmTaskBinding, 4> FourBindings{{{0}, {0}, {0}, {0}}};
+	FHfsmProgram FourProgram;
+	Require(FourProgram.Prepare({FourStates, FourBindings, Fixture.Tasks, {}, {}}).Error == EHfsmValidationError::None, "larger active tail fixture");
+	Require(FHfsmRuntime::Start(FourProgram, Larger, &LargerHost).ActiveLeaf == 0 &&
+		FHfsmRuntime::Step(Larger, 0).Status == EHfsmStatus::Waiting &&
+		Larger.GetTaskStatuses()[3] == EHfsmTaskStatus::Waiting, "larger destination populated tail");
+	const std::array<FHfsmState, 1> OneState{{{FHfsmLimits::InvalidId, FHfsmLimits::InvalidId, 0, 1}}};
+	FHfsmProgram OneProgram;
+	FHost SmallHost;
+	Require(OneProgram.Prepare({OneState, std::span{FourBindings}.first(1), Fixture.Tasks, {}, {}}).Error == EHfsmValidationError::None &&
+		FHfsmRuntime::Start(OneProgram, TooSmall, &SmallHost).ActiveLeaf == 0 &&
+		FHfsmRuntime::Step(TooSmall, 0).Status == EHfsmStatus::Waiting, "insufficient-capacity destination remains a live unrelated kernel");
+	const FSaved SmallStatus(TooSmall.GetTaskStatuses()[0]);
+	const FSaved SavedSmallHost(SmallHost);
+	const auto LargerBytes = Larger.GetStorageBytes();
+	const auto* LargerData = Larger.GetTaskStatuses().data();
+	const FSaved SavedSource(Source);
+	const FSaved SavedSourceHost(SourceHost), SavedLargerHost(LargerHost);
+	const FSaved SavedSmall(TooSmall);
+	const auto Attempts = Support::FFallibleAllocation::AllocationAttempts();
+	Probe::Begin();
+	{
+		Support::FAllocationFailureScope Failure(0);
+		Require(TooSmall.CopyStateFrom(Source, &ReboundHost) == EHfsmStatus::InsufficientStorage &&
+			SavedSmall.Matches(TooSmall) && SmallStatus.Matches(TooSmall.GetTaskStatuses()[0]) && SavedSmallHost.Matches(SmallHost) &&
+			SavedSource.Matches(Source), "capacity refusal preserves entire running destination and source");
+		Require(FHfsmRuntime::Step(TooSmall, 2).Status == EHfsmStatus::Waiting && SmallHost.Ticks == 2,
+			"refused copy leaves original kernel host and wake mask usable");
+		Require(DefaultDestination.CopyStateFrom(Source, nullptr) == EHfsmStatus::InsufficientStorage &&
+			DefaultDestination.GetTaskStatuses().empty(), "unprepared destination refuses nonempty source");
+		Require(Scratch.CopyStateFrom(Source, &ScratchHost) == EHfsmStatus::Ready && SavedSource.Matches(Source) &&
+			SavedSourceHost.Matches(SourceHost) && ScratchHost.Enters == 0 && ScratchHost.Ticks == 0 && ScratchHost.Exits == 0,
+			"copy parked source without callbacks or source mutation");
+		Require(Larger.CopyStateFrom(Source, &LargerHost) == EHfsmStatus::Ready && SavedLargerHost.Matches(LargerHost) &&
+			Larger.GetStorageBytes() == LargerBytes && Larger.GetTaskStatuses().data() == LargerData &&
+			Larger.GetTaskStatuses().size() == 4 && Larger.GetTaskStatuses()[2] == EHfsmTaskStatus::Inactive &&
+			Larger.GetTaskStatuses()[3] == EHfsmTaskStatus::Inactive, "larger running destination retains storage and clears spare statuses without exits");
+		Require(Scratch.GetParkedEventMask() == Source.GetParkedEventMask() &&
+			std::ranges::equal(Scratch.GetActivePath(), Source.GetActivePath()) &&
+			std::ranges::equal(Scratch.GetTaskStatuses(), Source.GetTaskStatuses()), "copy path task states and parked mask");
+		Require(FHfsmRuntime::Step(Scratch, 0).Status == EHfsmStatus::Waiting && ScratchHost.Ticks == 0, "parked copy retains early-out");
+		const auto EnterSuccess = FHfsmRuntime::Step(Scratch, 1);
+		Require(EnterSuccess.Transition == 0 && EnterSuccess.ActiveLeaf == 2 &&
+			Scratch.GetTaskStatuses()[1] == EHfsmTaskStatus::Succeeded && ScratchHost.Enters == 1 &&
+			ScratchHost.Exits == 1 && ScratchHost.Ticks == 1 && SavedSourceHost.Matches(SourceHost), "copied program and rebound host drive independent transition");
+		Require(Source.CopyStateFrom(Scratch, &SourceHost) == EHfsmStatus::Ready && SavedSourceHost.Matches(SourceHost), "copyback pending completion without callbacks");
+		const auto Completed = FHfsmRuntime::Step(Source, 0);
+		Require(Completed.Transition == 1 && Completed.CompletingState == 2 && Completed.ActiveLeaf == 1,
+			"copyback retains success completion and transition state");
+		const FSaved HostBeforeSelf(SourceHost);
+		Require(Source.CopyStateFrom(Source, &ReboundHost) == EHfsmStatus::Ready && HostBeforeSelf.Matches(SourceHost), "self-copy rebinds without callbacks");
+		Require(FHfsmRuntime::Step(Source, 1).Transition == 0 && ReboundHost.Enters == 1 &&
+			ReboundHost.Exits == 1 && ReboundHost.Ticks == 1 && HostBeforeSelf.Matches(SourceHost), "self-copy uses replacement host");
+		Require(Larger.CopyStateFrom(DefaultSource, nullptr) == EHfsmStatus::Ready && SavedLargerHost.Matches(LargerHost) &&
+			Larger.GetActivePath().empty() && !Larger.GetParkedEventMask() && Larger.GetStorageBytes() == LargerBytes &&
+			std::ranges::all_of(Larger.GetTaskStatuses(), [](EHfsmTaskStatus Status) { return Status == EHfsmTaskStatus::Inactive; }) &&
+			FHfsmRuntime::Step(Larger, 1).Status == EHfsmStatus::Idle, "default source clears running destination without callbacks or storage loss");
+		Require(DefaultDestination.CopyStateFrom(DefaultSource, nullptr) == EHfsmStatus::Ready &&
+			DefaultDestination.CopyStateFrom(DefaultDestination, nullptr) == EHfsmStatus::Ready, "default and zero-capacity self-copy succeed");
+		Require(FHfsmRuntime::Stop(Source).Status == EHfsmStatus::Idle && FHfsmRuntime::Stop(Scratch).Status == EHfsmStatus::Idle, "copied kernels stop independently");
+		const FSaved StoppedHost(ReboundHost);
+		Require(Larger.CopyStateFrom(Source, &ReboundHost) == EHfsmStatus::Ready && StoppedHost.Matches(ReboundHost) &&
+			Larger.GetActivePath().empty() && !Larger.GetParkedEventMask() &&
+			FHfsmRuntime::Step(Larger, 1).Status == EHfsmStatus::Idle, "stopped prepared state copies as idle");
+		Require(FHfsmRuntime::Start(Program, Source, &SourceHost).Status == EHfsmStatus::Running &&
+			Source.GetTaskStatuses()[0] == EHfsmTaskStatus::Running && !Source.GetParkedEventMask(), "fresh running source");
+		const auto OriginalTicks = SourceHost.Ticks;
+		Require(Scratch.CopyStateFrom(Source, &ScratchHost) == EHfsmStatus::Ready && Scratch.GetTaskStatuses()[0] == EHfsmTaskStatus::Running &&
+			!Scratch.GetParkedEventMask() && FHfsmRuntime::Step(Scratch, 0).Status == EHfsmStatus::Waiting && SourceHost.Ticks == OriginalTicks,
+			"running task copies before first tick and resumes only through new host");
+		Require(FHfsmRuntime::Stop(Source).Status == EHfsmStatus::Idle && FHfsmRuntime::Stop(Scratch).Status == EHfsmStatus::Idle &&
+			FHfsmRuntime::Stop(TooSmall).Status == EHfsmStatus::Idle, "remaining copied and preserved instances stop safely");
+	}
+	Require(Probe::End() == 0 && Support::FFallibleAllocation::AllocationAttempts() == Attempts, "all copy success failure self-copy copyback and continuation paths allocate zero");
+
+	std::array<FHfsmState, FHfsmLimits::MaxDepth> DeepStates;
+	for (FHfsmStateId Index = 0; Index < DeepStates.size(); ++Index)
+	{
+		DeepStates[Index] = {Index ? Index - 1 : FHfsmLimits::InvalidId,
+			Index + 1 == DeepStates.size() ? FHfsmLimits::InvalidId : Index + 1, 0,
+			Index + 1 == DeepStates.size() ? 1u : 0u};
+	}
+	const std::array<FHfsmTaskBinding, 1> DeepBindings{{{0}}};
+	FHfsmProgram DeepProgram;
+	FHfsmInstance DeepSource, DeepCopy;
+	FHost DeepHost, CopyHost;
+	Require(DeepProgram.Prepare({DeepStates, DeepBindings, Fixture.Tasks, {}, {}}).Error == EHfsmValidationError::None &&
+		DeepSource.Prepare(1) == EHfsmStatus::Ready && DeepCopy.Prepare(1) == EHfsmStatus::Ready, "maximum-depth copy fixture");
+	Require(FHfsmRuntime::Start(DeepProgram, DeepSource, &DeepHost).ActiveLeaf == DeepStates.size() - 1 &&
+		FHfsmRuntime::Step(DeepSource, 0).Status == EHfsmStatus::Waiting, "maximum-depth source parked");
+	const FSaved DeepBefore(DeepSource);
+	const FSaved DeepHostBefore(DeepHost);
+	const auto DeepAttempts = Support::FFallibleAllocation::AllocationAttempts();
+	Probe::Begin();
+	{
+		Support::FAllocationFailureScope Failure(0);
+		Require(DeepCopy.CopyStateFrom(DeepSource, &CopyHost) == EHfsmStatus::Ready && DeepBefore.Matches(DeepSource) &&
+			DeepHostBefore.Matches(DeepHost) && DeepCopy.GetActivePath().size() == FHfsmLimits::MaxDepth &&
+			std::ranges::equal(DeepCopy.GetActivePath(), DeepSource.GetActivePath()) && DeepCopy.GetParkedEventMask() == 2, "maximum-depth path and park state copied");
+		Require(FHfsmRuntime::Step(DeepCopy, 1).Status == EHfsmStatus::Waiting && CopyHost.Ticks == 0 &&
+			FHfsmRuntime::Step(DeepCopy, 2).Status == EHfsmStatus::Waiting && CopyHost.Ticks == 1 && DeepHostBefore.Matches(DeepHost),
+			"deep clone preserves wake masks and rebinds callback context");
+		Require(FHfsmRuntime::Stop(DeepCopy).Status == EHfsmStatus::Idle && FHfsmRuntime::Stop(DeepSource).Status == EHfsmStatus::Idle, "deep copy lifecycle cleanup");
+	}
+	Require(Probe::End() == 0 && Support::FFallibleAllocation::AllocationAttempts() == DeepAttempts, "maximum-depth copy and continuation hot zero");
+}
+}
 int main()
 {
 	Require(Probe::Calibrate(), "ordinary and aligned allocation calibration");
+	StateCopy();
 	FFixture Fixture;
 	const auto Definition = Fixture.Definition();
 	FHfsmPreparationCapacity Capacity;

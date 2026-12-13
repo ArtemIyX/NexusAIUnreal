@@ -1,5 +1,7 @@
 #include "Hfsm/HfsmInstance.h"
 
+#include <algorithm>
+
 namespace Nexus::HFSM
 {
 FHfsmInstance::FHfsmInstance() noexcept = default;
@@ -37,6 +39,44 @@ EHfsmStatus FHfsmInstance::Prepare(std::size_t BindingCapacity, std::size_t MaxB
 	bIsParked = false;
 	bHasActiveTransitions = false;
 	Host = nullptr;
+	return EHfsmStatus::Ready;
+}
+EHfsmStatus FHfsmInstance::CopyStateFrom(const FHfsmInstance& Source, void* NewHost) noexcept
+{
+	if (Statuses.size() < Source.Statuses.size() || WakeMasks.size() < Source.WakeMasks.size())
+	{
+		return EHfsmStatus::InsufficientStorage;
+	}
+	if (this == &Source)
+	{
+		Host = NewHost;
+		return EHfsmStatus::Ready;
+	}
+	if (!Source.Statuses.empty())
+	{
+		std::copy(Source.Statuses.begin(), Source.Statuses.end(), Statuses.begin());
+	}
+	if (Statuses.size() > Source.Statuses.size())
+	{
+		std::fill(Statuses.begin() + Source.Statuses.size(), Statuses.end(), EHfsmTaskStatus::Inactive);
+	}
+	if (!Source.WakeMasks.empty())
+	{
+		std::copy(Source.WakeMasks.begin(), Source.WakeMasks.end(), WakeMasks.begin());
+	}
+	if (WakeMasks.size() > Source.WakeMasks.size())
+	{
+		std::fill(WakeMasks.begin() + Source.WakeMasks.size(), WakeMasks.end(), FHfsmEventMask{0});
+	}
+	Program = Source.Program;
+	Host = NewHost;
+	ActivePath = Source.ActivePath;
+	PendingCompletions = Source.PendingCompletions;
+	bHasCompleted = Source.bHasCompleted;
+	PathSize = Source.PathSize;
+	ParkedEvents = Source.ParkedEvents;
+	bIsParked = Source.bIsParked;
+	bHasActiveTransitions = Source.bHasActiveTransitions;
 	return EHfsmStatus::Ready;
 }
 std::size_t FHfsmInstance::GetStorageBytes() const noexcept

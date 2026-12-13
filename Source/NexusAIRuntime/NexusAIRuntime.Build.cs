@@ -22,5 +22,7 @@ public class NexusAIRuntime : ModuleRules
         PublicDependencyModuleNames.Add("NexusBeliefs");
         PublicDependencyModuleNames.Add("NexusBlackboard");
         PublicDependencyModuleNames.Add("NexusConditionVM");
+        PublicDependencyModuleNames.Add("NexusHFSM");
+        PublicDependencyModuleNames.Add("NexusReservations");
     }
 }

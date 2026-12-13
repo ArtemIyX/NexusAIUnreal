@@ -34,6 +34,16 @@ ERuntimeStatus FStageContext::RemoveSubject(FAgentLogicalKey Key) noexcept
 	State.RemoveAgentAt(Index, CurrentTick); return ERuntimeStatus::Ready;
 }
 
+bool FStageContext::IsSourceConnected(FAgentSourceKey Source) const noexcept
+{
+	for (const auto& Stream : State.Admission.Streams)
+	{
+		if (Stream.bAttached && !Stream.bClosed && Stream.Binding.Requester.Id == Source.Id
+			&& Stream.Binding.Requester.Generation == Source.Generation && Stream.Binding.Pair.Generation == Source.Connection) { return true; }
+	}
+	return false;
+}
+
 std::size_t FInstanceState::FindStage(std::uint64_t Id) const noexcept
 {
 	for (std::size_t Index = 0; Index < StageCount; ++Index)

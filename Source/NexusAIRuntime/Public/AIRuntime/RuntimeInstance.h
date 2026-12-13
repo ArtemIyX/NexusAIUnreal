@@ -72,6 +72,11 @@ public:
 	[[nodiscard]] ERuntimeStatus CopyPerceptionSceneVisibility(FRuntimeOwner Owner, std::span<FFoliageSceneVisibility> Values, std::size_t& OutCount) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyPerceptionVisionDispatch(FRuntimeOwner Owner, std::uint32_t Index, std::span<std::byte> Bytes,
 		FVisionDispatchRecord& Out, std::size_t& OutWritten) const noexcept;
+	[[nodiscard]] ERuntimeStatus AcquireHfsmProgramPublisher(FRuntimeOwner Owner, FHfsmProgramPublisher& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus CopyHfsmProgramRevision(FRuntimeOwner Owner, std::uint32_t Index, std::span<std::byte> Bytes,
+		FRuntimeHfsmProgramKey& OutKey, std::size_t& OutWritten) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopyHfsmProgramVisibility(FRuntimeOwner Owner, std::span<FHfsmProgramVisibility> Values, std::size_t& OutCount) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopyActionIntentionJournal(FRuntimeOwner Owner, std::span<FRuntimeActionIntention> Values, std::size_t& OutCount) const noexcept;
 	[[nodiscard]] ERuntimeStatus AcquireConditionBundlePublisher(FRuntimeOwner Owner, FConditionBundlePublisher& Out) noexcept;
 	[[nodiscard]] ERuntimeStatus CopyConditionBundleRevision(FRuntimeOwner Owner, std::uint32_t Index, std::span<std::byte> Bytes,
 		ConditionVM::FConditionBundleKey& OutKey, std::size_t& OutWritten) const noexcept;
@@ -87,7 +92,8 @@ public:
 		std::span<const FPerceptionReplayScene> Scenes = {}, std::span<const FFoliageSceneVisibility> Visibility = {},
 		std::span<const FVisionReplayDispatch> Dispatches = {},
 		std::span<const FPerceptionReplayNavigation> Navigation = {}, std::span<const FBeliefNavigationVisibility> NavigationVisibility = {},
-		std::span<const FPerceptionReplayConditionBundle> ConditionBundles = {}, std::span<const FConditionBundleVisibility> ConditionVisibility = {}) noexcept;
+		std::span<const FPerceptionReplayConditionBundle> ConditionBundles = {}, std::span<const FConditionBundleVisibility> ConditionVisibility = {},
+		std::span<const FPerceptionReplayHfsmProgram> HfsmPrograms = {}, std::span<const FHfsmProgramVisibility> HfsmVisibility = {}) noexcept;
 	[[nodiscard]] ERuntimeStatus BeginUtilityRecording(FRuntimeOwner Owner) noexcept;
 	[[nodiscard]] ERuntimeStatus ReadUtilityReplaySetup(FRuntimeOwner Owner, FUtilityReplaySetup& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyUtilityCatalogVisibility(FRuntimeOwner Owner, std::span<FUtilityCatalogVisibility> Out, std::size_t& OutCount) const noexcept;
@@ -181,6 +187,7 @@ private:
 	FRuntimeVisionSeeds SavedVisionSeeds;
 	FRuntimeCognitionSeeds SavedCognitionSeeds;
 	FRuntimeBlackboardSeeds SavedBlackboardSeeds;
+	FRuntimeActionsSeeds SavedActionsSeeds;
 	std::uint64_t SavedNextSpatialTileIncarnation = 1;
 	std::uint64_t SavedNextSpatialProviderIncarnation = 1;
 	std::uint64_t SavedNextSpatialPinOrdinal = 1;

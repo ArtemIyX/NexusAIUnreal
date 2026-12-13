@@ -284,7 +284,7 @@ void* operator new(const std::size_t Size)
 	void* const Allocation = std::malloc(Size == 0 ? 1 : Size);
 	if (Allocation == nullptr)
 	{
-		throw std::bad_alloc{};
+		std::_Exit(EXIT_FAILURE);
 	}
 	Nexus::Reservations::Tests::FReservationAllocationTest::AllocationCount.fetch_add(1, std::memory_order_relaxed);
 	return Allocation;
@@ -324,13 +324,13 @@ void* operator new(const std::size_t Size, const std::align_val_t Alignment)
 #else
 	if (Bytes > std::numeric_limits<std::size_t>::max() - (Align - 1))
 	{
-		throw std::bad_alloc{};
+		std::_Exit(EXIT_FAILURE);
 	}
 	void* const Allocation = std::aligned_alloc(Align, (Bytes + Align - 1) & ~(Align - 1));
 #endif
 	if (Allocation == nullptr)
 	{
-		throw std::bad_alloc{};
+		std::_Exit(EXIT_FAILURE);
 	}
 	Nexus::Reservations::Tests::FReservationAllocationTest::AllocationCount.fetch_add(1, std::memory_order_relaxed);
 	return Allocation;

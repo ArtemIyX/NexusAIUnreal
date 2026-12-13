@@ -1,3 +1,4 @@
+#include "Hfsm/Data/Structs/HfsmPreparation.h"
 #include "Hfsm/HfsmProgram.h"
 #include "Hfsm/HfsmInstance.h"
 #include "Data/Structs/HfsmStateLookup.h"

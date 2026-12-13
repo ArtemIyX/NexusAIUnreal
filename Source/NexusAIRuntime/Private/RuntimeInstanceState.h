@@ -14,6 +14,8 @@
 #include "RuntimeConditionBundleCatalogState.h"
 #include "RuntimeBlackboardState.h"
 #include "RuntimeBlackboardProjectionState.h"
+#include "RuntimeActionsState.h"
+#include "RuntimeHfsmProgramCatalogState.h"
 #include "AIRuntime/RuntimePerceptionReplay.h"
 #include "RuntimePerceptionStages.h"
 #include "AITransport/EndpointRegistry.h"
@@ -32,14 +34,16 @@ inline std::uint32_t EnabledBuiltinStageCount(const FRuntimeConfig& Config) noex
 {
 	return (Config.Utility.bEnabled ? 1u : 0u) + (Config.Spatial.bEnabled ? 1u : 0u)
 		+ (Config.Stimulus.bEnabled ? 1u : 0u) + (Config.Hearing.bEnabled ? 1u : 0u) + (Config.Vision.bEnabled ? 1u : 0u)
-		+ (Config.Attention.bEnabled ? 1u : 0u) + (Config.Beliefs.bEnabled ? 1u : 0u) + (Config.Blackboard.bEnabled ? 1u : 0u);
+		+ (Config.Attention.bEnabled ? 1u : 0u) + (Config.Beliefs.bEnabled ? 1u : 0u) + (Config.Blackboard.bEnabled ? 1u : 0u)
+		+ (Config.Actions.bHfsmEnabled || Config.Actions.bReservationsEnabled ? 1u : 0u);
 }
 inline bool IsEnabledBuiltinStage(const FRuntimeConfig& Config, std::uint64_t Id) noexcept
 {
 	return (Config.Utility.bEnabled && Id == UtilityStageId) || (Config.Spatial.bEnabled && Id == SpatialStageId)
 		|| (Config.Stimulus.bEnabled && Id == StimulusStageId) || (Config.Hearing.bEnabled && Id == HearingStageId)
 		|| (Config.Vision.bEnabled && Id == VisionStageId) || (Config.Attention.bEnabled && Id == AttentionStageId)
-		|| (Config.Beliefs.bEnabled && Id == BeliefsStageId) || (Config.Blackboard.bEnabled && Id == BlackboardStageId);
+		|| (Config.Beliefs.bEnabled && Id == BeliefsStageId) || (Config.Blackboard.bEnabled && Id == BlackboardStageId)
+		|| ((Config.Actions.bHfsmEnabled || Config.Actions.bReservationsEnabled) && Id == ActionsStageId);
 }
 struct FInstanceAgentSlot
 {
@@ -82,6 +86,7 @@ struct FInstanceState
 	void CaptureFoliageVisibility(std::uint64_t Tick) noexcept;
 	void CaptureBeliefNavigationVisibility(std::uint64_t Tick) noexcept;
 	void CaptureConditionBundleVisibility(std::uint64_t Tick) noexcept;
+	void CaptureHfsmProgramVisibility(std::uint64_t Tick) noexcept;
 	[[nodiscard]] std::size_t FindStage(std::uint64_t Id) const noexcept;
 	[[nodiscard]] std::span<std::byte> PublicationBuffer(std::size_t Index, std::uint8_t Buffer) noexcept;
 	[[nodiscard]] std::span<const std::byte> PublicationBuffer(std::size_t Index, std::uint8_t Buffer) const noexcept;
@@ -129,6 +134,11 @@ struct FInstanceState
 	RuntimeSupport::TShared<FRuntimeConditionBundleCatalogState> ConditionBundles;
 	RuntimeSupport::TUnique<FRuntimeBlackboardState> Blackboard;
 	FRuntimeBlackboardProjectionState BlackboardProjection;
+	RuntimeSupport::TShared<FRuntimeHfsmProgramCatalogState> HfsmPrograms;
+	RuntimeSupport::TUnique<FRuntimeActionsState> Actions;
+	RuntimeSupport::FBuffer<FHfsmProgramVisibility> HfsmProgramVisibility;
+	std::uint32_t HfsmProgramVisiblePrefix = 0, HfsmProgramVisibilityCursor = 0;
+	bool bHfsmProgramVisibilityFailure = false;
 	RuntimeSupport::FBuffer<FConditionBundleVisibility> ConditionBundleVisibility;
 	std::uint32_t ConditionBundleVisiblePrefix = 0, ConditionBundleVisibilityCursor = 0;
 	bool bConditionBundleVisibilityFailure = false;
@@ -148,6 +158,7 @@ struct FInstanceState
 	FRuntimeVisionSeeds VisionSeeds;
 	FRuntimeCognitionSeeds CognitionSeeds;
 	FRuntimeBlackboardSeeds BlackboardSeeds;
+	FRuntimeActionsSeeds ActionsSeeds;
 	std::uint64_t PerceptionInitialNextAgentOrdinal = 1;
 	std::array<FVisionProviderSetup, 4> VisionInitialProviders{};
 	std::uint32_t VisionInitialProviderCount = 0;

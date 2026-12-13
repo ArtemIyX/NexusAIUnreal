@@ -27,6 +27,11 @@ public:
 		std::size_t MaxBytes, FHfsmPreparationCapacity& Out) noexcept;
 	[[nodiscard]] NEXUSHFSM_API EHfsmStatus Prepare(std::size_t BindingCapacity,
 		std::size_t MaxBytes = FHfsmPreparationLimits::DefaultPreparedBytes) noexcept;
+
+	// Copies execution state without callbacks or allocation; the source program and supplied host must outlive the copy.
+	// Insufficient destination storage preserves all state. Self-copy only rebinds Host.
+	[[nodiscard]] NEXUSHFSM_API EHfsmStatus CopyStateFrom(const FHfsmInstance& Source, void* Host) noexcept;
+
 	NEXUSHFSM_API ~FHfsmInstance();
 	FHfsmInstance(const FHfsmInstance&) = delete;
 	FHfsmInstance& operator=(const FHfsmInstance&) = delete;

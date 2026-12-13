@@ -14,6 +14,7 @@ ERuntimeStatus FInstanceState::StopInstance(std::uint64_t Tick, bool bRecordCont
 {
 	if (!bStopArmed) { return StopStatus; }
 	bStopArmed = false;
+	if (Actions) { Actions->BeginShutdown(); }
 	Admission.CloseIngress();
 	if (Utility)
 	{
@@ -27,6 +28,8 @@ ERuntimeStatus FInstanceState::StopInstance(std::uint64_t Tick, bool bRecordCont
 	const auto VisionStop = Vision ? Vision->Shutdown(Tick) : ERuntimeStatus::Ready;
 	if (BeliefNavigation) { BeliefNavigation->Close(); }
 	const auto CognitionStop = Cognition ? Cognition->Shutdown(Tick) : ERuntimeStatus::Ready;
+	const auto ActionsStop = Actions ? Actions->Shutdown(Tick) : ERuntimeStatus::Ready;
+	if (HfsmPrograms) { HfsmPrograms->Close(); }
 	if (ConditionBundles) { ConditionBundles->Close(); }
 	const auto BlackboardStop = Blackboard ? Blackboard->Shutdown(Tick) : ERuntimeStatus::Ready;
 	if (OwnedRegistry) { OwnedRegistry->Shutdown(); bOwnedRegistryStopped = true; }
@@ -36,6 +39,7 @@ ERuntimeStatus FInstanceState::StopInstance(std::uint64_t Tick, bool bRecordCont
 		FInstanceStageSlot& Stage = Stages[Order[Position]];
 		ERuntimeStatus Status = Stage.Stage->StopForInstance();
 		if (Stage.Definition.Id == SpatialStageId && Spatial && Spatial->bDispatchMismatch) { Status = ERuntimeStatus::InvalidReplay; }
+		if (Stage.Definition.Id == ActionsStageId && ActionsStop != ERuntimeStatus::Ready) { Status = ActionsStop; }
 		if (Stage.Definition.Id == BlackboardStageId && BlackboardStop != ERuntimeStatus::Ready) { Status = BlackboardStop; }
 		if (Stage.Definition.Id == VisionStageId && VisionStop != ERuntimeStatus::Ready) { Status = VisionStop; }
 		if ((Stage.Definition.Id == AttentionStageId || Stage.Definition.Id == BeliefsStageId) && CognitionStop != ERuntimeStatus::Ready) { Status = CognitionStop; }

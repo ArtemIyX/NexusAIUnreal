@@ -137,6 +137,7 @@ private:
 	friend class FAttentionAdapterStage;
 	friend class FBeliefsAdapterStage;
 	friend class FBlackboardAdapterStage;
+	friend class FActionsAdapterStage;
 	friend class FRuntimeBlackboardState;
 	friend class FRuntimeActionsState;
 	friend ERuntimeStatus ApplyRuntimeBlackboardProjections(FStageContext&, FRuntimeBlackboardState&, const RuntimeSupport::TShared<const FRuntimeBlackboardBindings>&) noexcept;
@@ -144,6 +145,7 @@ private:
 	void CommitSubject(std::uint32_t Slot, FAgentRegistration Registration, FAgentLogicalKey& Out) noexcept;
 	[[nodiscard]] ERuntimeStatus ValidateSubject(FAgentLogicalKey Key) const noexcept;
 	[[nodiscard]] ERuntimeStatus RemoveSubject(FAgentLogicalKey Key) noexcept;
+	[[nodiscard]] bool IsSourceConnected(FAgentSourceKey Source) const noexcept;
 	FStageContext(FInstanceState& InState, std::size_t InStage, std::uint64_t InTick) noexcept
 		: State(InState), StageIndex(InStage), CurrentTick(InTick) {}
 	FInstanceState& State;

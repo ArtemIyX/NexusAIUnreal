@@ -92,6 +92,22 @@ ERuntimeStatus FRuntimeExecutionSession::TryExtractAdmissionControl(FAdmissionCo
 {
 	return Instance ? Instance->TryExtractAdmissionControl(Owner, Out) : ERuntimeStatus::NotPrepared;
 }
+ERuntimeStatus FRuntimeExecutionSession::AcquireHfsmProgramPublisher(FHfsmProgramPublisher& Out) noexcept
+{
+	return Instance ? Instance->AcquireHfsmProgramPublisher(Owner, Out) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::CopyHfsmProgramRevision(std::uint32_t Index, std::span<std::byte> Bytes, FRuntimeHfsmProgramKey& OutKey, std::size_t& OutWritten) const noexcept
+{
+	return Instance ? Instance->CopyHfsmProgramRevision(Owner, Index, Bytes, OutKey, OutWritten) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::CopyHfsmProgramVisibility(std::span<FHfsmProgramVisibility> Values, std::size_t& OutCount) const noexcept
+{
+	return Instance ? Instance->CopyHfsmProgramVisibility(Owner, Values, OutCount) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::CopyActionIntentionJournal(std::span<FRuntimeActionIntention> Values, std::size_t& OutCount) const noexcept
+{
+	return Instance ? Instance->CopyActionIntentionJournal(Owner, Values, OutCount) : ERuntimeStatus::NotPrepared;
+}
 ERuntimeStatus FRuntimeExecutionSession::AcquireConditionBundlePublisher(FConditionBundlePublisher& Out) noexcept
 {
 	return Instance ? Instance->AcquireConditionBundlePublisher(Owner, Out) : ERuntimeStatus::NotPrepared;

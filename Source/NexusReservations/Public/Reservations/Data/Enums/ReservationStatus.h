@@ -22,5 +22,7 @@ enum class EReservationStatus : std::uint8_t
 	NotInitialized,
 	UnsupportedConfiguration,
 	InsufficientOutput,
+	ByteCapacity,
+	AllocationFailure,
 };
-}
+} // namespace Nexus::Reservations

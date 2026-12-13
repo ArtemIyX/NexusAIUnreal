@@ -9,6 +9,8 @@ get_filename_component(runtime "../../../Source/NexusAIRuntime" ABSOLUTE)
 include(../Scheduler/NexusScheduler.cmake)
 include(../AITransport/NexusAITransport.cmake)
 include(../Utility/NexusUtility.cmake)
+include(../Hfsm/NexusHfsm.cmake)
+include(../Reservations/NexusReservations.cmake)
 include(../Spatial/NexusSpatial.cmake)
 include(../StimulusBus/NexusStimulusBus.cmake)
 include(../Hearing/NexusHearing.cmake)
@@ -43,12 +45,17 @@ add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${ru
     "${runtime}/Private/SpatialClientReplies.cpp" "${runtime}/Private/SpatialClientReadback.cpp"
     "${runtime}/Private/SpatialClientArtifact.cpp"
     "${runtime}/Private/RuntimeSimulationTime.cpp" "${runtime}/Private/RuntimePerceptionStages.cpp"
-    "${runtime}/Private/RuntimePerceptionReplay.cpp"
+    "${runtime}/Private/RuntimePerceptionReplay.cpp" "${runtime}/Private/RuntimePerceptionActions.cpp"
     "${runtime}/Private/RuntimeConditionBundleCatalogState.cpp" "${runtime}/Private/RuntimeBlackboardBindings.cpp"
     "${runtime}/Private/RuntimeBlackboardProjectionState.cpp" "${runtime}/Private/RuntimePerceptionConditions.cpp"
     "${runtime}/Private/RuntimeBlackboardState.cpp" "${runtime}/Private/RuntimeBlackboardCommands.cpp"
     "${runtime}/Private/RuntimeBlackboardExecution.cpp" "${runtime}/Private/RuntimeBlackboardProtocol.cpp" "${runtime}/Private/RuntimeBlackboardFrameCodec.cpp"
     "${runtime}/Private/RuntimeBlackboardGuardAccess.cpp"
+    "${runtime}/Private/RuntimeActionsProtocol.cpp" "${runtime}/Private/RuntimeActionsFrameCodec.cpp"
+    "${runtime}/Private/RuntimeActionsState.cpp" "${runtime}/Private/RuntimeActionsIntentions.cpp"
+    "${runtime}/Private/RuntimeActionsExecution.cpp" "${runtime}/Private/RuntimeActionsCommands.cpp"
+    "${runtime}/Private/RuntimeReservationResources.cpp" "${runtime}/Private/RuntimeHfsmProgramCatalogState.cpp"
+    "${runtime}/Private/RuntimeHfsmProgram.cpp" "${runtime}/Private/RuntimeHfsmProgramCodec.cpp"
     "${runtime}/Private/RuntimeStimulusProtocol.cpp" "${runtime}/Private/RuntimeStimulusFrameCodec.cpp"
     "${runtime}/Private/RuntimeStimulusState.cpp" "${runtime}/Private/RuntimeStimulusAdmission.cpp" "${runtime}/Private/RuntimeStimulusAmbient.cpp"
     "${runtime}/Private/RuntimeHearingState.cpp" "${runtime}/Private/RuntimeHearingProtocol.cpp" "${runtime}/Private/RuntimeHearingExecution.cpp"
@@ -73,6 +80,8 @@ target_link_libraries(NexusAIRuntime PRIVATE Threads::Threads)
 nexus_link_scheduler(NexusAIRuntime PRIVATE)
 nexus_link_ai_transport(NexusAIRuntime PUBLIC)
 nexus_link_utility(NexusAIRuntime PUBLIC)
+nexus_link_hfsm(NexusAIRuntime PUBLIC)
+nexus_link_reservations(NexusAIRuntime PUBLIC)
 nexus_link_spatial(NexusAIRuntime PUBLIC)
 nexus_link_stimulus_bus(NexusAIRuntime PUBLIC)
 nexus_link_hearing(NexusAIRuntime PUBLIC)
@@ -91,6 +100,62 @@ else()
 endif()
 
 if(BUILD_TESTING)
+    add_executable(RuntimeActionsCompletionTest RuntimeActionsCompletionTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeActionsCompletionTest PRIVATE NexusAIRuntime NexusScheduler Threads::Threads)
+    target_include_directories(RuntimeActionsCompletionTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeActionsCompletionTest)
+    foreach(actions_completion_case single fullpool sources)
+        add_test(NAME RuntimeActionsCompletion_${actions_completion_case} COMMAND RuntimeActionsCompletionTest ${actions_completion_case})
+    endforeach()
+    add_executable(RuntimeActionsBudgetTest RuntimeActionsBudgetTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeActionsBudgetTest PRIVATE NexusAIRuntime NexusScheduler Threads::Threads)
+    target_include_directories(RuntimeActionsBudgetTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeActionsBudgetTest)
+    foreach(actions_budget_case fairness budgets unusedguards events)
+        add_test(NAME RuntimeActionsBudget_${actions_budget_case} COMMAND RuntimeActionsBudgetTest ${actions_budget_case})
+    endforeach()
+    add_executable(RuntimeActionsJournalTest RuntimeActionsJournalTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeActionsJournalTest PRIVATE NexusAIRuntime NexusScheduler Threads::Threads)
+    target_include_directories(RuntimeActionsJournalTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeActionsJournalTest)
+    foreach(actions_journal_case journal pressure lifetime hot)
+        add_test(NAME RuntimeActionsJournal_${actions_journal_case} COMMAND RuntimeActionsJournalTest ${actions_journal_case})
+    endforeach()
+    add_executable(RuntimeActionsTest RuntimeActionsTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeActionsTest PRIVATE NexusAIRuntime NexusScheduler Threads::Threads)
+    target_include_directories(RuntimeActionsTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeActionsTest)
+    foreach(actions_case preparation lifecycle pressure identity hot)
+        add_test(NAME RuntimeActions_${actions_case} COMMAND RuntimeActionsTest ${actions_case})
+    endforeach()
+    add_executable(RuntimeHfsmProgramTest RuntimeHfsmProgramTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeHfsmProgramTest PRIVATE NexusAIRuntime Threads::Threads)
+    target_include_directories(RuntimeHfsmProgramTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeHfsmProgramTest)
+    foreach(hfsm_program_case preparation canonical limits faults lifetime callbacks)
+        add_test(NAME RuntimeHfsmProgram_${hfsm_program_case} COMMAND RuntimeHfsmProgramTest ${hfsm_program_case})
+    endforeach()
+    add_executable(RuntimeActionsIntegrationTest RuntimeActionsIntegrationTest.cpp RuntimeActionsIntegrationReplay.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeActionsIntegrationTest PRIVATE NexusAIRuntime NexusScheduler Threads::Threads)
+    target_include_directories(RuntimeActionsIntegrationTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeActionsIntegrationTest)
+    foreach(actions_integration_case config claims guards parity replay)
+        add_test(NAME RuntimeActionsIntegration_${actions_integration_case} COMMAND RuntimeActionsIntegrationTest ${actions_integration_case})
+        set_tests_properties(RuntimeActionsIntegration_${actions_integration_case} PROPERTIES TIMEOUT 90)
+    endforeach()
+    add_executable(RuntimeReservationResourcesTest RuntimeReservationResourcesTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeReservationResourcesTest PRIVATE NexusAIRuntime Threads::Threads)
+    target_include_directories(RuntimeReservationResourcesTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeReservationResourcesTest)
+    foreach(reservation_resources_case resources codec catalog concurrency hot)
+        add_test(NAME RuntimeReservationResources_${reservation_resources_case} COMMAND RuntimeReservationResourcesTest ${reservation_resources_case})
+    endforeach()
+    add_executable(RuntimeActionsCodecTest RuntimeActionsCodecTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeActionsCodecTest PRIVATE NexusAIRuntime Threads::Threads)
+    nexus_compile_without_exceptions(RuntimeActionsCodecTest)
+    foreach(actions_codec_case commands replies frames aliases limits allocations)
+        add_test(NAME RuntimeActionsCodec_${actions_codec_case} COMMAND RuntimeActionsCodecTest ${actions_codec_case})
+    endforeach()
     add_executable(RuntimeTrustedGuardTest RuntimeTrustedGuardTest.cpp ../AITransport/TransportAllocationProbe.cpp)
     target_link_libraries(RuntimeTrustedGuardTest PRIVATE NexusAIRuntime NexusScheduler Threads::Threads)
     target_include_directories(RuntimeTrustedGuardTest PRIVATE "${runtime}/Private")

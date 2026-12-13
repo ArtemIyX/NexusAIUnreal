@@ -13,9 +13,9 @@
 #include "Reservations/Data/Structs/ReservationMaintenanceStats.h"
 
 #include <atomic>
-#include <memory>
+
 #include <span>
-#include <vector>
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 namespace Nexus::Reservations
 {
@@ -28,21 +28,24 @@ public:
 	[[nodiscard]] FReservationRecordRead Read(FReservationResourceIndex Index) const noexcept;
 	[[nodiscard]] FReservationResourceIndex LoadPublished(FReservationResourceIndex Resource) const noexcept;
 	[[nodiscard]] std::span<const FReservationSlot> ReadSlots(FReservationResourceIndex Index) const noexcept;
-	[[nodiscard]] FReservationClock GetClock() const noexcept { return {CurrentTick, Config.MaxGeneration}; }
+	[[nodiscard]] FReservationClock GetClock() const noexcept
+	{
+		return {CurrentTick, Config.MaxGeneration};
+	}
 
 	FReservationConfig Config;
-	std::vector<FReservationKey> Keys;
-	std::vector<FReservationRecord> Records;
-	std::vector<FReservationSlot> Slots;
-	std::unique_ptr<FPublishedIndex[]> Published;
-	std::vector<FReservationWorkerArena> Workers;
-	std::vector<FReservationSlotIndex> ExpiryHeads;
-	std::vector<FReservationExpiryEntry> ExpiryEntries;
-	std::vector<FReservationOwnerBucket> OwnerBuckets;
+	RuntimeSupport::FBuffer<FReservationKey> Keys;
+	RuntimeSupport::FBuffer<FReservationRecord> Records;
+	RuntimeSupport::FBuffer<FReservationSlot> Slots;
+	RuntimeSupport::FBuffer<FPublishedIndex> Published;
+	RuntimeSupport::FBuffer<FReservationWorkerArena> Workers;
+	RuntimeSupport::FBuffer<FReservationSlotIndex> ExpiryHeads;
+	RuntimeSupport::FBuffer<FReservationExpiryEntry> ExpiryEntries;
+	RuntimeSupport::FBuffer<FReservationOwnerBucket> OwnerBuckets;
 	FReservationMaintenanceStats MaintenanceStats;
 	FReservationSlotIndex StableSlotCount = 0;
 	FReservationTick CurrentTick = 0;
 	FReservationPhase Phase = 0;
 	bool bIsWorkerPhase = false;
 };
-}
+} // namespace Nexus::Reservations

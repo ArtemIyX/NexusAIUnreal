@@ -15,7 +15,7 @@ FReservationRecordRead FReservationStorage::Read(const FReservationResourceIndex
 
 FReservationResourceIndex FReservationStorage::LoadPublished(const FReservationResourceIndex Resource) const noexcept
 {
-	return Published == nullptr ? Resource : Published[Resource].load(std::memory_order_acquire);
+	return Published.empty() ? Resource : Published[Resource].load(std::memory_order_acquire);
 }
 
 std::span<const FReservationSlot> FReservationStorage::ReadSlots(const FReservationResourceIndex Index) const noexcept
@@ -23,4 +23,4 @@ std::span<const FReservationSlot> FReservationStorage::ReadSlots(const FReservat
 	const FReservationRecord& Record = Records[Index];
 	return std::span{Slots}.subspan(Record.FirstSlot, Record.Capacity);
 }
-}
+} // namespace Nexus::Reservations

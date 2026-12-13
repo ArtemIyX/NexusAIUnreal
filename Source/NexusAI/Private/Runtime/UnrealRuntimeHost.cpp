@@ -414,6 +414,43 @@ ERuntimeStatus FUnrealRuntimeHost::TryExtractAdmissionControl(FAdmissionControlR
 	return Current->Loop.TryExtractAdmissionControl(Out);
 }
 
+ERuntimeStatus FUnrealRuntimeHost::AcquireHfsmProgramPublisher(FHfsmProgramPublisher& Out) noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	const FUnrealHostGate Loop(Current->LoopGate);
+	if (!Loop.Held()) { return ERuntimeStatus::Busy; }
+	return Current->Loop.AcquireHfsmProgramPublisher(Out);
+}
+ERuntimeStatus FUnrealRuntimeHost::CopyHfsmProgramRevision(std::uint32_t Index, std::span<std::byte> Bytes, FRuntimeHfsmProgramKey& OutKey, std::size_t& OutWritten) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopyHfsmProgramRevision(Index, Bytes, OutKey, OutWritten);
+}
+ERuntimeStatus FUnrealRuntimeHost::CopyHfsmProgramVisibility(std::span<FHfsmProgramVisibility> Values, std::size_t& OutCount) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopyHfsmProgramVisibility(Values, OutCount);
+}
+ERuntimeStatus FUnrealRuntimeHost::CopyActionIntentionJournal(std::span<FRuntimeActionIntention> Values, std::size_t& OutCount) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopyActionIntentionJournal(Values, OutCount);
+}
 ERuntimeStatus FUnrealRuntimeHost::AcquireConditionBundlePublisher(FConditionBundlePublisher& Out) noexcept
 {
 	const FUnrealHostGate Control(ControllerGate);
