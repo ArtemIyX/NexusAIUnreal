@@ -87,6 +87,12 @@ if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     foliage_precise(FoliageVisionTest)
     add_test(NAME FoliageVisionTest COMMAND FoliageVisionTest)
 
+    add_executable(FoliagePreparationTest FoliagePreparationTest.cpp)
+    target_link_libraries(FoliagePreparationTest PRIVATE NexusFoliage)
+    foliage_precise(FoliagePreparationTest)
+    nexus_compile_without_exceptions(FoliagePreparationTest)
+    add_test(NAME FoliagePreparationTest COMMAND FoliagePreparationTest)
+
     add_executable(FoliageBenchmark FoliageBenchmark.cpp "${FOLIAGE_ALLOCATION_PROBE}/AttentionAllocationProbe.cpp")
     target_include_directories(FoliageBenchmark PRIVATE "${FOLIAGE_ALLOCATION_PROBE}" Fixtures)
     target_link_libraries(FoliageBenchmark PRIVATE FoliageVisionFixtures NexusFoliage)

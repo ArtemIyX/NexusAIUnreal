@@ -92,6 +92,31 @@ ERuntimeStatus FRuntimeExecutionSession::TryExtractAdmissionControl(FAdmissionCo
 {
 	return Instance ? Instance->TryExtractAdmissionControl(Owner, Out) : ERuntimeStatus::NotPrepared;
 }
+ERuntimeStatus FRuntimeExecutionSession::AcquireFoliagePublisher(FRuntimeFoliagePublisher& Out) noexcept
+{
+	return Instance ? Instance->AcquireFoliagePublisher(Owner, Out) : ERuntimeStatus::NotPrepared;
+}
+
+ERuntimeStatus FRuntimeExecutionSession::ReadPerceptionReplaySetup(FPerceptionReplaySetup& Out) const noexcept
+{
+	return Instance ? Instance->ReadPerceptionReplaySetup(Owner, Out) : ERuntimeStatus::NotPrepared;
+}
+
+ERuntimeStatus FRuntimeExecutionSession::CopyPerceptionScene(std::uint32_t Index, std::span<std::byte> Bytes, FRuntimeFoliageKey& OutKey, std::size_t& OutWritten) const noexcept
+{
+	return Instance ? Instance->CopyPerceptionScene(Owner, Index, Bytes, OutKey, OutWritten) : ERuntimeStatus::NotPrepared;
+}
+
+ERuntimeStatus FRuntimeExecutionSession::CopyPerceptionSceneVisibility(std::span<FFoliageSceneVisibility> Values, std::size_t& OutCount) const noexcept
+{
+	return Instance ? Instance->CopyPerceptionSceneVisibility(Owner, Values, OutCount) : ERuntimeStatus::NotPrepared;
+}
+
+ERuntimeStatus FRuntimeExecutionSession::CopyPerceptionVisionDispatch(std::uint32_t Index, std::span<std::byte> Bytes, FVisionDispatchRecord& Out, std::size_t& OutWritten) const noexcept
+{
+	return Instance ? Instance->CopyPerceptionVisionDispatch(Owner, Index, Bytes, Out, OutWritten) : ERuntimeStatus::NotPrepared;
+}
+
 ERuntimeStatus FRuntimeExecutionSession::AcquireSpatialSourcePublisher(FSpatialSourcePublisher& Out) noexcept
 {
 	return Instance ? Instance->AcquireSpatialSourcePublisher(Owner, Out) : ERuntimeStatus::NotPrepared;

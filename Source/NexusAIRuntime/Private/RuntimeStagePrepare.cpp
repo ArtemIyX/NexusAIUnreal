@@ -15,6 +15,7 @@ struct FPreparedGraph
 	FStageRegistration SpatialBuiltin;
 	FStageRegistration StimulusBuiltin;
 	FStageRegistration HearingBuiltin;
+	FStageRegistration VisionBuiltin;
 	std::size_t Count = 0;
 };
 
@@ -82,7 +83,12 @@ struct FPreparedGraph
 	if (Config.Hearing.bEnabled)
 	{
 		Out.HearingBuiltin.Definition = {HearingStageId, 0, 1, 1, std::numeric_limits<std::int32_t>::max(), EStageWorkClass::Emergency};
-		Out.Sorted[NextBuiltin] = &Out.HearingBuiltin;
+		Out.Sorted[NextBuiltin++] = &Out.HearingBuiltin;
+	}
+	if (Config.Vision.bEnabled)
+	{
+		Out.VisionBuiltin.Definition = {VisionStageId, 0, 1, 1, std::numeric_limits<std::int32_t>::max(), EStageWorkClass::Emergency};
+		Out.Sorted[NextBuiltin] = &Out.VisionBuiltin;
 	}
 	std::sort(Out.Sorted.begin(), Out.Sorted.begin() + Count, [](const auto* Left, const auto* Right)
 	{
@@ -159,7 +165,8 @@ void SchedulerView(const FPreparedGraph& Graph, std::size_t Count,
 	{
 		Policies[Index] = {true, Graph.Sorted[Index]->Definition.PeriodTicks};
 		Slices[Index] = {static_cast<std::uint32_t>(Index + 1), Policies[Index].PeriodTicks, Graph.Sorted[Index] == &Graph.Builtin || Graph.Sorted[Index] == &Graph.SpatialBuiltin
-			|| Graph.Sorted[Index] == &Graph.StimulusBuiltin || Graph.Sorted[Index] == &Graph.HearingBuiltin, Policies.subspan(Index, 1)};
+			|| Graph.Sorted[Index] == &Graph.StimulusBuiltin || Graph.Sorted[Index] == &Graph.HearingBuiltin
+			|| Graph.Sorted[Index] == &Graph.VisionBuiltin, Policies.subspan(Index, 1)};
 	}
 }
 
@@ -196,6 +203,9 @@ ERuntimeStatus FInstanceState::Measure(const FRuntimeConfig& Config, FRuntimeCap
 			|| Config.Stimulus.MaxFrameAmbientControls > Config.Hearing.MaxInputAmbientControls
 			|| Config.Hearing.MaxSampleAgeTicks < Config.Stimulus.MaxInputAgeTicks
 			|| Config.Hearing.MaxSources < Config.Stimulus.MaxSources))) { return ERuntimeStatus::InvalidConfiguration; }
+	if (Config.Vision.bEnabled && (Config.MaxStageOutputBytes < Config.Vision.MaxPublicationBytes
+		|| Config.Admission.MaxSnapshotBytes < Config.Vision.MaxFrameInputBytes
+		|| Config.Admission.MaxSnapshotBytes < Config.Vision.ProviderResultBytes)) { return ERuntimeStatus::InvalidConfiguration; }
 	constexpr std::uint64_t MaxBytes = std::numeric_limits<std::ptrdiff_t>::max();
 	if (Config.MaxAgents > std::numeric_limits<std::uint32_t>::max())
 	{
@@ -269,6 +279,22 @@ ERuntimeStatus FInstanceState::Measure(const FRuntimeConfig& Config, FRuntimeCap
 		if (Ready != ERuntimeStatus::Ready) { return Ready; }
 		if (Candidate.HearingBytes > Budget - Total) { return ERuntimeStatus::CapacityExceeded; }
 		Total += Candidate.HearingBytes;
+	}
+	if (Config.Foliage.bEnabled)
+	{
+		FRuntimeFoliageCatalogCapacity Catalog;
+		const auto Ready = FRuntimeFoliageCatalogState::Measure(Config.Foliage, Catalog);
+		if (Ready != EFoliageSceneStatus::Ready) { return Ready == EFoliageSceneStatus::Capacity || Ready == EFoliageSceneStatus::ByteCapacity ? ERuntimeStatus::CapacityExceeded : ERuntimeStatus::InvalidConfiguration; }
+		if (!Add(1, Catalog.ReservedBytes, Candidate.FoliageBytes)
+			|| !Add(static_cast<std::uint64_t>(Config.Foliage.MaxRevisions) + 1, sizeof(FFoliageSceneVisibility), Candidate.FoliageBytes)) { return ERuntimeStatus::CapacityExceeded; }
+	}
+	if (Config.Vision.bEnabled)
+	{
+		if (!Add(1, RuntimeSupport::SharedAllocationSize<FVisionAdapterStage>(), Candidate.RetainedStageBytes)) { return ERuntimeStatus::CapacityExceeded; }
+		const auto Ready = FRuntimeVisionState::Measure(Config.Vision, Config.Foliage.bEnabled ? Config.Foliage.MaxRevisions : 0, Candidate.VisionBytes);
+		if (Ready != ERuntimeStatus::Ready) { return Ready; }
+		if (Candidate.VisionBytes > Budget - Total) { return ERuntimeStatus::CapacityExceeded; }
+		Total += Candidate.VisionBytes;
 	}
 	SchedulerView(Prepared, Prepared.Count, Policies, Slices);
 	const Scheduler::FSchedulerConfigView View{.Slices = std::span{Slices}.first(Prepared.Count),
@@ -351,6 +377,21 @@ ERuntimeStatus FInstanceState::PrepareStages(std::span<const FStageRegistration>
 		const auto Seeded = Hearing->SetSeeds(HearingSeeds);
 		if (Seeded != ERuntimeStatus::Ready) { return Seeded; }
 	}
+	if (Config.Foliage.bEnabled)
+	{
+		const auto Ready = FRuntimeFoliageCatalogState::Prepare(Config.Foliage, Foliage);
+		if (Ready != EFoliageSceneStatus::Ready) { return Ready == EFoliageSceneStatus::AllocationFailure ? ERuntimeStatus::AllocationFailure : ERuntimeStatus::InvalidConfiguration; }
+		if (!FoliageVisibility.TryReserve(static_cast<std::size_t>(Config.Foliage.MaxRevisions) + 1)) { return ERuntimeStatus::AllocationFailure; }
+	}
+	RuntimeSupport::TShared<IRuntimeStage> VisionAdapter;
+	if (Config.Vision.bEnabled)
+	{
+		Vision = RuntimeSupport::TryMakeUnique<FRuntimeVisionState>();
+		VisionAdapter = RuntimeSupport::TryMakeShared<FVisionAdapterStage>();
+		if (!Vision || !VisionAdapter) { return ERuntimeStatus::AllocationFailure; }
+		const auto Ready = Vision->Prepare(Config.Vision, OwnerIdentity, DirectoryEpoch, Config.RateNumerator, Config.RateDenominator, Foliage, VisionSeeds);
+		if (Ready != ERuntimeStatus::Ready) { return Ready; }
+	}
 	StageCount = Prepared.Count;
 	for (std::size_t Index = 0; Index < StageCount; ++Index)
 	{
@@ -358,7 +399,8 @@ ERuntimeStatus FInstanceState::PrepareStages(std::span<const FStageRegistration>
 		Stages[Index].Stage = Prepared.Sorted[Index] == &Prepared.Builtin ? Adapter
 			: Prepared.Sorted[Index] == &Prepared.SpatialBuiltin ? SpatialAdapter
 			: Prepared.Sorted[Index] == &Prepared.StimulusBuiltin ? StimulusAdapter
-			: Prepared.Sorted[Index] == &Prepared.HearingBuiltin ? HearingAdapter : Prepared.Sorted[Index]->Stage;
+			: Prepared.Sorted[Index] == &Prepared.HearingBuiltin ? HearingAdapter
+			: Prepared.Sorted[Index] == &Prepared.VisionBuiltin ? VisionAdapter : Prepared.Sorted[Index]->Stage;
 		Stages[Index].Observation.Id = Stages[Index].Definition.Id;
 		Order[Index] = Prepared.Order[Index];
 	}

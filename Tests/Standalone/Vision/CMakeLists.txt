@@ -9,39 +9,8 @@ get_filename_component(NEXUS_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 set(NEXUS_VISION "${NEXUS_ROOT}/Source/NexusVision")
 set(VISION_PRIVATE "${NEXUS_VISION}/Private/Vision")
 
-function(vision_precise target)
-    if(MSVC)
-        target_compile_options(${target} PRIVATE /fp:strict /W4)
-    else()
-        target_compile_options(${target} PRIVATE -fno-fast-math -ffp-contract=off -Wall -Wextra -Wpedantic)
-    endif()
-endfunction()
-
-if(NOT TARGET NexusFoliage)
-    add_subdirectory("../Foliage" "${CMAKE_CURRENT_BINARY_DIR}/foliage")
-endif()
-
-add_library(NexusVision STATIC
-    "${VISION_PRIVATE}/Vision.cpp"
-    "${VISION_PRIVATE}/VisionMath.cpp"
-    "${VISION_PRIVATE}/VisionStorage.cpp"
-    "${VISION_PRIVATE}/VisionTrace.cpp"
-    "${VISION_PRIVATE}/VisionInsights.cpp"
-    "${VISION_PRIVATE}/Selection/VisionCandidates.cpp"
-    "${VISION_PRIVATE}/Selection/VisionSelection.cpp"
-    "${VISION_PRIVATE}/Scheduling/VisionScheduling.cpp"
-    "${VISION_PRIVATE}/Scheduling/VisionResults.cpp"
-    "${VISION_PRIVATE}/Detection/VisionDetection.cpp"
-    "${VISION_PRIVATE}/Integration/VisionTransmittancePort.cpp"
-    "${VISION_PRIVATE}/Integration/VisionTransmittanceState.cpp"
-    "${VISION_PRIVATE}/Integration/VisionTransmittanceChildren.cpp"
-    "${VISION_PRIVATE}/Integration/VisionTransmittanceJoin.cpp")
-target_link_libraries(NexusVision PRIVATE NexusFoliage)
-target_compile_features(NexusVision PUBLIC cxx_std_20)
-target_include_directories(NexusVision PUBLIC "${NEXUS_VISION}/Public" PRIVATE "${VISION_PRIVATE}")
-nexus_link_runtime_support(NexusVision PUBLIC)
-vision_precise(NexusVision)
-nexus_compile_without_exceptions(NexusVision)
+include("${CMAKE_CURRENT_LIST_DIR}/NexusVision.cmake")
+nexus_define_vision()
 
 if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     add_library(VisionFixtures STATIC Fixtures/ScriptedVisionRayPort.cpp Fixtures/VisionScene.cpp Fixtures/VisionFixture.cpp)
@@ -49,6 +18,11 @@ if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     target_include_directories(VisionFixtures PUBLIC Fixtures)
     vision_precise(VisionFixtures)
 
+    add_executable(VisionRuntimeSeamsTest VisionRuntimeSeamsTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(VisionRuntimeSeamsTest PRIVATE VisionFixtures)
+    vision_precise(VisionRuntimeSeamsTest)
+    nexus_compile_without_exceptions(VisionRuntimeSeamsTest)
+    add_test(NAME VisionRuntimeSeamsTest COMMAND VisionRuntimeSeamsTest)
     set(ALLOCATION_PROBE "${CMAKE_CURRENT_LIST_DIR}/../Attention/Fixtures")
     foreach(test IN ITEMS VisionSelectionTest VisionAsyncTest VisionDetectionTest VisionAllocationTest)
         add_executable(${test} "${test}.cpp")

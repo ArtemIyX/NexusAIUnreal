@@ -23,6 +23,8 @@ ERuntimeStatus FInstanceState::StopInstance(std::uint64_t Tick, bool bRecordCont
 	if (Spatial) { Spatial->Stop(Tick); }
 	if (Stimulus) { Stimulus->Shutdown(); }
 	if (Hearing) { Hearing->Shutdown(); }
+	if (Foliage) { Foliage->Close(); }
+	const auto VisionStop = Vision ? Vision->Shutdown(Tick) : ERuntimeStatus::Ready;
 	if (OwnedRegistry) { OwnedRegistry->Shutdown(); bOwnedRegistryStopped = true; }
 	// Prepared topological order is deterministic; hooks may not borrow another stage's state or depend on its stop order.
 	for (std::size_t Position = 0; Position < StageCount; ++Position)
@@ -30,6 +32,7 @@ ERuntimeStatus FInstanceState::StopInstance(std::uint64_t Tick, bool bRecordCont
 		FInstanceStageSlot& Stage = Stages[Order[Position]];
 		ERuntimeStatus Status = Stage.Stage->StopForInstance();
 		if (Stage.Definition.Id == SpatialStageId && Spatial && Spatial->bDispatchMismatch) { Status = ERuntimeStatus::InvalidReplay; }
+		if (Stage.Definition.Id == VisionStageId && VisionStop != ERuntimeStatus::Ready) { Status = VisionStop; }
 		Stage.Observation.LastStopStatus = Status;
 		if (Status != ERuntimeStatus::Ready)
 		{

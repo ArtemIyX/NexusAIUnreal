@@ -382,6 +382,7 @@ void FRuntimeAdmissionState::BeginTick(FInstanceState& Instance, std::uint64_t T
 	// Request cutoff acquire precedes catalog acquire so Publish-ready then enqueue cannot observe an older prefix.
 	if (Instance.Utility) { Instance.Utility->CaptureCatalog(Tick); }
 	if (Instance.Spatial) { Instance.Spatial->CaptureCatalog(Tick); }
+	Instance.CaptureFoliageVisibility(Tick);
 	for (std::size_t Index = 0; Index < Streams.size(); ++Index)
 	{
 		if (Streams[Index].bAttached && !Streams[Index].bClosed) { ApplyControls(Index, Tick); }

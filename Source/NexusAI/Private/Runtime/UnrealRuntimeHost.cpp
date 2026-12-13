@@ -414,6 +414,57 @@ ERuntimeStatus FUnrealRuntimeHost::TryExtractAdmissionControl(FAdmissionControlR
 	return Current->Loop.TryExtractAdmissionControl(Out);
 }
 
+ERuntimeStatus FUnrealRuntimeHost::AcquireFoliagePublisher(FRuntimeFoliagePublisher& Out) noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	const FUnrealHostGate Loop(Current->LoopGate);
+	if (!Loop.Held()) { return ERuntimeStatus::Busy; }
+	return Current->Loop.AcquireFoliagePublisher(Out);
+}
+
+ERuntimeStatus FUnrealRuntimeHost::ReadPerceptionReplaySetup(FPerceptionReplaySetup& Out) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.ReadPerceptionReplaySetup(Out);
+}
+
+ERuntimeStatus FUnrealRuntimeHost::CopyPerceptionScene(std::uint32_t Index, std::span<std::byte> Bytes, FRuntimeFoliageKey& OutKey, std::size_t& OutWritten) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopyPerceptionScene(Index, Bytes, OutKey, OutWritten);
+}
+
+ERuntimeStatus FUnrealRuntimeHost::CopyPerceptionSceneVisibility(std::span<FFoliageSceneVisibility> Values, std::size_t& OutCount) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopyPerceptionSceneVisibility(Values, OutCount);
+}
+
+ERuntimeStatus FUnrealRuntimeHost::CopyPerceptionVisionDispatch(std::uint32_t Index, std::span<std::byte> Bytes, FVisionDispatchRecord& Out, std::size_t& OutWritten) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopyPerceptionVisionDispatch(Index, Bytes, Out, OutWritten);
+}
+
 ERuntimeStatus FUnrealRuntimeHost::AcquireSpatialSourcePublisher(FSpatialSourcePublisher& Out) noexcept
 {
 	const FUnrealHostGate Control(ControllerGate);

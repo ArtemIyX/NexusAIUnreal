@@ -1,6 +1,11 @@
 #include "AIRuntime/RuntimePerceptionReplay.h"
 #include "AIRuntime/RuntimeInstance.h"
 #include "RuntimeInstanceState.h"
+#include "AITransport/OwnedMessageLane.h"
+
+#include <algorithm>
+#include <limits>
+#include <tuple>
 
 namespace Nexus::AIRuntime
 {
@@ -17,33 +22,88 @@ private:
 	std::atomic_flag& Flag;
 	bool bAcquired;
 };
-bool PerceptionSeedsValid(FRuntimeStimulusSeeds Stimulus, FRuntimeHearingSeeds Hearing) noexcept
+bool PerceptionSeedsValid(FRuntimeStimulusSeeds Stimulus, FRuntimeHearingSeeds Hearing, FRuntimeVisionSeeds Vision) noexcept
 {
 	return Stimulus.NextFramePin != 0 && Stimulus.NextFramePin != UINT64_MAX
 		&& Stimulus.NextAmbientControl != 0 && Stimulus.NextAmbientControl != UINT64_MAX
-		&& Hearing.NextListener != 0 && Hearing.NextListener != UINT64_MAX
-		&& Hearing.NextResult != 0 && Hearing.NextResult != UINT64_MAX;
+		&& Hearing.NextListener != 0 && Hearing.NextListener != UINT64_MAX && Hearing.NextResult != 0 && Hearing.NextResult != UINT64_MAX
+		&& Vision.Kernel.NextSequence != 0 && Vision.Kernel.NextSequence != UINT64_MAX
+		&& Vision.Kernel.NextObservation != 0 && Vision.Kernel.NextObservation != UINT64_MAX
+		&& Vision.NextProviderIncarnation != 0 && Vision.NextProviderIncarnation != UINT64_MAX
+		&& Vision.NextDomainIncarnation != 0 && Vision.NextDomainIncarnation != UINT64_MAX;
 }
 bool PerceptionPristine(const FInstanceState& State) noexcept
 {
 	return State.Clock.Observe().Tick == 0 && (!State.Stimulus || State.Stimulus->IsPristine())
-		&& (!State.Hearing || State.Hearing->IsPristine());
+		&& (!State.Hearing || State.Hearing->IsPristine()) && (!State.Vision || State.Vision->IsPristine());
 }
+bool PerceptionDescriptorEqual(const FProviderDescriptor& A, const FProviderDescriptor& B) noexcept
+{
+	return std::tie(A.Id,A.Mode,A.Capabilities,A.Units,A.Peer,A.RequestSchema,A.ResultSchema,A.MaxInFlight)
+		== std::tie(B.Id,B.Mode,B.Capabilities,B.Units,B.Peer,B.RequestSchema,B.ResultSchema,B.MaxInFlight);
+}
+bool PerceptionProviderValid(const FVisionProviderSetup& Setup, const FRuntimeVisionConfig& Config) noexcept
+{
+	const auto& D = Setup.Descriptor;
+	const bool Solid = D.Capabilities == static_cast<std::uint64_t>(EVisionProviderCapability::SolidRays)
+		&& D.RequestSchema == VisionSolidRequestSchema && D.ResultSchema == VisionSolidResultSchema;
+	const bool Media = D.Capabilities == static_cast<std::uint64_t>(EVisionProviderCapability::MediaTransmittance)
+		&& D.RequestSchema == VisionMediaRequestSchema && D.ResultSchema == VisionMediaResultSchema
+		&& Config.MediaSupport != EVisionMediaSupport::Disabled;
+	return D.Id != 0 && D.Mode == EProviderMode::ExternalAsync && D.Units == EProviderUnits::Metres
+		&& D.Peer.Source != 0 && D.Peer.Generation != 0 && D.Peer.Connection != 0 && (Solid || Media)
+		&& D.MaxInFlight != 0 && D.MaxInFlight <= Config.LogicalCreditsPerLink && Setup.QueueSlots >= Config.LogicalCreditsPerLink
+		&& Setup.ContextRevisionBytes != 0 && Setup.ContextRevisionBytes <= MaxProviderRevisionBytes;
+}
+ERuntimeStatus PerceptionSceneStatus(EFoliageSceneStatus Status) noexcept
+{
+	if (Status == EFoliageSceneStatus::AllocationFailure) { return ERuntimeStatus::AllocationFailure; }
+	if (Status == EFoliageSceneStatus::Capacity || Status == EFoliageSceneStatus::ByteCapacity || Status == EFoliageSceneStatus::Full) { return ERuntimeStatus::CapacityExceeded; }
+	return Status == EFoliageSceneStatus::Ready ? ERuntimeStatus::Ready : ERuntimeStatus::InvalidReplay;
+}
+}
+bool FPerceptionReplaySetup::operator==(const FPerceptionReplaySetup& Other) const noexcept
+{
+	if (!(Config == Other.Config) || !(Stimulus == Other.Stimulus) || !(Hearing == Other.Hearing) || !(Vision == Other.Vision)
+		|| VisionProviderCount != Other.VisionProviderCount || VisionProviderCount > VisionProviders.size()
+		|| SceneManifestCount != Other.SceneManifestCount || VisionDispatchCount != Other.VisionDispatchCount) { return false; }
+	for (std::size_t Index = 0; Index < VisionProviderCount; ++Index)
+	{
+		const auto& A = VisionProviders[Index]; const auto& B = Other.VisionProviders[Index];
+		if (!PerceptionDescriptorEqual(A.Descriptor,B.Descriptor) || A.QueueSlots != B.QueueSlots || A.ContextRevisionBytes != B.ContextRevisionBytes
+			|| A.ContextRevisionBytes > A.ContextRevision.size()
+			|| !std::equal(A.ContextRevision.begin(),A.ContextRevision.begin()+A.ContextRevisionBytes,B.ContextRevision.begin())) { return false; }
+	}
+	return true;
 }
 ERuntimeStatus FRuntimeInstance::BeginPerceptionRecording(FRuntimeOwner Owner) noexcept
 {
 	FPerceptionOperation Guard(Operation);
 	if (!Guard) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
-	if (!State->Stimulus || State->Config.Utility.bEnabled || State->Config.Spatial.bEnabled) { return ERuntimeStatus::InvalidReplay; }
+	if ((!State->Stimulus && !State->Vision) || State->Config.Utility.bEnabled || State->Config.Spatial.bEnabled) { return ERuntimeStatus::InvalidReplay; }
 	if (State->bPerceptionRecording || State->Admission.Observe().bReplay || !PerceptionPristine(*State)
 		|| State->Config.Admission.TraceRecordsPerStream == 0) { return ERuntimeStatus::InvalidTransition; }
-	const auto Stimulus = State->Stimulus->GetSeeds();
+	const auto Stimulus = State->Stimulus ? State->Stimulus->GetSeeds() : State->StimulusSeeds;
 	const auto Hearing = State->Hearing ? State->Hearing->GetSeeds() : State->HearingSeeds;
-	if (!PerceptionSeedsValid(Stimulus, Hearing)) { return ERuntimeStatus::GenerationExhausted; }
-	State->StimulusSeeds = Stimulus; State->HearingSeeds = Hearing;
-	State->PerceptionInitialBudget = State->Config.StageBudget;
-	State->bPerceptionRecording = true;
+	if (!PerceptionSeedsValid(Stimulus,Hearing,State->VisionSeeds)) { return ERuntimeStatus::GenerationExhausted; }
+	std::array<FVisionProviderSetup,4> Providers{};
+	const auto Count = State->Vision ? State->Vision->ProviderCount() : 0;
+	if (Count > Providers.size()) { return ERuntimeStatus::InvalidReplay; }
+	for (std::uint32_t Index=0;Index<Count;++Index)
+	{
+		const auto Status=State->Vision->ReadProviderSetup(Index,Providers[Index]);
+		if (Status!=ERuntimeStatus::Ready) { return Status; }
+	}
+	if (State->Vision)
+	{
+		const auto Status=State->Vision->BeginRecording();
+		if (Status!=ERuntimeStatus::Ready) { return Status; }
+	}
+	State->StimulusSeeds=Stimulus; State->HearingSeeds=Hearing;
+	State->VisionInitialProviders=Providers; State->VisionInitialProviderCount=Count;
+	State->PerceptionInitialBudget=State->Config.StageBudget;
+	State->bPerceptionRecording=true;
 	return ERuntimeStatus::Ready;
 }
 ERuntimeStatus FRuntimeInstance::ReadPerceptionReplaySetup(FRuntimeOwner Owner, FPerceptionReplaySetup& Out) const noexcept
@@ -52,55 +112,169 @@ ERuntimeStatus FRuntimeInstance::ReadPerceptionReplaySetup(FRuntimeOwner Owner, 
 	if (!Guard) { return ERuntimeStatus::Busy; }
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->bPerceptionRecording || Lifecycle != ERuntimeLifecycle::Stopped) { return ERuntimeStatus::InvalidTransition; }
-	FPerceptionReplaySetup Candidate{State->Config, State->StimulusSeeds, State->HearingSeeds};
-	Candidate.Config.StageBudget = State->PerceptionInitialBudget;
-	Out = Candidate;
+	const auto VisionStage=State->FindStage(VisionStageId);
+	if (State->bFoliageVisibilityFailure || (VisionStage!=State->StageCount
+		&& State->Stages[VisionStage].Observation.LastStopStatus==ERuntimeStatus::InvalidReplay)) { return ERuntimeStatus::InvalidReplay; }
+	FPerceptionReplaySetup Candidate;
+	Candidate.Config=State->Config; Candidate.Config.StageBudget=State->PerceptionInitialBudget;
+	Candidate.Stimulus=State->StimulusSeeds; Candidate.Hearing=State->HearingSeeds; Candidate.Vision=State->VisionSeeds;
+	Candidate.VisionProviders=State->VisionInitialProviders; Candidate.VisionProviderCount=State->VisionInitialProviderCount;
+	Candidate.SceneManifestCount=State->Foliage ? State->Foliage->PublishedCount() : 0;
+	Candidate.VisionDispatchCount=State->Vision ? State->Vision->DispatchCount() : 0;
+	Out=Candidate;
 	return ERuntimeStatus::Ready;
 }
 ERuntimeStatus FRuntimeInstance::PreparePerceptionReplay(FRuntimeOwner Owner, const FPerceptionReplaySetup& Setup,
-	std::span<const FAdmissionReplayRecord> Records, std::span<const FAdmissionControlRecord> Controls) noexcept
+	std::span<const FAdmissionReplayRecord> Records, std::span<const FAdmissionControlRecord> Controls,
+	std::span<const FPerceptionReplayScene> Scenes,std::span<const FFoliageSceneVisibility> Visibility,
+	std::span<const FVisionReplayDispatch> Dispatches) noexcept
 {
 	FPerceptionOperation Guard(Operation);
 	if (!Guard) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
-	if (!State->Stimulus || State->Config.Utility.bEnabled || State->Config.Spatial.bEnabled
-		|| !(Setup.Config == State->Config) || !PerceptionSeedsValid(Setup.Stimulus, Setup.Hearing)) { return ERuntimeStatus::InvalidReplay; }
-	if (State->bPerceptionRecording || State->Admission.Observe().bReplay || !PerceptionPristine(*State)) { return ERuntimeStatus::InvalidTransition; }
-	for (const auto& Stream : State->Admission.Streams) { if (Stream.bAttached) { return ERuntimeStatus::InvalidTransition; } }
-	const auto StimulusSeed = State->Stimulus->GetSeeds();
-	const auto HearingSeed = State->Hearing ? State->Hearing->GetSeeds() : State->HearingSeeds;
-	if (Setup.Stimulus.NextFramePin < StimulusSeed.NextFramePin || Setup.Stimulus.NextAmbientControl < StimulusSeed.NextAmbientControl
-		|| Setup.Hearing.NextListener < HearingSeed.NextListener || Setup.Hearing.NextResult < HearingSeed.NextResult) { return ERuntimeStatus::InvalidReplay; }
-	const auto Builtins = EnabledBuiltinStageCount(State->Config);
-	for (const auto& Control : Controls)
+	if ((!State->Stimulus && !State->Vision) || State->Config.Utility.bEnabled || State->Config.Spatial.bEnabled
+		|| !(Setup.Config==State->Config) || !PerceptionSeedsValid(Setup.Stimulus,Setup.Hearing,Setup.Vision)
+		|| Setup.VisionProviderCount>Setup.VisionProviders.size() || Setup.VisionProviderCount>State->Config.Vision.MaxProviderLinks
+		|| Setup.SceneManifestCount!=Scenes.size() || Setup.VisionDispatchCount!=Dispatches.size()
+		|| (!State->Vision && (Setup.VisionProviderCount!=0 || !Dispatches.empty()))
+		|| (!State->Foliage && (!Scenes.empty() || !Visibility.empty()))) { return ERuntimeStatus::InvalidReplay; }
+	if (State->bPerceptionRecording || State->Admission.Observe().bReplay || !PerceptionPristine(*State)
+		|| (State->Vision && State->Vision->ProviderCount()!=0)
+		|| (State->Foliage && (State->Foliage->PublishedCount()!=0 || !State->Foliage.IsUnique()))) { return ERuntimeStatus::InvalidTransition; }
+	for (const auto& Stream:State->Admission.Streams) { if (Stream.bAttached) { return ERuntimeStatus::InvalidTransition; } }
+	const auto StimulusSeed=State->Stimulus ? State->Stimulus->GetSeeds() : State->StimulusSeeds;
+	const auto HearingSeed=State->Hearing ? State->Hearing->GetSeeds() : State->HearingSeeds;
+	const auto VisionSeed=State->Vision ? State->Vision->GetSeeds() : State->VisionSeeds;
+	if (Setup.Stimulus.NextFramePin<StimulusSeed.NextFramePin || Setup.Stimulus.NextAmbientControl<StimulusSeed.NextAmbientControl
+		|| Setup.Hearing.NextListener<HearingSeed.NextListener || Setup.Hearing.NextResult<HearingSeed.NextResult
+		|| Setup.Vision.Kernel.NextSequence<VisionSeed.Kernel.NextSequence || Setup.Vision.Kernel.NextObservation<VisionSeed.Kernel.NextObservation
+		|| Setup.Vision.NextProviderIncarnation<VisionSeed.NextProviderIncarnation || Setup.Vision.NextDomainIncarnation<VisionSeed.NextDomainIncarnation) { return ERuntimeStatus::InvalidReplay; }
+	const auto Builtins=EnabledBuiltinStageCount(State->Config);
+	std::uint64_t StopTick=UINT64_MAX;
+	for (const auto& Control:Controls)
 	{
-		if (Control.Kind == EAdmissionControlKind::StageBudget && Control.Budget > UINT32_MAX - Builtins) { return ERuntimeStatus::InvalidReplay; }
+		if (Control.Kind==EAdmissionControlKind::StageBudget && Control.Budget>UINT32_MAX-Builtins) { return ERuntimeStatus::InvalidReplay; }
+		if (Control.Kind==EAdmissionControlKind::Stop) { StopTick=(std::min)(StopTick,Control.Tick); }
 	}
-	auto Stimulus = RuntimeSupport::TryMakeUnique<FRuntimeStimulusState>();
-	if (!Stimulus) { return ERuntimeStatus::AllocationFailure; }
-	auto Status = Stimulus->Prepare(State->Config.Stimulus, State->OwnerIdentity, State->DirectoryEpoch,
-		State->Config.RateNumerator, State->Config.RateDenominator);
-	if (Status != ERuntimeStatus::Ready) { return Status; }
-	Status = Stimulus->SetSeeds(Setup.Stimulus);
-	if (Status != ERuntimeStatus::Ready) { return Status; }
+	if (Scenes.size()>State->Config.Foliage.MaxRevisions || Visibility.size()>State->FoliageVisibility.capacity()
+		|| Dispatches.size()>State->Config.Vision.MaxDispatchRecords) { return ERuntimeStatus::InvalidReplay; }
+	std::uint64_t DispatchBytes = 0, LastDispatchTick = 0;
+	for (std::size_t Index = 0; Index < Dispatches.size(); ++Index)
+	{
+		const auto& Entry = Dispatches[Index];
+		if (Entry.Record.Outcome > EVisionDispatchOutcome::Closed || Entry.Record.Tick < LastDispatchTick
+			|| Entry.Bytes.size() != Entry.Record.ByteCount || Entry.Bytes.size() > State->Config.Vision.ProviderRequestBytes
+			|| DispatchBytes > State->Config.Vision.MaxDispatchBytes || Entry.Bytes.size() > State->Config.Vision.MaxDispatchBytes - DispatchBytes)
+		{
+			return ERuntimeStatus::InvalidReplay;
+		}
+		for (std::size_t Prior = 0; Prior < Index; ++Prior)
+		{
+			if (Dispatches[Prior].Record.Key == Entry.Record.Key && Dispatches[Prior].Record.Outcome == EVisionDispatchOutcome::Published)
+			{
+				return ERuntimeStatus::InvalidReplay;
+			}
+		}
+		DispatchBytes += Entry.Bytes.size(); LastDispatchTick = Entry.Record.Tick;
+	}
+	std::uint64_t LastTick=0; std::uint32_t Prefix=0;
+	for (const auto& Value:Visibility)
+	{
+		if (Value.Tick<=LastTick || Value.Tick>StopTick || Value.PublishedPrefix<=Prefix || Value.PublishedPrefix>Scenes.size()) { return ERuntimeStatus::InvalidReplay; }
+		LastTick=Value.Tick; Prefix=Value.PublishedPrefix;
+	}
+	for (std::size_t Index=0;Index<Scenes.size();++Index)
+	{
+		if (Scenes[Index].Key.Id==0 || Scenes[Index].Key.Revision==0 || Scenes[Index].Bytes.empty()
+			|| Scenes[Index].Bytes.size()>State->Config.Foliage.SceneLimits.MaxCanonicalBytes) { return ERuntimeStatus::InvalidReplay; }
+		for (std::size_t Prior=0;Prior<Index;++Prior) { if (Scenes[Prior].Key==Scenes[Index].Key) { return ERuntimeStatus::InvalidReplay; } }
+	}
+	std::uint64_t LaneBytes=0;
+	for (std::uint32_t Index=0;Index<Setup.VisionProviderCount;++Index)
+	{
+		const auto& Provider=Setup.VisionProviders[Index];
+		if (!PerceptionProviderValid(Provider,State->Config.Vision)) { return ERuntimeStatus::InvalidReplay; }
+		for (std::uint32_t Prior=0;Prior<Index;++Prior) { if (Setup.VisionProviders[Prior].Descriptor.Id==Provider.Descriptor.Id) { return ERuntimeStatus::InvalidReplay; } }
+		AITransport::FOwnedMessageLaneConfig Lane;
+		Lane.QueueSlots=Provider.QueueSlots; Lane.MaxPayloadBytes=State->Config.Vision.ProviderRequestBytes; Lane.MaxReservedBytes=UINT64_MAX;
+		AITransport::FChannelCapacity Measured;
+		if (AITransport::FOwnedMessageLane::Measure(Lane,Measured)!=AITransport::ETransportStatus::Success
+			|| Measured.ReservedBytes>UINT64_MAX-LaneBytes) { return ERuntimeStatus::InvalidReplay; }
+		LaneBytes+=Measured.ReservedBytes;
+	}
+	const auto OuterBudget=(std::min)(State->Config.MaxReservedBytes,static_cast<std::uint64_t>(std::numeric_limits<std::ptrdiff_t>::max()));
+	if (State->Capacity.ReservedBytes>OuterBudget || LaneBytes>OuterBudget-State->Capacity.ReservedBytes
+		|| State->Capacity.VisionBytes>State->Config.Vision.MaxReservedBytes || LaneBytes>State->Config.Vision.MaxReservedBytes-State->Capacity.VisionBytes) { return ERuntimeStatus::CapacityExceeded; }
+	// All unknown external topology charges are checked before any candidate allocation.
+	RuntimeSupport::TShared<FRuntimeFoliageCatalogState> Foliage;
+	RuntimeSupport::FBuffer<FFoliageSceneVisibility> CandidateVisibility;
+	if (State->Foliage)
+	{
+		auto Status=PerceptionSceneStatus(FRuntimeFoliageCatalogState::Prepare(State->Config.Foliage,Foliage));
+		if (Status!=ERuntimeStatus::Ready) { return Status; }
+		if (!CandidateVisibility.TryReserve(State->FoliageVisibility.capacity())) { return ERuntimeStatus::AllocationFailure; }
+		CandidateVisibility.resize(Visibility.size()); std::copy(Visibility.begin(),Visibility.end(),CandidateVisibility.begin());
+		for (const auto& Scene:Scenes)
+		{
+			FRuntimeFoliageSceneLease Lease;
+			Status=PerceptionSceneStatus(PrepareFoliageScene(Scene.Bytes,State->Config.Foliage.SceneLimits,Lease));
+			if (Status!=ERuntimeStatus::Ready) { return Status; }
+			if (Lease.GetKey()!=Scene.Key) { return ERuntimeStatus::InvalidReplay; }
+			auto Publisher=FRuntimeFoliageCatalogState::MakePublisher(Foliage); FRuntimeFoliageKey Key;
+			Status=PerceptionSceneStatus(Publisher.TryPublish(Lease,Key));
+			if (Status!=ERuntimeStatus::Ready) { return Status; }
+		}
+	}
+	RuntimeSupport::TUnique<FRuntimeStimulusState> Stimulus;
 	RuntimeSupport::TUnique<FRuntimeHearingState> Hearing;
+	RuntimeSupport::TUnique<FRuntimeVisionState> Vision;
+	ERuntimeStatus Status=ERuntimeStatus::Ready;
+	if (State->Stimulus)
+	{
+		Stimulus=RuntimeSupport::TryMakeUnique<FRuntimeStimulusState>();
+		if (!Stimulus) { return ERuntimeStatus::AllocationFailure; }
+		Status=Stimulus->Prepare(State->Config.Stimulus,State->OwnerIdentity,State->DirectoryEpoch,State->Config.RateNumerator,State->Config.RateDenominator);
+		if (Status!=ERuntimeStatus::Ready) { return Status; }
+		Status=Stimulus->SetSeeds(Setup.Stimulus); if (Status!=ERuntimeStatus::Ready) { return Status; }
+	}
 	if (State->Hearing)
 	{
-		Hearing = RuntimeSupport::TryMakeUnique<FRuntimeHearingState>();
+		Hearing=RuntimeSupport::TryMakeUnique<FRuntimeHearingState>();
 		if (!Hearing) { return ERuntimeStatus::AllocationFailure; }
-		Status = Hearing->Prepare(State->Config.Hearing, State->OwnerIdentity, State->DirectoryEpoch,
-			State->Config.RateNumerator, State->Config.RateDenominator);
-		if (Status != ERuntimeStatus::Ready) { return Status; }
-		Status = Hearing->SetSeeds(Setup.Hearing);
-		if (Status != ERuntimeStatus::Ready) { return Status; }
+		Status=Hearing->Prepare(State->Config.Hearing,State->OwnerIdentity,State->DirectoryEpoch,State->Config.RateNumerator,State->Config.RateDenominator);
+		if (Status!=ERuntimeStatus::Ready) { return Status; }
+		Status=Hearing->SetSeeds(Setup.Hearing); if (Status!=ERuntimeStatus::Ready) { return Status; }
 	}
-	Status = State->Admission.PrepareReplay(Records, Controls);
-	if (Status != ERuntimeStatus::Ready) { return Status; }
-	State->Stimulus = std::move(Stimulus); State->Hearing = std::move(Hearing);
-	State->StimulusSeeds = Setup.Stimulus; State->HearingSeeds = Setup.Hearing;
-	State->PerceptionInitialBudget = Setup.Config.StageBudget;
+	if (State->Vision)
+	{
+		Vision=RuntimeSupport::TryMakeUnique<FRuntimeVisionState>();
+		if (!Vision) { return ERuntimeStatus::AllocationFailure; }
+		Status=Vision->Prepare(State->Config.Vision,State->OwnerIdentity,State->DirectoryEpoch,State->Config.RateNumerator,State->Config.RateDenominator,Foliage,Setup.Vision);
+		if (Status!=ERuntimeStatus::Ready) { return Status; }
+		for (std::uint32_t Index=0;Index<Setup.VisionProviderCount;++Index)
+		{
+			const auto& Provider=Setup.VisionProviders[Index]; FProviderDataLease Context;
+			const auto Revision=std::span{Provider.ContextRevision}.first(Provider.ContextRevisionBytes);
+			const auto Prepared=FProviderData::Prepare(VisionProviderContextSchema,Revision,{},Context);
+			if (Prepared!=EProviderStatus::Ready) { return Prepared==EProviderStatus::AllocationFailure ? ERuntimeStatus::AllocationFailure : ERuntimeStatus::InvalidReplay; }
+			Status=Vision->AttachReplayProvider(Provider,std::move(Context));
+			if (Status!=ERuntimeStatus::Ready) { return Status; }
+		}
+		Status=Vision->PrepareReplayDispatches(Dispatches); if (Status!=ERuntimeStatus::Ready) { return Status; }
+		if (Vision->ReadDynamicReservedBytes()!=LaneBytes) { return ERuntimeStatus::InvalidReplay; }
+	}
+	Status=State->Admission.PrepareReplay(Records,Controls);
+	if (Status!=ERuntimeStatus::Ready) { return Status; }
+	// Destroy the old child before replacing its borrowed catalog anchor.
+	State->Vision.reset(); State->Foliage=std::move(Foliage); State->Vision=std::move(Vision);
+	State->Stimulus=std::move(Stimulus); State->Hearing=std::move(Hearing);
+	State->FoliageVisibility=std::move(CandidateVisibility); State->FoliageVisiblePrefix=0; State->FoliageVisibilityCursor=0;
+	State->StimulusSeeds=Setup.Stimulus; State->HearingSeeds=Setup.Hearing; State->VisionSeeds=Setup.Vision;
+	State->VisionInitialProviders=Setup.VisionProviders; State->VisionInitialProviderCount=Setup.VisionProviderCount;
+	State->Capacity.VisionBytes+=LaneBytes; State->Capacity.ReservedBytes+=LaneBytes;
+	State->PerceptionInitialBudget=Setup.Config.StageBudget;
 	State->Admission.StartReplay(*State);
-	if (State->Admission.ReplayStopsAt(0)) { Lifecycle = ERuntimeLifecycle::Stopped; }
+	if (State->Admission.ReplayStopsAt(0)) { Lifecycle=ERuntimeLifecycle::Stopped; }
 	return ERuntimeStatus::Ready;
 }
 }

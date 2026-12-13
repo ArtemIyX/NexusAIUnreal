@@ -68,6 +68,7 @@ void FInstanceState::RemoveConnectionAgents(FAgentSourceKey Source, std::uint64_
 	if (Spatial) { Spatial->ClosePeer({Source.Id, Source.Generation, Source.Connection}, Tick); }
 	if (Stimulus) { Stimulus->CloseSource(Source, Tick); }
 	if (Hearing) { Hearing->CloseSource(Source, Tick); }
+	if (Vision) { Vision->CloseSource(Source, Tick); }
 	for (std::size_t Index = 0; Index < Agents.size(); ++Index)
 	{
 		auto& Slot = Agents[Index];

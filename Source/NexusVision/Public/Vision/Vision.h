@@ -3,6 +3,8 @@
 #include "Vision/Data/Enums/VisionStatus.h"
 #include "Vision/VisionApi.h"
 #include "Vision/VisionTypes.h"
+#include "Vision/Data/Structs/VisionPreparation.h"
+#include "Vision/Data/Structs/VisionIdentitySeeds.h"
 #include <cstddef>
 #include "NexusRuntimeSupport/FallibleOwner.h"
 #include <span>
@@ -26,6 +28,15 @@ public:
 	FVision(const FVision&) = delete;
 	FVision& operator=(const FVision&) = delete;
 
+	[[nodiscard]] static NEXUSVISION_API EVisionStatus MeasurePreparation(const FVisionProfile&, FVisionPreparation&) noexcept;
+	[[nodiscard]] NEXUSVISION_API FVisionIdentitySeeds ReadIdentitySeeds() const noexcept;
+	[[nodiscard]] NEXUSVISION_API EVisionStatus SetInitialIdentitySeeds(FVisionIdentitySeeds) noexcept;
+	[[nodiscard]] NEXUSVISION_API EVisionStatus ValidateFrame(const FVisionFrame&, const IVisionRayPort&) const noexcept;
+	// Progress existing evidence and tickets without new geometry, discovery, rays or omission.
+	[[nodiscard]] NEXUSVISION_API EVisionStatus AdvanceWithoutFrame(FVisionFrameId, FVisionTimeUs, IVisionRayPort&) noexcept;
+	// Requires all outstanding work drained; keeps prepared storage and time/identity fences.
+	[[nodiscard]] NEXUSVISION_API EVisionStatus ResetAfterDrain() noexcept;
+
 	// Failed preparation preserves valid state. A successful reprepare resets pair state.
 	[[nodiscard]] NEXUSVISION_API EVisionStatus Prepare(const FVisionProfile& Profile) noexcept;
 	// The frame ID must increase strictly and simulation time must be nondecreasing.
@@ -45,4 +56,4 @@ private:
 	FVisionSequence NextSequence = 1;
 	FVisionObservationId NextObservation = 1;
 };
-}
+} // namespace Nexus::Vision

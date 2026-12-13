@@ -129,8 +129,9 @@ public:
 };
 bool PerceptionAllBuiltins()
 {
-	auto Settings = PerceptionConfig(); Settings.MaxStages = 5; Settings.MaxAgents = 1;
-	Settings.Utility.bEnabled = true; Settings.Spatial.bEnabled = true;
+	auto Settings = PerceptionConfig(); Settings.MaxStages = 6; Settings.MaxAgents = 1;
+	Settings.Utility.bEnabled = true; Settings.Spatial.bEnabled = true; Settings.Vision.bEnabled = true;
+	Settings.Admission.MaxSnapshotBytes = Settings.Vision.MaxFrameInputBytes;
 	Settings.Spatial.MaxTiles = 1; Settings.Spatial.CoverPublicationSlots = 1; Settings.Spatial.TerrainPublicationSlots = 1;
 	Settings.Spatial.MaxProviderLinks = 1; Settings.Spatial.LogicalCreditsPerLink = 1;
 	Settings.Spatial.Providers.MaxBindings = 1; Settings.Spatial.Providers.MaxTicketsPerBinding = 1;
@@ -140,12 +141,12 @@ bool PerceptionAllBuiltins()
 	FRuntimeInstance Runtime; FRuntimeOwner Owner;
 	REQUIRE(Runtime.Prepare(Settings, std::span{&Registration, 1}) == ERuntimeStatus::Ready
 		&& Runtime.Start(Owner) == ERuntimeStatus::Ready && PerceptionStep(Runtime, Owner));
-	for (const auto Id : {UtilityStageId, SpatialStageId, StimulusStageId, HearingStageId})
+	for (const auto Id : {UtilityStageId, SpatialStageId, StimulusStageId, HearingStageId, VisionStageId})
 	{
 		FStageObservation Observation;
 		REQUIRE(Runtime.ReadStageObservation(Owner, Id, Observation) == ERuntimeStatus::Ready && Observation.ExecutionCount == 1);
 	}
-	REQUIRE(Custom->Calls == 0 && Runtime.SetStageBudget(Owner, UINT32_MAX - 3) == ERuntimeStatus::CapacityExceeded
+	REQUIRE(Custom->Calls == 0 && Runtime.SetStageBudget(Owner, UINT32_MAX - 4) == ERuntimeStatus::CapacityExceeded
 		&& Runtime.SetStageBudget(Owner, 1) == ERuntimeStatus::Ready && PerceptionStep(Runtime, Owner) && Custom->Calls == 1);
 	FPerceptionReplaySetup Setup;
 	REQUIRE(Runtime.BeginPerceptionRecording(Owner) == ERuntimeStatus::InvalidReplay

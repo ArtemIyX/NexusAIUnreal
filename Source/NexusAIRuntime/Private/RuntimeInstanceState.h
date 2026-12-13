@@ -7,6 +7,9 @@
 #include "RuntimeSpatialState.h"
 #include "RuntimeStimulusState.h"
 #include "RuntimeHearingState.h"
+#include "RuntimeFoliageCatalogState.h"
+#include "RuntimeVisionState.h"
+#include "AIRuntime/RuntimePerceptionReplay.h"
 #include "RuntimePerceptionStages.h"
 #include "AITransport/EndpointRegistry.h"
 #include "NexusRuntimeSupport/FallibleBuffer.h"
@@ -23,12 +26,13 @@ namespace Nexus::AIRuntime
 inline std::uint32_t EnabledBuiltinStageCount(const FRuntimeConfig& Config) noexcept
 {
 	return (Config.Utility.bEnabled ? 1u : 0u) + (Config.Spatial.bEnabled ? 1u : 0u)
-		+ (Config.Stimulus.bEnabled ? 1u : 0u) + (Config.Hearing.bEnabled ? 1u : 0u);
+		+ (Config.Stimulus.bEnabled ? 1u : 0u) + (Config.Hearing.bEnabled ? 1u : 0u) + (Config.Vision.bEnabled ? 1u : 0u);
 }
 inline bool IsEnabledBuiltinStage(const FRuntimeConfig& Config, std::uint64_t Id) noexcept
 {
 	return (Config.Utility.bEnabled && Id == UtilityStageId) || (Config.Spatial.bEnabled && Id == SpatialStageId)
-		|| (Config.Stimulus.bEnabled && Id == StimulusStageId) || (Config.Hearing.bEnabled && Id == HearingStageId);
+		|| (Config.Stimulus.bEnabled && Id == StimulusStageId) || (Config.Hearing.bEnabled && Id == HearingStageId)
+		|| (Config.Vision.bEnabled && Id == VisionStageId);
 }
 struct FInstanceAgentSlot
 {
@@ -68,6 +72,7 @@ struct FInstanceState
 	void ArmStop() noexcept;
 	[[nodiscard]] ERuntimeStatus StopInstance(std::uint64_t Tick, bool bRecordControl = true) noexcept;
 	void RunTicks(FRuntimeAdvanceResult& Result) noexcept;
+	void CaptureFoliageVisibility(std::uint64_t Tick) noexcept;
 	[[nodiscard]] std::size_t FindStage(std::uint64_t Id) const noexcept;
 	[[nodiscard]] std::span<std::byte> PublicationBuffer(std::size_t Index, std::uint8_t Buffer) noexcept;
 	[[nodiscard]] std::span<const std::byte> PublicationBuffer(std::size_t Index, std::uint8_t Buffer) const noexcept;
@@ -107,12 +112,21 @@ struct FInstanceState
 	RuntimeSupport::TUnique<FRuntimeSpatialState> Spatial;
 	RuntimeSupport::TUnique<FRuntimeStimulusState> Stimulus;
 	RuntimeSupport::TUnique<FRuntimeHearingState> Hearing;
+	RuntimeSupport::TShared<FRuntimeFoliageCatalogState> Foliage;
+	RuntimeSupport::TUnique<FRuntimeVisionState> Vision;
+	RuntimeSupport::FBuffer<FFoliageSceneVisibility> FoliageVisibility;
+	std::uint32_t FoliageVisiblePrefix = 0;
+	std::uint32_t FoliageVisibilityCursor = 0;
+	bool bFoliageVisibilityFailure = false;
 	std::uint64_t NextSpatialTileIncarnation = 1;
 	std::uint64_t NextSpatialProviderIncarnation = 1;
 	std::uint64_t NextSpatialPinOrdinal = 1;
 	std::uint64_t NextSpatialQueryIncarnation = 1;
 	FRuntimeStimulusSeeds StimulusSeeds;
 	FRuntimeHearingSeeds HearingSeeds;
+	FRuntimeVisionSeeds VisionSeeds;
+	std::array<FVisionProviderSetup, 4> VisionInitialProviders{};
+	std::uint32_t VisionInitialProviderCount = 0;
 	std::uint32_t PerceptionInitialBudget = 0;
 	bool bPerceptionRecording = false;
 #if defined(NEXUS_AI_RUNTIME_TEST_HOOKS)

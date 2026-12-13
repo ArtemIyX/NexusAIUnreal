@@ -6,6 +6,8 @@
 #include "AIRuntime/RuntimeSpatial.h"
 #include "AIRuntime/RuntimeStimulus.h"
 #include "AIRuntime/RuntimeHearing.h"
+#include "AIRuntime/RuntimeFoliage.h"
+#include "AIRuntime/RuntimeVision.h"
 
 #include <cstdint>
 
@@ -29,6 +31,8 @@ struct FRuntimeConfig
 	FRuntimeSpatialConfig Spatial;
 	FRuntimeStimulusConfig Stimulus;
 	FRuntimeHearingConfig Hearing;
+	FRuntimeFoliageConfig Foliage;
+	FRuntimeVisionConfig Vision;
 
 	bool operator==(const FRuntimeConfig&) const = default;
 };
@@ -53,6 +57,8 @@ struct FRuntimeCapacity
 	std::uint64_t SpatialBytes = 0;
 	std::uint64_t StimulusBytes = 0;
 	std::uint64_t HearingBytes = 0;
+	std::uint64_t FoliageBytes = 0;
+	std::uint64_t VisionBytes = 0;
 
 	bool operator==(const FRuntimeCapacity&) const = default;
 };

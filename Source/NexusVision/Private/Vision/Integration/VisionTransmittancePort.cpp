@@ -9,10 +9,13 @@ namespace Nexus::Vision
 FVisionTransmittancePort::FVisionTransmittancePort() noexcept = default;
 FVisionTransmittancePort::~FVisionTransmittancePort()
 {
-	NEXUS_CHECKF(!State || State->Stats.Outstanding == 0,
-		"Vision composition must retire outstanding child tickets before destruction.");
+	NEXUS_CHECKF(!State || State->Stats.Outstanding == 0, "Vision composition must retire outstanding child tickets before destruction.");
 }
 
+EVisionStatus FVisionTransmittancePort::MeasurePreparation(const FVisionTransmittanceLimits& Limits, FVisionPortPreparation& Out) noexcept
+{
+	return FVisionTransmittanceState::MeasurePreparation(Limits, Out);
+}
 EVisionStatus FVisionTransmittancePort::Prepare(const FVisionTransmittanceLimits& Limits) noexcept
 {
 	if (State && State->Stats.Outstanding != 0)
@@ -23,8 +26,13 @@ EVisionStatus FVisionTransmittancePort::Prepare(const FVisionTransmittanceLimits
 	{
 		return EVisionStatus::InvalidInput;
 	}
-	RuntimeSupport::TUnique<FVisionTransmittanceState> Next =
-		RuntimeSupport::TryMakeUnique<FVisionTransmittanceState>();
+	FVisionPortPreparation Preparation;
+	const auto Validation = MeasurePreparation(Limits, Preparation);
+	if (Validation != EVisionStatus::Ok)
+	{
+		return Validation;
+	}
+	RuntimeSupport::TUnique<FVisionTransmittanceState> Next = RuntimeSupport::TryMakeUnique<FVisionTransmittanceState>();
 	if (!Next)
 	{
 		return EVisionStatus::AllocationFailure;
@@ -71,11 +79,10 @@ FVisionTransmittanceStats FVisionTransmittancePort::GetStats() const noexcept
 	return State ? State->Stats : FVisionTransmittanceStats{};
 }
 
-EVisionSubmitStatus FVisionTransmittancePort::Submit(
-	const FVisionSequence Ticket, const std::span<const FVisionRayRequest> Requests) noexcept
+EVisionSubmitStatus FVisionTransmittancePort::Submit(const FVisionSequence Ticket,
+													 const std::span<const FVisionRayRequest> Requests) noexcept
 {
-	if (!State || !State->Solid || !State->Media || Ticket == 0 || Requests.empty()
-		|| State->Find(Ticket) != State->Batches.size())
+	if (!State || !State->Solid || !State->Media || Ticket == 0 || Requests.empty() || State->Find(Ticket) != State->Batches.size())
 	{
 		return EVisionSubmitStatus::Unavailable;
 	}
@@ -108,8 +115,7 @@ EVisionSubmitStatus FVisionTransmittancePort::Submit(
 	return EVisionSubmitStatus::Accepted;
 }
 
-FVisionPoll FVisionTransmittancePort::Poll(
-	const FVisionSequence Ticket, const std::span<FVisionRayResult> Results) noexcept
+FVisionPoll FVisionTransmittancePort::Poll(const FVisionSequence Ticket, const std::span<FVisionRayResult> Results) noexcept
 {
 	if (!State || Ticket == 0)
 	{
@@ -150,4 +156,4 @@ void FVisionTransmittancePort::RequestCancel(const FVisionSequence Ticket) noexc
 		}
 	}
 }
-}
+} // namespace Nexus::Vision

@@ -3,6 +3,7 @@
 #include "Foliage/Data/Enums/FoliageBuildStatus.h"
 #include "Foliage/Data/Structs/GridTransmittanceConfig.h"
 #include "Foliage/Data/Structs/GridTransmittanceStats.h"
+#include "Foliage/Data/Structs/GridTransmittanceCapacity.h"
 #include "Foliage/FoliageApi.h"
 #include "Foliage/FoliageSnapshotHandle.h"
 #include "Foliage/TransmittancePort.h"
@@ -19,6 +20,7 @@ public:
 	FGridTransmittancePort(const FGridTransmittancePort&) = delete;
 	FGridTransmittancePort& operator=(const FGridTransmittancePort&) = delete;
 
+	[[nodiscard]] static NEXUSFOLIAGE_API EFoliageBuildStatus Measure(const FGridTransmittanceConfig& Config, FGridTransmittanceCapacity& Out) noexcept;
 	// Re-prepare only after acknowledging all tickets.
 	[[nodiscard]] NEXUSFOLIAGE_API EFoliageBuildStatus Prepare(const FGridTransmittanceConfig& Config) noexcept;
 	// Publish on the owner thread at evaluation phase boundaries. Revisions must increase.

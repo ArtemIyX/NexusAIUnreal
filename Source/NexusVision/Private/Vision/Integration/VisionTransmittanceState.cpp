@@ -6,8 +6,13 @@
 
 namespace Nexus::Vision
 {
-EVisionStatus FVisionTransmittanceState::Resize(const FVisionTransmittanceLimits& Settings) noexcept
+EVisionStatus FVisionTransmittanceState::MeasurePreparation(const FVisionTransmittanceLimits& Settings,
+															FVisionPortPreparation& Out) noexcept
 {
+	if (!Settings.MaxOutstandingBatches || !Settings.MaxRaysPerBatch)
+	{
+		return EVisionStatus::InvalidInput;
+	}
 	constexpr std::size_t HeaderBytes = sizeof(FVisionTransmittanceState) + sizeof(FVisionTransmittancePort);
 	constexpr std::size_t PerRay = sizeof(FVisionSequence) + sizeof(FVisionRayResult) + sizeof(Foliage::FTransmittanceResult);
 	if (Settings.MaxReservedBytes < HeaderBytes)
@@ -15,14 +20,14 @@ EVisionStatus FVisionTransmittanceState::Resize(const FVisionTransmittanceLimits
 		return EVisionStatus::CapacityExceeded;
 	}
 	std::size_t Available = Settings.MaxReservedBytes - HeaderBytes;
-	if (Settings.MaxOutstandingBatches > Available / sizeof(FVisionTransmittanceBatch)
-		|| Settings.MaxOutstandingBatches > Batches.max_size())
+	if (Settings.MaxOutstandingBatches > Available / sizeof(FVisionTransmittanceBatch) ||
+		Settings.MaxOutstandingBatches > RuntimeSupport::FBuffer<FVisionTransmittanceBatch>::max_size())
 	{
 		return EVisionStatus::CapacityExceeded;
 	}
 	Available -= Settings.MaxOutstandingBatches * sizeof(FVisionTransmittanceBatch);
-	if (Settings.MaxRaysPerBatch > Available / sizeof(Foliage::FTransmittanceQuery)
-		|| Settings.MaxRaysPerBatch > QueryScratch.max_size())
+	if (Settings.MaxRaysPerBatch > Available / sizeof(Foliage::FTransmittanceQuery) ||
+		Settings.MaxRaysPerBatch > RuntimeSupport::FBuffer<Foliage::FTransmittanceQuery>::max_size())
 	{
 		return EVisionStatus::CapacityExceeded;
 	}
@@ -33,31 +38,31 @@ EVisionStatus FVisionTransmittanceState::Resize(const FVisionTransmittanceLimits
 	}
 
 	const std::size_t Slots = Settings.MaxOutstandingBatches * Settings.MaxRaysPerBatch;
-	if (Slots > std::min({Sequences.max_size(), SolidScratch.max_size(), MediaScratch.max_size()}))
+	if (Slots > std::min({RuntimeSupport::FBuffer<FVisionSequence>::max_size(), RuntimeSupport::FBuffer<FVisionRayResult>::max_size(),
+						  RuntimeSupport::FBuffer<Foliage::FTransmittanceResult>::max_size()}))
 	{
 		return EVisionStatus::CapacityExceeded;
 	}
-	if (!Batches.TryResize(Settings.MaxOutstandingBatches) || !Sequences.TryResize(Slots)
-		|| !SolidScratch.TryResize(Slots) || !MediaScratch.TryResize(Slots)
-		|| !QueryScratch.TryResize(Settings.MaxRaysPerBatch))
+	Available -= Slots * PerRay;
+	Out = {Settings.MaxReservedBytes - Available, 6};
+	return EVisionStatus::Ok;
+}
+EVisionStatus FVisionTransmittanceState::Resize(const FVisionTransmittanceLimits& Settings) noexcept
+{
+	FVisionPortPreparation Preparation;
+	const auto Status = MeasurePreparation(Settings, Preparation);
+	if (Status != EVisionStatus::Ok)
+	{
+		return Status;
+	}
+	const std::size_t Slots = Settings.MaxOutstandingBatches * Settings.MaxRaysPerBatch;
+	if (!Batches.TryResize(Settings.MaxOutstandingBatches) || !Sequences.TryResize(Slots) || !SolidScratch.TryResize(Slots) ||
+		!MediaScratch.TryResize(Slots) || !QueryScratch.TryResize(Settings.MaxRaysPerBatch))
 	{
 		return EVisionStatus::AllocationFailure;
 	}
 	Limits = Settings;
-	const std::array<std::size_t, 5> Counts{
-		Batches.capacity(), Sequences.capacity(), SolidScratch.capacity(), MediaScratch.capacity(), QueryScratch.capacity()};
-	constexpr std::array<std::size_t, 5> Sizes{sizeof(FVisionTransmittanceBatch), sizeof(FVisionSequence),
-		sizeof(FVisionRayResult), sizeof(Foliage::FTransmittanceResult), sizeof(Foliage::FTransmittanceQuery)};
-	Available = Settings.MaxReservedBytes - HeaderBytes;
-	for (std::size_t Index = 0; Index < Sizes.size(); ++Index)
-	{
-		if (Counts[Index] > Available / Sizes[Index])
-		{
-			return EVisionStatus::CapacityExceeded;
-		}
-		Available -= Counts[Index] * Sizes[Index];
-	}
-	Stats.ReservedBytes = Settings.MaxReservedBytes - Available;
+	Stats.ReservedBytes = Preparation.ReservedBytes;
 	return EVisionStatus::Ok;
 }
 
@@ -73,8 +78,7 @@ std::size_t FVisionTransmittanceState::Find(const FVisionSequence Ticket) const 
 	return Batches.size();
 }
 
-bool FVisionTransmittanceState::CopySequences(
-	const std::size_t Slot, const std::span<const FVisionRayRequest> Requests) noexcept
+bool FVisionTransmittanceState::CopySequences(const std::size_t Slot, const std::span<const FVisionRayRequest> Requests) noexcept
 {
 	std::span<FVisionSequence> Range(Sequences.data() + Slot * Limits.MaxRaysPerBatch, Requests.size());
 	for (std::size_t Index = 0; Index < Requests.size(); ++Index)
@@ -85,8 +89,7 @@ bool FVisionTransmittanceState::CopySequences(
 	return Range.front() != 0 && std::adjacent_find(Range.begin(), Range.end()) == Range.end();
 }
 
-void FVisionTransmittanceState::SubmitMedia(
-	const std::size_t Slot, const std::span<const FVisionRayRequest> Requests) noexcept
+void FVisionTransmittanceState::SubmitMedia(const std::size_t Slot, const std::span<const FVisionRayRequest> Requests) noexcept
 {
 	NEXUS_VISION_SCOPE(NexusFoliage_MediaAdmission);
 	FVisionTransmittanceBatch& Batch = Batches[Slot];
@@ -103,11 +106,11 @@ void FVisionTransmittanceState::SubmitMedia(
 		}
 		const Foliage::ETransmittanceTier Tier =
 			Ray.Tier == EVisionTier::Far ? Foliage::ETransmittanceTier::Far : Foliage::ETransmittanceTier::Near;
-		QueryScratch[Index] = {Ray.Sequence, Batch.Revision, Ray.SampleUs, {Ray.From.X, Ray.From.Y, Ray.From.Z},
-			{Ray.To.X, Ray.To.Y, Ray.To.Z}, Tier};
+		QueryScratch[Index] = {
+			Ray.Sequence, Batch.Revision, Ray.SampleUs, {Ray.From.X, Ray.From.Y, Ray.From.Z}, {Ray.To.X, Ray.To.Y, Ray.To.Z}, Tier};
 	}
-	const Foliage::ETransmittanceSubmitStatus Status = Media->Submit(Batch.Ticket,
-		std::span<const Foliage::FTransmittanceQuery>(QueryScratch.data(), Batch.Count));
+	const Foliage::ETransmittanceSubmitStatus Status =
+		Media->Submit(Batch.Ticket, std::span<const Foliage::FTransmittanceQuery>(QueryScratch.data(), Batch.Count));
 	Batch.bIsMediaPending = Status == Foliage::ETransmittanceSubmitStatus::Accepted;
 	Batch.bIsMediaSaturated = Status == Foliage::ETransmittanceSubmitStatus::Capacity;
 }
@@ -119,4 +122,4 @@ void FVisionTransmittanceState::Count(std::uint64_t& Counter) noexcept
 		++Counter;
 	}
 }
-}
+} // namespace Nexus::Vision

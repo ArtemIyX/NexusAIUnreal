@@ -191,7 +191,7 @@ ERuntimeStatus FRuntimeInstance::BeginSpatialRecording(FRuntimeOwner Owner) noex
 	if (!Lock) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->Spatial) { return ERuntimeStatus::SpatialDisabled; }
-	if (State->Config.Stimulus.bEnabled || State->Config.Hearing.bEnabled) { return ERuntimeStatus::InvalidReplay; }
+	if (State->Config.Stimulus.bEnabled || State->Config.Hearing.bEnabled || State->Config.Vision.bEnabled) { return ERuntimeStatus::InvalidReplay; }
 	auto& Service = *State->Spatial;
 	if (Service.IsManaged() || State->Clock.Observe().Tick != 0 || State->Admission.Observe().bReplay
 		|| State->Config.Admission.TraceRecordsPerStream == 0 || Service.Config.MaxDispatchTraceRecords == 0

@@ -7,6 +7,7 @@
 #include "Vision/Data/Structs/VisionCounters.h"
 #include "Vision/Data/Structs/VisionFrame.h"
 #include "Vision/Data/Structs/VisionProfile.h"
+#include "Vision/Data/Structs/VisionPreparation.h"
 #include "Vision/Data/Structs/VisionRayRequest.h"
 #include "Vision/Data/Structs/VisionRayResult.h"
 #include "Vision/Data/Structs/VisionTransition.h"
@@ -21,7 +22,17 @@ struct FCandidateView;
 class FVisionStorage
 {
 public:
+	[[nodiscard]] static EVisionStatus MeasurePreparation(const FVisionProfile&, FVisionPreparation&) noexcept;
 	[[nodiscard]] EVisionStatus Prepare(const FVisionProfile& Settings) noexcept;
+	[[nodiscard]] bool IsDrained() const noexcept
+	{
+		return BoundPort == nullptr && BatchOrder.empty();
+	}
+	[[nodiscard]] std::size_t ActiveCount() const noexcept
+	{
+		return Active.size();
+	}
+	void ResetAfterDrain() noexcept;
 	[[nodiscard]] EVisionStatus ValidateFrame(const FVisionFrame& Frame, const IVisionRayPort& Port) const noexcept;
 	void Gather(const FVisionFrame& Frame) noexcept;
 	void Select(const FVisionFrame& Frame) noexcept;
@@ -29,8 +40,7 @@ public:
 	void Publish(const FVisionFrame& Frame, FVisionObservationId& NextObservation) noexcept;
 	void Poll(FVisionTimeUs NowUs, IVisionRayPort& Port, FVisionTiming* Timing) noexcept;
 	void Plan(FVisionTimeUs NowUs, FVisionTiming* Timing) noexcept;
-	[[nodiscard]] EVisionStatus Submit(
-		const FVisionFrame& Frame, IVisionRayPort& Port, FVisionSequence& NextSequence) noexcept;
+	[[nodiscard]] EVisionStatus Submit(const FVisionFrame& Frame, IVisionRayPort& Port, FVisionSequence& NextSequence) noexcept;
 	void RecordInsights() const noexcept;
 
 	FVisionProfile Profile{};
@@ -51,10 +61,8 @@ private:
 	[[nodiscard]] EVisionStatus ResizeStorage() noexcept;
 	[[nodiscard]] bool AllocateStorage(std::size_t Rows, std::size_t Events, std::size_t RayStorage) noexcept;
 	[[nodiscard]] static bool IsValidObserver(const FVisionObserver& Observer) noexcept;
-	[[nodiscard]] bool EvaluateCandidate(
-		FCandidate& Candidate, const FCandidateView& View, const FVisionTarget& Target) const noexcept;
-	[[nodiscard]] FVisionPointMask FindAvailablePoints(
-		const FCandidateView& View, const FVisionTarget& Target) const noexcept;
+	[[nodiscard]] bool EvaluateCandidate(FCandidate& Candidate, const FCandidateView& View, const FVisionTarget& Target) const noexcept;
+	[[nodiscard]] FVisionPointMask FindAvailablePoints(const FCandidateView& View, const FVisionTarget& Target) const noexcept;
 	void GatherObserver(const FVisionFrame& Frame, std::size_t Index, bool bIsEngaged) noexcept;
 	[[nodiscard]] static bool CandidateIsBetter(const FCandidate& Lhs, const FCandidate& Rhs) noexcept;
 	[[nodiscard]] static bool CandidateKeyLess(const FCandidate& Lhs, const FCandidate& Rhs) noexcept;
@@ -68,13 +76,11 @@ private:
 	[[nodiscard]] FVisionObservation MakeObservation(const FVisPair& Pair, double AtUs) const noexcept;
 	void AdvancePair(FVisPair& Pair, double BeginUs, double EndUs, FVisionObservationId& NextObservation) noexcept;
 	[[nodiscard]] bool CanPromote(const FVisPair& Pair, double Visibility) const noexcept;
-	[[nodiscard]] bool TryStageChange(
-		FVisPair& Pair, double AtUs, double Visibility, FVisionObservationId& NextObservation) noexcept;
+	[[nodiscard]] bool TryStageChange(FVisPair& Pair, double AtUs, double Visibility, FVisionObservationId& NextObservation) noexcept;
 	[[nodiscard]] double Integrate(FVisPair& Pair, double BeginUs, double Boundary, double Visibility,
-		FVisionObservationId& NextObservation) noexcept;
+								   FVisionObservationId& NextObservation) noexcept;
 
-	void ApplyBatch(
-		std::span<const FVisionRayRequest> Requests, std::span<FVisionRayResult> Results, FVisionTimeUs NowUs) noexcept;
+	void ApplyBatch(std::span<const FVisionRayRequest> Requests, std::span<FVisionRayResult> Results, FVisionTimeUs NowUs) noexcept;
 	void ApplyResult(const FVisionRayRequest& Request, const FVisionRayResult& Result, FVisionTimeUs NowUs) noexcept;
 	[[nodiscard]] FRayDue BuildDue(std::size_t Slot) const noexcept;
 	[[nodiscard]] FVisionTimeUs GetRefresh(const FVisPair& Pair) const noexcept;
@@ -82,10 +88,9 @@ private:
 	[[nodiscard]] static bool ReserveLess(const FRayDue& Lhs, const FRayDue& Rhs) noexcept;
 	[[nodiscard]] static bool PriorityLess(const FRayDue& Lhs, const FRayDue& Rhs) noexcept;
 	[[nodiscard]] static bool ResultSequenceLess(const FVisionRayResult& Lhs, const FVisionRayResult& Rhs) noexcept;
-	[[nodiscard]] bool PollBatch(
-		std::size_t Slot, FVisionTimeUs NowUs, IVisionRayPort& Port, FVisionTiming* Timing) noexcept;
-	void FillRequests(const FVisionFrame& Frame, FVisionSequence Ticket, std::span<FVisionRayRequest> Buffer,
-		bool bIsReserve, std::size_t& Count) noexcept;
+	[[nodiscard]] bool PollBatch(std::size_t Slot, FVisionTimeUs NowUs, IVisionRayPort& Port, FVisionTiming* Timing) noexcept;
+	void FillRequests(const FVisionFrame& Frame, FVisionSequence Ticket, std::span<FVisionRayRequest> Buffer, bool bIsReserve,
+					  std::size_t& Count) noexcept;
 	void BookkeepRays(FVisionTimeUs NowUs, std::span<const FVisionRayRequest> Requests) noexcept;
 	void AccountDeadline(FVisPair& Pair, FVisionTimeUs NowUs, bool bIsCompleted) noexcept;
 
@@ -106,4 +111,4 @@ private:
 	RuntimeSupport::FBuffer<FVisionRayRequest> Requests;
 	RuntimeSupport::FBuffer<FVisionRayResult> ResultScratch;
 };
-}
+} // namespace Nexus::Vision
