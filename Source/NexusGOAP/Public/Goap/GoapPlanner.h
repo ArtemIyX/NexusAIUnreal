@@ -22,6 +22,7 @@ public:
 		const FGoapRequest& Request, FGoapWorkspace& Workspace, std::span<FGoapActionId> Output) noexcept;
 
 private:
+	friend class FGoapActionSet;
 	[[nodiscard]] static FGoapResult Validate(
 		const FGoapRequest& Request, bool& bHasUniformCost, FGoapFactMask& WrittenFacts) noexcept;
 	[[nodiscard]] static EGoapValidationReason ValidateAction(

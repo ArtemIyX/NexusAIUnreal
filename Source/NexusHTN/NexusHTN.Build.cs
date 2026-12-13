@@ -7,6 +7,7 @@ public class NexusHTN : ModuleRules
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         CppStandard = CppStandardVersion.Cpp20;
         PrivateDependencyModuleNames.Add("Core");
+        PublicDependencyModuleNames.Add("NexusRuntimeSupport");
 
         // Force rules reevaluation with -NoUBTMakefiles when changing this setting.
         string RequestedInsightsLevel = System.Environment.GetEnvironmentVariable("NEXUSHTN_INSIGHTS") ?? "0";

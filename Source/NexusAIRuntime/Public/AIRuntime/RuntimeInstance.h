@@ -72,6 +72,11 @@ public:
 	[[nodiscard]] ERuntimeStatus CopyPerceptionSceneVisibility(FRuntimeOwner Owner, std::span<FFoliageSceneVisibility> Values, std::size_t& OutCount) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyPerceptionVisionDispatch(FRuntimeOwner Owner, std::uint32_t Index, std::span<std::byte> Bytes,
 		FVisionDispatchRecord& Out, std::size_t& OutWritten) const noexcept;
+	[[nodiscard]] ERuntimeStatus AcquirePlanningProgramPublisher(FRuntimeOwner Owner, FPlanningProgramPublisher& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus CopyPlanningProgramRevision(FRuntimeOwner Owner, std::uint32_t Index, std::span<std::byte> Bytes,
+		FRuntimePlanningProgramKey& OutKey, std::size_t& OutWritten) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopyPlanningProgramVisibility(FRuntimeOwner Owner, std::span<FPlanningProgramVisibility> Values, std::size_t& OutCount) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopyPlans(FRuntimeOwner Owner, std::span<FRuntimePlanningPlanValue> Values, std::size_t& OutCount) const noexcept;
 	[[nodiscard]] ERuntimeStatus AcquireHfsmProgramPublisher(FRuntimeOwner Owner, FHfsmProgramPublisher& Out) noexcept;
 	[[nodiscard]] ERuntimeStatus CopyHfsmProgramRevision(FRuntimeOwner Owner, std::uint32_t Index, std::span<std::byte> Bytes,
 		FRuntimeHfsmProgramKey& OutKey, std::size_t& OutWritten) const noexcept;
@@ -93,7 +98,8 @@ public:
 		std::span<const FVisionReplayDispatch> Dispatches = {},
 		std::span<const FPerceptionReplayNavigation> Navigation = {}, std::span<const FBeliefNavigationVisibility> NavigationVisibility = {},
 		std::span<const FPerceptionReplayConditionBundle> ConditionBundles = {}, std::span<const FConditionBundleVisibility> ConditionVisibility = {},
-		std::span<const FPerceptionReplayHfsmProgram> HfsmPrograms = {}, std::span<const FHfsmProgramVisibility> HfsmVisibility = {}) noexcept;
+		std::span<const FPerceptionReplayHfsmProgram> HfsmPrograms = {}, std::span<const FHfsmProgramVisibility> HfsmVisibility = {},
+		std::span<const FPerceptionReplayPlanningProgram> PlanningPrograms = {}, std::span<const FPlanningProgramVisibility> PlanningVisibility = {}) noexcept;
 	[[nodiscard]] ERuntimeStatus BeginUtilityRecording(FRuntimeOwner Owner) noexcept;
 	[[nodiscard]] ERuntimeStatus ReadUtilityReplaySetup(FRuntimeOwner Owner, FUtilityReplaySetup& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyUtilityCatalogVisibility(FRuntimeOwner Owner, std::span<FUtilityCatalogVisibility> Out, std::size_t& OutCount) const noexcept;
@@ -188,6 +194,7 @@ private:
 	FRuntimeCognitionSeeds SavedCognitionSeeds;
 	FRuntimeBlackboardSeeds SavedBlackboardSeeds;
 	FRuntimeActionsSeeds SavedActionsSeeds;
+	FRuntimePlanningSeeds SavedPlanningSeeds;
 	std::uint64_t SavedNextSpatialTileIncarnation = 1;
 	std::uint64_t SavedNextSpatialProviderIncarnation = 1;
 	std::uint64_t SavedNextSpatialPinOrdinal = 1;

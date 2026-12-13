@@ -257,6 +257,43 @@ ERuntimeStatus FRuntimeWorker::TryExtractAdmissionControl(FAdmissionControlRecor
 	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
 	return Current->Loop.TryExtractAdmissionControl(Out);
 }
+ERuntimeStatus FRuntimeWorker::AcquirePlanningProgramPublisher(FPlanningProgramPublisher& Out) noexcept
+{
+	const FGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	const FGate Loop(Current->LoopGate);
+	if (!Loop.Held()) { return ERuntimeStatus::Busy; }
+	return Current->Loop.AcquirePlanningProgramPublisher(Out);
+}
+ERuntimeStatus FRuntimeWorker::CopyPlanningProgramRevision(std::uint32_t Index, std::span<std::byte> Bytes, FRuntimePlanningProgramKey& OutKey, std::size_t& OutWritten) const noexcept
+{
+	const FGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopyPlanningProgramRevision(Index, Bytes, OutKey, OutWritten);
+}
+ERuntimeStatus FRuntimeWorker::CopyPlanningProgramVisibility(std::span<FPlanningProgramVisibility> Values, std::size_t& OutCount) const noexcept
+{
+	const FGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopyPlanningProgramVisibility(Values, OutCount);
+}
+ERuntimeStatus FRuntimeWorker::CopyPlans(std::span<FRuntimePlanningPlanValue> Values, std::size_t& OutCount) const noexcept
+{
+	const FGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopyPlans(Values, OutCount);
+}
 ERuntimeStatus FRuntimeWorker::AcquireHfsmProgramPublisher(FHfsmProgramPublisher& Out) noexcept
 {
 	const FGate Control(ControllerGate);

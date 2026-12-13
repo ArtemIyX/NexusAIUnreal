@@ -4,12 +4,11 @@
 #include "Htn/Data/Structs/HtnDomainDefinition.h"
 
 #include <algorithm>
-#include <vector>
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 namespace Nexus::HTN
 {
-FHtnGraphFrame FHtnDomainValidation::MakeGraphFrame(
-	const FHtnDomainDefinition& Definition, const FHtnTaskId Compound) noexcept
+FHtnGraphFrame FHtnDomainValidation::MakeGraphFrame(const FHtnDomainDefinition& Definition, const FHtnTaskId Compound) noexcept
 {
 	const FHtnMethodId Method = Definition.Compounds[Compound].FirstMethod;
 	return {Compound, Method, Definition.Methods[Method].FirstSubtask};
@@ -36,11 +35,15 @@ bool FHtnDomainValidation::HasNextSubtask(const FHtnDomainDefinition& Definition
 	return false;
 }
 
-FHtnDiagnostic FHtnDomainValidation::ValidateGraph(const FHtnDomainDefinition& Definition, FHtnDepth& MaxDepth)
+FHtnDiagnostic FHtnDomainValidation::ValidateGraph(const FHtnDomainDefinition& Definition, FHtnDepth& MaxDepth) noexcept
 {
-	std::vector<FHtnDepth> Depths(Definition.Compounds.size(), 0);
-	std::vector<FHtnGraphFrame> Stack;
-	Stack.reserve(std::min(Definition.Compounds.size(), static_cast<std::size_t>(HtnHardMaxDepth)));
+	RuntimeSupport::FBuffer<FHtnDepth> Depths;
+	RuntimeSupport::FBuffer<FHtnGraphFrame> Stack;
+	if (!Depths.TryResize(Definition.Compounds.size()) || !Stack.TryResize(Definition.Compounds.size()))
+	{
+		return {EHtnValidationError::AllocationFailure, EHtnDomainTable::Compounds};
+	}
+	std::size_t StackSize = 0;
 
 	for (FHtnTaskId Root = 0; Root < Definition.Compounds.size(); ++Root)
 	{
@@ -48,8 +51,8 @@ FHtnDiagnostic FHtnDomainValidation::ValidateGraph(const FHtnDomainDefinition& D
 		{
 			continue;
 		}
-		Stack.push_back(MakeGraphFrame(Definition, Root));
-		const FHtnDiagnostic Diagnostic = VisitGraph(Definition, MaxDepth, Depths, Stack);
+		Stack[StackSize++] = MakeGraphFrame(Definition, Root);
+		const FHtnDiagnostic Diagnostic = VisitGraph(Definition, MaxDepth, Depths, Stack, StackSize);
 		if (Diagnostic.Error != EHtnValidationError::None)
 		{
 			return Diagnostic;
@@ -58,15 +61,15 @@ FHtnDiagnostic FHtnDomainValidation::ValidateGraph(const FHtnDomainDefinition& D
 	return {};
 }
 
-FHtnDiagnostic FHtnDomainValidation::VisitGraph(const FHtnDomainDefinition& Definition, FHtnDepth& MaxDepth,
-	std::vector<FHtnDepth>& Depths, std::vector<FHtnGraphFrame>& Stack)
+FHtnDiagnostic FHtnDomainValidation::VisitGraph(const FHtnDomainDefinition& Definition, FHtnDepth& MaxDepth, std::span<FHtnDepth> Depths,
+												std::span<FHtnGraphFrame> Stack, std::size_t& StackSize) noexcept
 {
 	// Zero denotes an unvisited node, Visiting a gray node, and a depth a completed node.
 	constexpr FHtnDepth Visiting = InvalidHtnIndex;
-	Depths[Stack.back().Compound] = Visiting;
-	while (!Stack.empty())
+	Depths[Stack[StackSize - 1].Compound] = Visiting;
+	while (StackSize)
 	{
-		FHtnGraphFrame& Frame = Stack.back();
+		FHtnGraphFrame& Frame = Stack[StackSize - 1];
 		if (!HasNextSubtask(Definition, Frame))
 		{
 			if (Frame.Depth > HtnHardMaxDepth)
@@ -75,7 +78,7 @@ FHtnDiagnostic FHtnDomainValidation::VisitGraph(const FHtnDomainDefinition& Defi
 			}
 			Depths[Frame.Compound] = Frame.Depth;
 			MaxDepth = std::max(MaxDepth, Frame.Depth);
-			Stack.pop_back();
+			--StackSize;
 			continue;
 		}
 
@@ -87,7 +90,7 @@ FHtnDiagnostic FHtnDomainValidation::VisitGraph(const FHtnDomainDefinition& Defi
 		}
 		if (ChildDepth == 0)
 		{
-			Stack.push_back(MakeGraphFrame(Definition, Child.Index));
+			Stack[StackSize++] = MakeGraphFrame(Definition, Child.Index);
 			Depths[Child.Index] = Visiting;
 			continue;
 		}
@@ -96,4 +99,4 @@ FHtnDiagnostic FHtnDomainValidation::VisitGraph(const FHtnDomainDefinition& Defi
 	}
 	return {};
 }
-}
+} // namespace Nexus::HTN

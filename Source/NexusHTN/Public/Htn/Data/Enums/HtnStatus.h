@@ -11,6 +11,10 @@ enum class EHtnStatus : std::uint8_t
 	InvalidRequest,
 	BudgetExceeded,
 	WorkspaceTooSmall,
-	OutputTooSmall
+	OutputTooSmall,
+	Ready,
+	InvalidConfiguration,
+	CapacityExceeded,
+	AllocationFailure
 };
-}
+} // namespace Nexus::HTN

@@ -24,5 +24,7 @@ public class NexusAIRuntime : ModuleRules
         PublicDependencyModuleNames.Add("NexusConditionVM");
         PublicDependencyModuleNames.Add("NexusHFSM");
         PublicDependencyModuleNames.Add("NexusReservations");
+        PublicDependencyModuleNames.Add("NexusGOAP");
+        PublicDependencyModuleNames.Add("NexusHTN");
     }
 }

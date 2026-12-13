@@ -3,6 +3,10 @@
 
 namespace Nexus::AIRuntime
 {
+ERuntimeStatus FPlanningAdapterStage::Execute(FStageContext& Context) noexcept
+{
+	return Context.State.Planning->Execute(Context);
+}
 ERuntimeStatus FActionsAdapterStage::Execute(FStageContext& Context) noexcept
 {
 	return Context.State.Actions->Execute(Context);

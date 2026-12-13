@@ -6,6 +6,8 @@ namespace Nexus::AIRuntime
 {
 class FRuntimeConditionBundleCatalogState;
 struct FRuntimeBlackboardData;
+struct FRuntimePlanningFactBinding;
+struct FRuntimePlanningFactSnapshot;
 namespace Tests
 {
 struct FRuntimeBlackboardTestAccess;
@@ -46,6 +48,14 @@ public:
 	[[nodiscard]] EBlackboardDisposition EvaluateTrustedGuard(FAgentSourceKey Source, FRuntimeBoardKey Agent, FRuntimeBoardKey Squad,
 		const ConditionVM::FConditionBundleLease& Bundle, std::uint64_t Program, std::uint32_t ConditionEvents,
 		std::uint64_t RequiredTick, std::uint64_t ExpectedEpoch, FRuntimeBlackboardEvaluation& Out) const noexcept;
+
+	[[nodiscard]] EBlackboardDisposition ValidateTrustedBoolFactContext(FAgentSourceKey Source, FRuntimeBoardKey Agent, FRuntimeBoardKey Squad,
+		const ConditionVM::FConditionBundleLease& Bundle, std::span<const FRuntimePlanningFactBinding> Bindings,
+		std::uint64_t RequiredTick) const noexcept;
+	// Copies selected committed Bool values; revision and epoch are provenance, not change counters.
+	[[nodiscard]] EBlackboardDisposition CaptureTrustedBoolFacts(FAgentSourceKey Source, FRuntimeBoardKey Agent, FRuntimeBoardKey Squad,
+		const ConditionVM::FConditionBundleLease& Bundle, std::span<const FRuntimePlanningFactBinding> Bindings,
+		std::uint64_t RequiredTick, std::uint64_t ExpectedEpoch, FRuntimePlanningFactSnapshot& Out) const noexcept;
 
 private:
 	friend struct FRuntimeBlackboardData;

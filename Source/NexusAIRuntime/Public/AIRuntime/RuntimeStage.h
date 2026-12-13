@@ -16,6 +16,7 @@ struct FInstanceState;
 class FStageContext;
 class FRuntimeBlackboardState;
 class FRuntimeActionsState;
+class FRuntimePlanningState;
 class FRuntimeBlackboardBindings;
 
 enum class EStageWorkClass : std::uint8_t
@@ -138,6 +139,8 @@ private:
 	friend class FBeliefsAdapterStage;
 	friend class FBlackboardAdapterStage;
 	friend class FActionsAdapterStage;
+	friend class FPlanningAdapterStage;
+	friend class FRuntimePlanningState;
 	friend class FRuntimeBlackboardState;
 	friend class FRuntimeActionsState;
 	friend ERuntimeStatus ApplyRuntimeBlackboardProjections(FStageContext&, FRuntimeBlackboardState&, const RuntimeSupport::TShared<const FRuntimeBlackboardBindings>&) noexcept;

@@ -3,7 +3,6 @@
 #include "Data/Structs/HtnGuardMasks.h"
 
 #include <algorithm>
-#include <memory>
 
 namespace Nexus::HTN
 {
@@ -11,25 +10,25 @@ bool FHtnDomain::HasVectorWidth(const FHtnCompound& Compound) noexcept
 {
 	return Compound.MethodCount >= FHtnGuardScan::VectorWidth;
 }
-
-std::unique_ptr<FHtnGuardMasks> FHtnDomain::BuildGuardMasks(
-	const FHtnDomainDefinition& Definition, const std::span<const FHtnMethodId> Ranked)
+RuntimeSupport::TUnique<FHtnGuardMasks> FHtnDomain::BuildGuardMasks(const FHtnDomainDefinition& Definition,
+																	std::span<const FHtnMethodId> Ranked) noexcept
 {
 	if (std::ranges::none_of(Definition.Compounds, HasVectorWidth))
 	{
 		return {};
 	}
-
-	std::unique_ptr<FHtnGuardMasks> Masks = std::make_unique<FHtnGuardMasks>();
-	Masks->Care.reserve(Ranked.size());
-	Masks->Expected.reserve(Ranked.size());
-	for (const FHtnMethodId Id : Ranked)
+	auto Masks = RuntimeSupport::TryMakeUnique<FHtnGuardMasks>();
+	if (!Masks || !Masks->Care.TryResize(Ranked.size()) || !Masks->Expected.TryResize(Ranked.size()))
 	{
-		const FHtnCondition& Guard = Definition.Methods[Id].Condition;
-		Masks->Care.push_back(Guard.RequiredTrue | Guard.RequiredFalse);
-		Masks->Expected.push_back(Guard.RequiredTrue);
+		return {};
+	}
+	for (std::size_t Index = 0; Index < Ranked.size(); ++Index)
+	{
+		const auto& Guard = Definition.Methods[Ranked[Index]].Condition;
+		Masks->Care[Index] = Guard.RequiredTrue | Guard.RequiredFalse;
+		Masks->Expected[Index] = Guard.RequiredTrue;
 	}
 	Masks->bHasAvx2 = FHtnGuardScan::CanUseAvx2();
 	return Masks;
 }
-}
+} // namespace Nexus::HTN

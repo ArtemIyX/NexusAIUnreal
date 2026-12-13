@@ -14,6 +14,8 @@ ERuntimeStatus FInstanceState::StopInstance(std::uint64_t Tick, bool bRecordCont
 {
 	if (!bStopArmed) { return StopStatus; }
 	bStopArmed = false;
+	const auto PlanningStop = Planning ? Planning->Shutdown(Tick) : ERuntimeStatus::Ready;
+	if (PlanningPrograms) { PlanningPrograms->Close(); }
 	if (Actions) { Actions->BeginShutdown(); }
 	Admission.CloseIngress();
 	if (Utility)
@@ -39,6 +41,7 @@ ERuntimeStatus FInstanceState::StopInstance(std::uint64_t Tick, bool bRecordCont
 		FInstanceStageSlot& Stage = Stages[Order[Position]];
 		ERuntimeStatus Status = Stage.Stage->StopForInstance();
 		if (Stage.Definition.Id == SpatialStageId && Spatial && Spatial->bDispatchMismatch) { Status = ERuntimeStatus::InvalidReplay; }
+		if (Stage.Definition.Id == PlanningStageId && PlanningStop != ERuntimeStatus::Ready) { Status = PlanningStop; }
 		if (Stage.Definition.Id == ActionsStageId && ActionsStop != ERuntimeStatus::Ready) { Status = ActionsStop; }
 		if (Stage.Definition.Id == BlackboardStageId && BlackboardStop != ERuntimeStatus::Ready) { Status = BlackboardStop; }
 		if (Stage.Definition.Id == VisionStageId && VisionStop != ERuntimeStatus::Ready) { Status = VisionStop; }

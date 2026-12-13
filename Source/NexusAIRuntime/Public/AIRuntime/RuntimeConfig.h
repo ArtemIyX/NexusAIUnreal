@@ -15,6 +15,8 @@
 #include "AIRuntime/RuntimeBlackboardBindings.h"
 #include "AIRuntime/RuntimeActions.h"
 #include "AIRuntime/RuntimeHfsmProgramCatalog.h"
+#include "AIRuntime/RuntimePlanning.h"
+#include "AIRuntime/RuntimePlanningProgramCatalog.h"
 
 #include <cstdint>
 
@@ -48,6 +50,8 @@ struct FRuntimeConfig
 	FRuntimeBlackboardBindingsLease BlackboardBindings;
 	FRuntimeActionsConfig Actions;
 	FRuntimeHfsmProgramCatalogConfig HfsmPrograms;
+	FRuntimePlanningConfig Planning;
+	FRuntimePlanningProgramCatalogConfig PlanningPrograms;
 
 	bool operator==(const FRuntimeConfig& Other) const noexcept
 	{
@@ -72,6 +76,8 @@ struct FRuntimeConfig
 			&& Beliefs == Other.Beliefs
 			&& Actions == Other.Actions
 			&& HfsmPrograms == Other.HfsmPrograms
+			&& Planning == Other.Planning
+			&& PlanningPrograms == Other.PlanningPrograms
 			&& Blackboard == Other.Blackboard
 			&& ConditionBundles == Other.ConditionBundles
 			&& ((!BlackboardBindings && !Other.BlackboardBindings) || (BlackboardBindings && Other.BlackboardBindings && BlackboardBindings->ContentEquals(*Other.BlackboardBindings)));
@@ -104,6 +110,7 @@ struct FRuntimeCapacity
 	std::uint64_t CognitionBytes = 0;
 	std::uint64_t ConditionBundleBytes = 0, BlackboardBytes = 0, BlackboardBindingBytes = 0;
 	std::uint64_t ActionsBytes = 0, HfsmProgramBytes = 0, ReservationResourceBytes = 0;
+	std::uint64_t PlanningBytes = 0, PlanningProgramBytes = 0;
 
 	bool operator==(const FRuntimeCapacity&) const = default;
 };

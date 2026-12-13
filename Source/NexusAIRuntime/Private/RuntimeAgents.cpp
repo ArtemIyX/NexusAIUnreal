@@ -70,6 +70,7 @@ void FInstanceState::RemoveConnectionAgents(FAgentSourceKey Source, std::uint64_
 	if (Hearing) { Hearing->CloseSource(Source, Tick); }
 	if (Vision) { Vision->CloseSource(Source, Tick); }
 	if (Cognition) { Cognition->CloseSource(Source, Tick); }
+	if (Planning) { Planning->CloseSource(Source, Tick); }
 	if (Actions) { Actions->CloseSource(Source, Tick); }
 	if (Blackboard) { Blackboard->CloseSource(Source, Tick); }
 	for (std::size_t Index = 0; Index < Agents.size(); ++Index)
@@ -114,6 +115,7 @@ ERuntimeStatus FInstanceState::RemoveAgent(FAgentHandle Handle, std::uint64_t Ti
 void FInstanceState::RemoveAgentAt(std::size_t Index, std::uint64_t Tick) noexcept
 {
 	FInstanceAgentSlot& Slot = Agents[Index];
+	if (Planning) { Planning->OnAgentRemoved(Slot.Key, Tick); }
 	if (Actions) { Actions->OnAgentRemoved(Slot.Key, Tick); }
 	if (Blackboard) { Blackboard->OnAgentRemoved(Slot.Key, Tick); }
 	if (Slot.bUtility) { Utility->Remove(Index); }

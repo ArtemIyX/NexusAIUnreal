@@ -2,14 +2,14 @@
 
 #include "Htn/HtnTypes.h"
 
-#include <vector>
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 namespace Nexus::HTN
 {
 struct FHtnGuardMasks
 {
-	std::vector<FHtnFactMask> Care;
-	std::vector<FHtnFactMask> Expected;
+	RuntimeSupport::FBuffer<FHtnFactMask> Care;
+	RuntimeSupport::FBuffer<FHtnFactMask> Expected;
 	bool bHasAvx2 = false;
 };
-}
+} // namespace Nexus::HTN

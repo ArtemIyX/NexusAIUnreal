@@ -50,6 +50,17 @@ struct FPerceptionReplayHfsmProgram
 	FRuntimeHfsmProgramKey Key;
 	std::span<const std::byte> Bytes;
 };
+struct FPlanningProgramVisibility
+{
+	std::uint64_t Tick = 0;
+	std::uint32_t PublishedPrefix = 0;
+	bool operator==(const FPlanningProgramVisibility&) const = default;
+};
+struct FPerceptionReplayPlanningProgram
+{
+	FRuntimePlanningProgramKey Key;
+	std::span<const std::byte> Bytes;
+};
 struct FPerceptionReplaySetup
 {
 	FRuntimeConfig Config;
@@ -59,8 +70,9 @@ struct FPerceptionReplaySetup
 	FRuntimeCognitionSeeds Cognition;
 	FRuntimeBlackboardSeeds Blackboard;
 	FRuntimeActionsSeeds Actions;
+	FRuntimePlanningSeeds Planning;
 	std::uint64_t InitialNextAgentOrdinal = 1;
-	std::uint32_t ConditionBundleManifestCount = 0, HfsmProgramManifestCount = 0;
+	std::uint32_t ConditionBundleManifestCount = 0, HfsmProgramManifestCount = 0, PlanningProgramManifestCount = 0;
 	std::uint32_t NavigationManifestCount = 0;
 	std::array<FVisionProviderSetup, 4> VisionProviders{};
 	std::uint32_t VisionProviderCount = 0, SceneManifestCount = 0, VisionDispatchCount = 0;

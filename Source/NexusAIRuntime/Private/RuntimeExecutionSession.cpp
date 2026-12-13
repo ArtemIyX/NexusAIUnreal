@@ -92,6 +92,22 @@ ERuntimeStatus FRuntimeExecutionSession::TryExtractAdmissionControl(FAdmissionCo
 {
 	return Instance ? Instance->TryExtractAdmissionControl(Owner, Out) : ERuntimeStatus::NotPrepared;
 }
+ERuntimeStatus FRuntimeExecutionSession::AcquirePlanningProgramPublisher(FPlanningProgramPublisher& Out) noexcept
+{
+	return Instance ? Instance->AcquirePlanningProgramPublisher(Owner, Out) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::CopyPlanningProgramRevision(std::uint32_t Index, std::span<std::byte> Bytes, FRuntimePlanningProgramKey& OutKey, std::size_t& OutWritten) const noexcept
+{
+	return Instance ? Instance->CopyPlanningProgramRevision(Owner, Index, Bytes, OutKey, OutWritten) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::CopyPlanningProgramVisibility(std::span<FPlanningProgramVisibility> Values, std::size_t& OutCount) const noexcept
+{
+	return Instance ? Instance->CopyPlanningProgramVisibility(Owner, Values, OutCount) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::CopyPlans(std::span<FRuntimePlanningPlanValue> Values, std::size_t& OutCount) const noexcept
+{
+	return Instance ? Instance->CopyPlans(Owner, Values, OutCount) : ERuntimeStatus::NotPrepared;
+}
 ERuntimeStatus FRuntimeExecutionSession::AcquireHfsmProgramPublisher(FHfsmProgramPublisher& Out) noexcept
 {
 	return Instance ? Instance->AcquireHfsmProgramPublisher(Owner, Out) : ERuntimeStatus::NotPrepared;
