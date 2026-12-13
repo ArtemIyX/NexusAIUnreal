@@ -208,6 +208,7 @@ void FRuntimeSpatialState::Consume(std::uint64_t Tick) noexcept
 			if (Result.Outcome == EProviderStatus::Ready && !ReadResult(Credit, Bytes, Location, HitScratch))
 			{
 				Tile.Work.Cancel(); Tile.WorkSource = {}; Tile.Observation.CoverStatus = Spatial::ESpatialStatus::Failed;
+				Tile.Observation.bCoverBusy = false;
 			}
 			else if (Credit.Capability == ProjectionCapability)
 			{

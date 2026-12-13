@@ -152,6 +152,7 @@ struct FRuntimeSpatialState
 	std::array<Spatial::FSpatialRayHit, SpatialMaxRaysPerDispatch> HitScratch{};
 	FSpatialReplaySetup Setup;
 	FSpatialServiceFrame Frame;
+	FSpatialServiceDiagnostics Diagnostics;
 	std::uint64_t NextPin = 1;
 	std::uint32_t VisiblePrefix = 0;
 	std::uint32_t VisibilityCount = 0;

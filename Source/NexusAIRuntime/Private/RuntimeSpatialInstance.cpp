@@ -21,6 +21,16 @@ private:
 };
 }
 
+ERuntimeStatus FRuntimeInstance::ReadSpatialServiceDiagnostics(FRuntimeOwner Owner, FSpatialServiceDiagnostics& Out) const noexcept
+{
+	FSpatialOperation Lock(Operation);
+	if (!Lock) { return ERuntimeStatus::Busy; }
+	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	if (!State->Spatial) { return ERuntimeStatus::SpatialDisabled; }
+	Out = State->Spatial->Diagnostics;
+	return ERuntimeStatus::Ready;
+}
+
 FSpatialServiceResult FRuntimeInstance::RegisterSpatialTile(FRuntimeOwner Owner, FSpatialTileDefinition Definition, FSpatialTileHandle& Out) noexcept
 {
 	FSpatialOperation Lock(Operation);

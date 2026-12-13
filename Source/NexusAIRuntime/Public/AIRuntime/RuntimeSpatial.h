@@ -5,6 +5,7 @@
 #include "AIRuntime/RuntimeSpatialSourceCatalog.h"
 #include "AIRuntime/RuntimeSpatialQueryTypes.h"
 #include "Spatial/SpatialCoverTile.h"
+#include "Spatial/SpatialQueryServiceStats.h"
 #include "Spatial/SpatialCoverLimits.h"
 #include "Spatial/SpatialTerrainTile.h"
 
@@ -125,6 +126,16 @@ struct FSpatialServiceFrame
 	std::uint32_t DispatchFailures = 0;
 	bool operator==(const FSpatialServiceFrame&) const = default;
 };
+// Copied counters describe the completed step. CoverAdvanceCalls counts busy tile visits.
+struct FSpatialServiceDiagnostics
+{
+	std::uint64_t Tick = 0;
+	FSpatialServiceFrame Frame;
+	Spatial::FSpatialQueryServiceStats Queries;
+	std::uint64_t CoverBeginCalls = 0;
+	std::uint64_t CoverAdvanceCalls = 0;
+};
+
 enum class ESpatialPublication : std::uint8_t { Cover, Terrain };
 struct FSpatialPublicationPin
 {

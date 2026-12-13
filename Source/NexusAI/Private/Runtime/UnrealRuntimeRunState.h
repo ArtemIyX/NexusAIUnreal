@@ -20,6 +20,7 @@ struct FUnrealRuntimeRunState
 	void JoinAndDestroy() noexcept;
 
 	FRuntimeHostLoop Loop;
+	EUnrealRuntimeHostMode Mode = EUnrealRuntimeHostMode::AutomaticWorker;
 	FEvent* Wake = nullptr;
 	// Management-only fields. Runnable retains State until engine Exit and thread destruction finish.
 	FRunnableThread* Thread = nullptr;

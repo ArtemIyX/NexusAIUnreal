@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Spatial/SpatialRevision.h"
+#include "Spatial/SpatialTerrainArtifactCodec.h"
 #include "Spatial/SpatialStatus.h"
 #include "Spatial/SpatialTerrainCell.h"
 #include "Spatial/SpatialTerrainGrid.h"
@@ -48,8 +49,8 @@ private:
 	void BuildInto(const FSpatialRevision& Revision, const FSpatialTerrainGrid& Description,
 		std::span<const FSpatialTerrainSample> Samples) noexcept;
 
-	static constexpr std::size_t HeaderBytes = 82;
-	static constexpr std::size_t CellBytes = 34;
+	static constexpr std::size_t HeaderBytes = FSpatialTerrainArtifactCodec::HeaderBytes;
+	static constexpr std::size_t CellBytes = FSpatialTerrainArtifactCodec::CellBytes;
 	void Encode() noexcept;
 
 	FSpatialRevision Source;

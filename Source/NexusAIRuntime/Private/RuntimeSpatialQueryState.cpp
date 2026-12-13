@@ -19,6 +19,8 @@ ERuntimeStatus FRuntimeSpatialQueryState::Measure(const FRuntimeConfig& Runtime,
 	const auto& Config = Runtime.Spatial.Queries;
 	if (!Config.bEnabled || Config.MaxQueries == 0) { Out = 0; return ERuntimeStatus::Ready; }
 	if (Config.MaxQueries > 16 || Config.MaxQueriesPerSource == 0 || Config.MaxQueriesPerSource > Config.MaxQueries
+		|| Config.AdmissionsPerStep > Config.MaxQueries || Config.NavigationSearchesPerStep > Config.MaxQueries
+		|| Config.ProjectionsPerStep > std::uint64_t(Config.MaxQueries) * Spatial::FSpatialQueryLimits::MaxCandidates
 		|| Config.DiagnosticsSlots > 256 || Config.DefaultLifetimeTicks == 0 || Config.DefaultLifetimeTicks > Config.MaxLifetimeTicks
 		|| Config.MaxLifetimeTicks == UINT64_MAX || Runtime.Admission.MaxSnapshotBytes < SpatialQueryMaxResultBytes
 		|| EffectiveSpatialProviderConfig(Runtime.Spatial).MaxResultBytes < SpatialQueryMaxResultBytes || Config.RaysPerStep > SpatialQueryMaxDispatchRays
@@ -114,12 +116,15 @@ FSpatialServiceResult FRuntimeSpatialQueryState::Submit(FRuntimeSpatialState& Sp
 		{
 			if (Candidate.bUsed && Candidate.Observation.Key == Request.Tile && Candidate.Observation.Incarnation == Request.TileIncarnation) { Tile = &Candidate; break; }
 		}
-		if (!Tile || Tile->Observation.Requested != Request.Revision) { return QueryFailure(Spatial::ESpatialStatus::Unavailable); }
+		if (!Tile) { return QueryFailure(Spatial::ESpatialStatus::Unavailable); }
+		if (Tile->Observation.Requested != Request.Revision) { return QueryFailure(Spatial::ESpatialStatus::StaleRevision); }
 		if (Request.Overwatch)
 		{
-			if (!Tile->Terrain || Tile->Terrain->GetSource() != Request.Revision) { return QueryFailure(Spatial::ESpatialStatus::Unavailable); }
-			Query.Overwatch = Spatial::FSpatialOverwatchRequest{Request.Overwatch->Definition, Request.Overwatch->Samples, Tile->Terrain};
 			if (Request.Source == ESpatialQueryInputSource::Tile && Tile->Cover && Tile->Cover->GetRevision() == Request.Revision) { Query.Cover = Tile->Cover; }
+			Spatial::FSpatialTerrainLease Terrain;
+			if (Tile->Terrain && Tile->Terrain->GetSource() == Request.Revision) { Terrain = Tile->Terrain; }
+			if (!Query.Cover && !Terrain) { return QueryFailure(Spatial::ESpatialStatus::Unavailable); }
+			Query.Overwatch = Spatial::FSpatialOverwatchRequest{Request.Overwatch->Definition, Request.Overwatch->Samples, std::move(Terrain)};
 		}
 		else
 		{
@@ -146,7 +151,7 @@ FSpatialServiceResult FRuntimeSpatialQueryState::Submit(FRuntimeSpatialState& Sp
 	auto& Observation = Slot.Observation;
 	Observation.Incarnation = NextIncarnation++; Observation.Sequence = Request.Sequence; Observation.DefinitionId = Request.Overwatch ? OverwatchDefinition.Definition.Id : Definition.Definition.Id; Observation.DefinitionRevision = Request.Overwatch ? OverwatchDefinition.Revision : Definition.Revision;
 	Observation.AcceptedTick = Tick; Observation.Tick = Tick; Observation.ExpiryTick = Prepared.ExpiryTick; Observation.Revision = Request.Revision; Observation.Exposure = Request.Exposure;
-	if (Query.Overwatch) { Observation.TerrainRevision = Query.Overwatch->Terrain->GetSource(); }
+	if (Query.Overwatch && Query.Overwatch->Terrain) { Observation.TerrainRevision = Query.Overwatch->Terrain->GetSource(); }
 	FSpatialQueryHandle Handle; Handle.Instance = Instance.OwnerIdentity; Handle.Epoch = Instance.DirectoryEpoch; Handle.Incarnation = Observation.Incarnation; Handle.Slot = Free;
 	Out = Handle; return {ERuntimeStatus::Ready, Spatial::ESpatialStatus::Pending};
 }

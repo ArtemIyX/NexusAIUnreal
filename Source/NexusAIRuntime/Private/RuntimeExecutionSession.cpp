@@ -20,13 +20,13 @@ void FRuntimeExecutionSession::Close() noexcept
 	while (Release() == ERuntimeStatus::Busy) { std::this_thread::yield(); }
 }
 ERuntimeStatus FRuntimeExecutionSession::Claim(RuntimeSupport::TShared<FRuntimeInstance> InInstance,
-	FRuntimeOwner Previous, FRuntimeExecutionSession& Out) noexcept
+	FRuntimeOwner Previous, FRuntimeExecutionSession& Out, bool bResumeAtClaim) noexcept
 {
 	if (!InInstance) { return ERuntimeStatus::NotPrepared; }
 	if (Out.IsValid()) { return ERuntimeStatus::InvalidTransition; }
 	FRuntimeOwner Owner;
 	FRuntimeConfig Config;
-	const ERuntimeStatus Status = InInstance->ClaimHost(Previous, Owner, Config);
+	const ERuntimeStatus Status = InInstance->ClaimHost(Previous, Owner, Config, bResumeAtClaim);
 	if (Status != ERuntimeStatus::Ready) { return Status; }
 	Out.Instance = std::move(InInstance);
 	Out.Owner = Owner;
@@ -36,6 +36,14 @@ ERuntimeStatus FRuntimeExecutionSession::Claim(RuntimeSupport::TShared<FRuntimeI
 ERuntimeStatus FRuntimeExecutionSession::Advance(double Delta, FRuntimeAdvanceResult& Out) noexcept
 {
 	return Instance ? Instance->Advance(Owner, Delta, Out) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::StepTicks(std::uint64_t Count, FRuntimeAdvanceResult& Out) noexcept
+{
+	return Instance ? Instance->StepTicks(Owner, Count, Out) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::ReadSpatialServiceDiagnostics(FSpatialServiceDiagnostics& Out) const noexcept
+{
+	return Instance ? Instance->ReadSpatialServiceDiagnostics(Owner, Out) : ERuntimeStatus::NotPrepared;
 }
 ERuntimeStatus FRuntimeExecutionSession::Pause() noexcept { return Instance ? Instance->Pause(Owner) : ERuntimeStatus::NotPrepared; }
 ERuntimeStatus FRuntimeExecutionSession::Resume() noexcept { return Instance ? Instance->Resume(Owner) : ERuntimeStatus::NotPrepared; }

@@ -186,7 +186,7 @@ bool FRuntimeInstance::HasHistoryOwner(FRuntimeOwner Owner) const noexcept
 		&& (Owner.bHost ? Claim == Owner.Epoch : Claim == 0);
 }
 
-ERuntimeStatus FRuntimeInstance::ClaimHost(FRuntimeOwner Previous, FRuntimeOwner& Out, FRuntimeConfig& OutConfig) noexcept
+ERuntimeStatus FRuntimeInstance::ClaimHost(FRuntimeOwner Previous, FRuntimeOwner& Out, FRuntimeConfig& OutConfig, bool bResume) noexcept
 {
 	const FInstanceOperation Guard(Operation);
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
@@ -196,6 +196,13 @@ ERuntimeStatus FRuntimeInstance::ClaimHost(FRuntimeOwner Previous, FRuntimeOwner
 	if (!HasOwner(Previous) && !bStoppedReplayZero) { return ERuntimeStatus::StaleOwner; }
 	if (!bStoppedReplayZero && !State->Clock.Observe().bPaused) { return ERuntimeStatus::InvalidTransition; }
 	if (Epoch == std::numeric_limits<std::uint64_t>::max()) { return ERuntimeStatus::GenerationExhausted; }
+	FRuntimeClock Candidate = State->Clock;
+	if (bResume && !bStoppedReplayZero)
+	{
+		const auto Resumed = Candidate.Resume();
+		if (Resumed != ERuntimeStatus::Ready) { return Resumed; }
+	}
+	State->Clock = Candidate;
 	++Epoch;
 	HostClaimEpoch.store(Epoch, std::memory_order_release);
 	OutConfig = State->Config;

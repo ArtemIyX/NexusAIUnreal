@@ -1,10 +1,13 @@
 #include "AIRuntime/RuntimeInstance.h"
+#include "AIRuntime/RuntimeExecutionSession.h"
+#include "AIRuntime/RuntimeWorker.h"
 #include "AIRuntime/RuntimeSpatialProtocol.h"
 #include "RuntimeInstanceState.h"
 #include "NexusRuntimeSupport/AllocationFailureScope.h"
 #include "../AITransport/TransportAllocationProbe.h"
 #include "Spatial/Providers/SpatialNavSourceCodec.h"
 #include "Spatial/Providers/SpatialProviderCapabilities.h"
+#include "Spatial/Providers/SpatialProviderRevision.h"
 #include <cmath>
 
 #include <algorithm>
@@ -34,6 +37,29 @@ struct FRuntimeAgentTestAccess
 	}
 	static std::uint32_t Prefix(const FRuntimeInstance& Runtime) noexcept { return Runtime.State->Spatial->VisiblePrefix; }
 	static FSpatialRevision Requested(const FRuntimeInstance& Runtime) noexcept { return Runtime.State->Spatial->Tiles[0].Observation.Requested; }
+	static const FSpatialCoverTile* ActiveCover(const FRuntimeInstance& Runtime) noexcept { return Runtime.State->Spatial->Tiles[0].Cover.get(); }
+	static bool HasCoverWork(const FRuntimeInstance& Runtime) noexcept
+	{
+		const auto& Tile = Runtime.State->Spatial->Tiles[0];
+		return Tile.WorkSource || Tile.bInFlight;
+	}
+	static bool MalformedReady(FRuntimeInstance& Runtime, const FSpatialProviderRequest& Request) noexcept
+	{
+		auto& State = *Runtime.State->Spatial;
+		std::array<std::byte, 40> Bytes;
+		static_cast<void>(FSpatialProviderRevisionCodec::Encode(Request.Revision, Bytes));
+		const std::array<std::byte, 1> Bad{std::byte{0}};
+		for (auto& Credit : State.Credits)
+		{
+			if (!Credit.bUsed || !Credit.bTicket || Credit.Key != Request.Key) { continue; }
+			const auto Status = State.Ledger.AdmitResult(Runtime.State->Clock.Observe().Tick, Credit.Peer, Credit.Key,
+				Credit.Capability, State.Links[Credit.Link].Descriptor.ResultSchema, Bytes, EProviderStatus::Ready, Bad);
+			if (Status != EProviderStatus::Ready) { return false; }
+			Credit.bHeld = false;
+			return true;
+		}
+		return false;
+	}
 };
 constexpr FSpatialRevision Revision{{1, 1}, 1, 1, 1};
 constexpr FSpatialRevision Later{{1, 1}, 2, 2, 2};
@@ -80,13 +106,13 @@ struct FProviderResources
 	std::uint32_t RayDispatches = 0;
 	FSpatialProviderRequestScratch Scratch;
 	std::array<FSpatialRayHit, SpatialMaxRaysPerDispatch> Hits{};
-	bool Prepare(FRuntimeInstance& Runtime, FRuntimeOwner Owner, std::uint64_t InSource = 20)
+	bool Prepare(FRuntimeInstance& Runtime, FRuntimeOwner Owner, std::uint64_t InSource = 20, std::uint32_t TraceRecords = 0)
 	{
 		Source = InSource;
 		FEndpointRegistryConfig Transport; Transport.MaxEndpoints = 2; Transport.MaxActivePairs = 1; Transport.PairStorageSlots = 1;
 		Transport.Channel = {2, 4096, 128 * 1024};
 		FEndpointHandle Peer, Server; FPairHandle Pair; FDuplexPort RuntimePort;
-		FRequestLimits Limits; Limits.MaxOutstanding = 4; Limits.RequestQueueSlots = 4; Limits.CancelQueueSlots = 4; Limits.TraceRecords = 0;
+		FRequestLimits Limits; Limits.MaxOutstanding = 4; Limits.RequestQueueSlots = 4; Limits.CancelQueueSlots = 4; Limits.TraceRecords = TraceRecords;
 		Limits.MaxSnapshotBytes = 4096; Limits.InputSnapshotClones = 0;
 		FRequestReader Reader; FReplyWriter Writer;
 		if (Registry.Prepare(Transport) != ETransportStatus::Success || Registry.RegisterEndpoint(Source, Peer) != ETransportStatus::Success
@@ -130,6 +156,25 @@ struct FProviderResources
 		FRequestTicket Ticket;
 		return Results.TryRequest({++Sequence, 0, SpatialStageId, static_cast<std::uint32_t>(ESpatialWireSchema::Command),
 			std::span{Payload}.first(Sizes.PayloadBytes)}, nullptr, Ticket) == ETransportStatus::Success;
+	}
+	bool RespondFailure(const FSpatialProviderRequest& Request, EProviderStatus Outcome)
+	{
+		FSpatialCommandView Command; Command.Kind = ESpatialCommand::ProviderResult;
+		Command.ProviderKey = Request.Key; Command.Revision = Request.Revision; Command.Capability = Request.Capability;
+		Command.ProviderSchema = static_cast<std::uint32_t>(ESpatialWireSchema::ProviderResult);
+		Command.Outcome = Outcome;
+		return Send(Command);
+	}
+	bool Send(const FSpatialCommandView& Command)
+	{
+		std::array<std::byte, 4096> Payload;
+		FSpatialCommandSizes Sizes;
+		if (EncodeSpatialCommand(Command, Payload, {}, Sizes) != ERuntimeStatus::Ready) { return false; }
+		FRequestTicket Ticket;
+		if (Results.TryRequest({Sequence + 1, 0, SpatialStageId, static_cast<std::uint32_t>(ESpatialWireSchema::Command),
+			std::span{Payload}.first(Sizes.PayloadBytes)}, nullptr, Ticket) != ETransportStatus::Success) { return false; }
+		++Sequence;
+		return true;
 	}
 	bool Pump()
 	{
@@ -300,12 +345,33 @@ bool TerrainAndPools()
 	REQUIRE(Runtime.AcquireSpatialTerrain(Owner, Tile, Revision, Terrain).Status == ERuntimeStatus::Ready
 		&& FSpatialTerrainTile::Build(Revision, Grid, Samples, Expected) == ESpatialStatus::Ready
 		&& std::ranges::equal(Terrain->GetBytes(), Expected->GetBytes()));
-	REQUIRE(Runtime.QueueSpatialTerrain(Owner, Tile, Revision, Grid, Samples).Status == ERuntimeStatus::Ready && Step(Runtime, Owner));
+	REQUIRE(Runtime.QueueSpatialTerrain(Owner, Tile, Revision, Grid, Samples).Status == ERuntimeStatus::Ready && Step(Runtime, Owner)
+		&& Runtime.ReadSpatialTile(Owner, Tile, Observation) == ERuntimeStatus::Ready && Observation.TerrainStatus == ESpatialStatus::Ready);
 	auto Changed = Samples; Changed[1].Height = 4;
-	REQUIRE(Runtime.QueueSpatialTerrain(Owner, Tile, Revision, Grid, Changed).Status == ERuntimeStatus::Ready && Step(Runtime, Owner));
+	REQUIRE(Runtime.QueueSpatialTerrain(Owner, Tile, Revision, Grid, Changed).Status == ERuntimeStatus::Ready && Step(Runtime, Owner)
+		&& Runtime.ReadSpatialTile(Owner, Tile, Observation) == ERuntimeStatus::Ready && Observation.TerrainStatus == ESpatialStatus::InvalidInput);
 	FSpatialTerrainLease Preserved;
 	REQUIRE(Runtime.AcquireSpatialTerrain(Owner, Tile, Revision, Preserved).Status == ERuntimeStatus::Ready
-		&& Preserved.get() == Terrain.get() && std::ranges::equal(Terrain->GetBytes(), Expected->GetBytes()));
+		&& Preserved.get() == Terrain.get() && Preserved->GetContentId() == Expected->GetContentId()
+		&& std::ranges::equal(Terrain->GetBytes(), Expected->GetBytes()));
+	REQUIRE(AITransport::Tests::AllocationProbe::Calibrate());
+	const auto TerrainAttempts = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
+	bool TerrainGood = true;
+	AITransport::Tests::AllocationProbe::Begin();
+	{
+		RuntimeSupport::FAllocationFailureScope Failure(0);
+		for (unsigned Iteration = 0; Iteration < 1100 && TerrainGood; ++Iteration)
+		{
+			const bool bChanged = Iteration % 2 != 0;
+			TerrainGood = Runtime.QueueSpatialTerrain(Owner, Tile, Revision, Grid, bChanged ? Changed : Samples).Status == ERuntimeStatus::Ready
+				&& Step(Runtime, Owner) && Runtime.ReadSpatialTile(Owner, Tile, Observation) == ERuntimeStatus::Ready
+				&& Observation.TerrainStatus == (bChanged ? ESpatialStatus::InvalidInput : ESpatialStatus::Ready)
+				&& Runtime.AcquireSpatialTerrain(Owner, Tile, Revision, Preserved).Status == ERuntimeStatus::Ready
+				&& Preserved.get() == Terrain.get() && Preserved->GetContentId() == Expected->GetContentId();
+		}
+	}
+	const auto TerrainAllocations = AITransport::Tests::AllocationProbe::End();
+	REQUIRE(TerrainGood && TerrainAllocations == 0 && RuntimeSupport::FFallibleAllocation::AllocationAttempts() == TerrainAttempts);
 	REQUIRE(Publish(Publisher, Later) && Runtime.RequestSpatialCoverRevision(Owner, Tile, Later, {}).Status == ERuntimeStatus::Ready && Step(Runtime, Owner, 2));
 	FSpatialCoverLease Cover;
 	REQUIRE(Runtime.AcquireSpatialCover(Owner, Tile, Later, Cover).Status == ERuntimeStatus::Ready);
@@ -584,6 +650,344 @@ bool ReviewRegressions()
 		&& After.Stop.FirstFailure == ERuntimeStatus::InvalidReplay && After.Stop.FailureCount == 1);
 	return true;
 }
+bool CoverTerminalCase(bool bRayFailure, EProviderStatus Outcome, bool bMalformed = false)
+{
+	auto Settings = Config();
+	FRuntimeInstance Runtime; FRuntimeOwner Owner;
+	REQUIRE(Runtime.Prepare(Settings) == ERuntimeStatus::Ready && Runtime.Start(Owner) == ERuntimeStatus::Ready);
+	FProviderResources Provider; FSpatialProviderHandle ProviderHandle;
+	REQUIRE(Provider.Prepare(Runtime, Owner)
+		&& Runtime.AttachSpatialProvider(Owner, Provider.Descriptor(), std::move(Provider.Outbound), ProviderHandle).Status == ERuntimeStatus::Ready);
+	auto Recovery = Later; Recovery.Tile = 3; Recovery.Navigation = 3; Recovery.Collision = 3;
+	FSpatialSourcePublisher Publisher;
+	REQUIRE(Runtime.AcquireSpatialSourcePublisher(Owner, Publisher) == ERuntimeStatus::Ready
+		&& Publish(Publisher, Revision) && Publish(Publisher, Later, false) && Publish(Publisher, Recovery, false));
+	FSpatialTileHandle Tile;
+	REQUIRE(Runtime.RegisterSpatialTile(Owner, {Revision, {100, 100}}, Tile).Status == ERuntimeStatus::Ready
+		&& Runtime.Resume(Owner) == ERuntimeStatus::Ready && Step(Runtime, Owner, 2));
+	FSpatialCoverLease Old;
+	REQUIRE(Runtime.AcquireSpatialCover(Owner, Tile, Revision, Old).Status == ERuntimeStatus::Ready);
+	std::array<std::byte, 11452> OldBytes{};
+	std::copy(Old->GetBytes().begin(), Old->GetBytes().end(), OldBytes.begin());
+	const auto Expected = bMalformed || Outcome == EProviderStatus::Failed ? ESpatialStatus::Failed
+		: Outcome == EProviderStatus::Unavailable ? ESpatialStatus::Unavailable : ESpatialStatus::StaleRevision;
+	REQUIRE(AITransport::Tests::AllocationProbe::Calibrate());
+	const auto Before = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
+	auto Exercise = [&]() -> bool
+	{
+		REQUIRE(Runtime.RequestSpatialCoverRevision(Owner, Tile, Later, {100, 100}).Status == ERuntimeStatus::Ready);
+		bool bSent = false;
+		for (unsigned Tick = 0; Tick < 64 && !bSent; ++Tick)
+		{
+			REQUIRE(Step(Runtime, Owner));
+			FRequestReply Reply;
+			while (Provider.Replies.TryReceive(Reply) == ETransportStatus::Success)
+			{
+				FSpatialCommandReply Decoded;
+				REQUIRE(DecodeSpatialReply(Reply.GetPayload(), Decoded) == ERuntimeStatus::Ready && Decoded.Result.Status == ERuntimeStatus::Ready);
+			}
+			FWireMessage Message;
+			const auto Received = Provider.Backend.Receive.TryReceive(Message);
+			if (Received == ETransportStatus::Empty) { continue; }
+			REQUIRE(Received == ETransportStatus::Success);
+			FSpatialProviderRequest Request;
+			REQUIRE(DecodeSpatialProviderRequest(std::span{Message.Payload}.first(Message.PayloadBytes), Provider.Scratch, Request) == ERuntimeStatus::Ready);
+			if ((!Request.Rays.empty()) == bRayFailure)
+			{
+				REQUIRE(bMalformed ? FRuntimeAgentTestAccess::MalformedReady(Runtime, Request) : Provider.RespondFailure(Request, Outcome));
+				bSent = true;
+			}
+			else { REQUIRE(Provider.Respond(Request)); }
+		}
+		REQUIRE(bSent && Step(Runtime, Owner));
+		FSpatialTileObservation Observation;
+		REQUIRE(Runtime.ReadSpatialTile(Owner, Tile, Observation) == ERuntimeStatus::Ready && Observation.CoverStatus == Expected
+			&& !Observation.bCoverBusy && !Observation.bCoverQueued && Observation.CoverRevision == Revision
+			&& FRuntimeAgentTestAccess::ActiveCover(Runtime) == Old.get() && !FRuntimeAgentTestAccess::HasCoverWork(Runtime));
+		for (unsigned Tick = 0; Tick < 4; ++Tick)
+		{
+			REQUIRE(Step(Runtime, Owner));
+			FWireMessage Message;
+			FSpatialServiceDiagnostics Diagnostics;
+			REQUIRE(Provider.Backend.Receive.TryReceive(Message) == ETransportStatus::Empty
+				&& Runtime.ReadSpatialTile(Owner, Tile, Observation) == ERuntimeStatus::Ready
+				&& Observation.CoverStatus == Expected && !Observation.bCoverBusy
+				&& Runtime.ReadSpatialServiceDiagnostics(Owner, Diagnostics) == ERuntimeStatus::Ready
+				&& Diagnostics.CoverAdvanceCalls == 0 && Diagnostics.CoverBeginCalls == 0);
+		}
+		REQUIRE(Runtime.RequestSpatialCoverRevision(Owner, Tile, Recovery, {100, 100}).Status == ERuntimeStatus::Ready);
+		bool bRecovered = false;
+		for (unsigned Tick = 0; Tick < 256 && !bRecovered; ++Tick)
+		{
+			REQUIRE(Step(Runtime, Owner) && Provider.Pump());
+			REQUIRE(Runtime.ReadSpatialTile(Owner, Tile, Observation) == ERuntimeStatus::Ready);
+			bRecovered = Observation.CoverRevision == Recovery && !Observation.bCoverBusy
+				&& (Observation.CoverStatus == ESpatialStatus::Ready || Observation.CoverStatus == ESpatialStatus::Empty);
+		}
+		REQUIRE(bRecovered && FRuntimeAgentTestAccess::ActiveCover(Runtime) != Old.get()
+			&& std::ranges::equal(Old->GetBytes(), std::span{OldBytes}.first(Old->GetBytes().size())));
+		return true;
+	};
+	bool Good;
+	AITransport::Tests::AllocationProbe::Begin();
+	{
+		RuntimeSupport::FAllocationFailureScope Failure(0);
+		Good = Exercise();
+	}
+	const auto Allocations = AITransport::Tests::AllocationProbe::End();
+	REQUIRE(Good && Allocations == 0 && RuntimeSupport::FFallibleAllocation::AllocationAttempts() == Before);
+	return true;
+}
+bool CoverTerminals()
+{
+	for (bool bRays : {false, true})
+	{
+		for (const auto Outcome : {EProviderStatus::Unavailable, EProviderStatus::Failed, EProviderStatus::StaleRevision})
+		{
+			REQUIRE(CoverTerminalCase(bRays, Outcome));
+		}
+		REQUIRE(CoverTerminalCase(bRays, EProviderStatus::Ready, true));
+	}
+	return true;
+}
+struct FTerminalReplayTrace
+{
+	FAdmissionTraceRecord Record;
+	std::array<std::byte, 4096> Request{}, Input{}, Reply{}, Snapshot{};
+	FAdmissionTraceBuffers Buffers() noexcept { return {Request, Input, Reply, Snapshot}; }
+	FAdmissionReplayRecord View() const noexcept
+	{
+		return {Record, std::span{Request}.first(Record.RequestBytes), std::span{Input}.first(Record.InputSnapshotBytes),
+			std::span{Reply}.first(Record.ReplyBytes), std::span{Snapshot}.first(Record.ReplySnapshotBytes)};
+	}
+};
+bool CoverTerminalReplay()
+{
+	auto Settings = Config();
+	Settings.Admission.TraceRecordsPerStream = 64; Settings.Admission.MaxReplayRecords = 64;
+	FRuntimeInstance Live; FRuntimeOwner Owner;
+	REQUIRE(Live.Prepare(Settings) == ERuntimeStatus::Ready && Live.Start(Owner) == ERuntimeStatus::Ready);
+	FProviderResources Provider; FSpatialProviderHandle ProviderHandle;
+	REQUIRE(Provider.Prepare(Live, Owner, 20, 64)
+		&& Live.AttachSpatialProvider(Owner, Provider.Descriptor(), std::move(Provider.Outbound), ProviderHandle).Status == ERuntimeStatus::Ready);
+	auto Recovery = Later; Recovery.Tile = 3; Recovery.Navigation = 3; Recovery.Collision = 3;
+	FSpatialSourcePublisher Publisher;
+	REQUIRE(Live.AcquireSpatialSourcePublisher(Owner, Publisher) == ERuntimeStatus::Ready
+		&& Publish(Publisher, Revision) && Publish(Publisher, Later, false) && Publish(Publisher, Recovery, false)
+		&& Live.BeginSpatialRecording(Owner) == ERuntimeStatus::Ready && Live.Resume(Owner) == ERuntimeStatus::Ready);
+	std::uint64_t Incarnation = 0;
+	auto Drain = [&](FSpatialTileObservation* Out = nullptr) -> bool
+	{
+		FRequestReply Reply;
+		while (Provider.Replies.TryReceive(Reply) == ETransportStatus::Success)
+		{
+			FSpatialCommandReply Value;
+			REQUIRE(DecodeSpatialReply(Reply.GetPayload(), Value) == ERuntimeStatus::Ready && Value.Result.Status == ERuntimeStatus::Ready);
+			if (Value.Kind == ESpatialCommand::Register) { Incarnation = Value.Tile.Incarnation; }
+			if (Value.Kind == ESpatialCommand::ReadTile && Out) { *Out = Value.Tile; }
+		}
+		return true;
+	};
+	auto Read = [&](FSpatialTileObservation& Out) -> bool
+	{
+		FSpatialCommandView Command; Command.Kind = ESpatialCommand::ReadTile;
+		Command.Tile = Revision.Key; Command.Incarnation = Incarnation;
+		return Provider.Send(Command) && Step(Live, Owner) && Drain(&Out) && Out.Incarnation == Incarnation;
+	};
+	FSpatialCommandView Command; Command.Kind = ESpatialCommand::Register;
+	Command.Tile = Revision.Key; Command.Revision = Revision; Command.Providers = {100, 100};
+	REQUIRE(Provider.Send(Command) && Step(Live, Owner) && Drain() && Incarnation != 0 && Step(Live, Owner));
+	Command.Kind = ESpatialCommand::RequestRevision; Command.Revision = Later; Command.Incarnation = Incarnation;
+	REQUIRE(Provider.Send(Command));
+	bool bFailureSent = false;
+	for (unsigned Tick = 0; Tick < 64 && !bFailureSent; ++Tick)
+	{
+		REQUIRE(Step(Live, Owner) && Drain());
+		FWireMessage Message;
+		const auto Received = Provider.Backend.Receive.TryReceive(Message);
+		if (Received == ETransportStatus::Empty) { continue; }
+		REQUIRE(Received == ETransportStatus::Success);
+		FSpatialProviderRequest Request;
+		REQUIRE(DecodeSpatialProviderRequest(std::span{Message.Payload}.first(Message.PayloadBytes), Provider.Scratch, Request) == ERuntimeStatus::Ready);
+		if (Request.Rays.empty()) { REQUIRE(Provider.Respond(Request)); }
+		else { REQUIRE(Provider.RespondFailure(Request, EProviderStatus::Unavailable)); bFailureSent = true; }
+	}
+	REQUIRE(bFailureSent && Step(Live, Owner) && Drain());
+	FSpatialTileObservation Terminal;
+	REQUIRE(Read(Terminal) && Terminal.CoverStatus == ESpatialStatus::Unavailable && !Terminal.bCoverBusy
+		&& !Terminal.bCoverQueued && Terminal.CoverRevision == Revision && Terminal.Requested == Later);
+	Command.Revision = Recovery;
+	REQUIRE(Provider.Send(Command));
+	bool bRecovered = false;
+	for (unsigned Tick = 0; Tick < 256 && !bRecovered; ++Tick)
+	{
+		REQUIRE(Step(Live, Owner) && Provider.Pump());
+		const auto* Active = FRuntimeAgentTestAccess::ActiveCover(Live);
+		bRecovered = Active && Active->GetRevision() == Recovery && !FRuntimeAgentTestAccess::HasCoverWork(Live);
+	}
+	FSpatialTileObservation Recovered;
+	REQUIRE(bRecovered && Read(Recovered) && !Recovered.bCoverBusy && Recovered.CoverRevision == Recovery);
+	FRuntimeObservation Final;
+	REQUIRE(Live.TryObserve(Final) == ERuntimeStatus::Ready);
+	std::array<std::byte, SpatialFrameBytes> ExpectedFrame;
+	FStagePublication ExpectedPublication;
+	REQUIRE(Live.CopyStagePublication(Owner, SpatialStageId, ExpectedFrame, ExpectedPublication) == ERuntimeStatus::Ready
+		&& Live.Stop() == ERuntimeStatus::Ready);
+	FSpatialReplaySetup Setup;
+	REQUIRE(Live.ReadSpatialReplaySetup(Owner, Setup) == ERuntimeStatus::Ready && Setup.ManifestCount == 3 && Setup.DispatchCount != 0);
+	std::array<std::array<std::byte, 4096>, 3> SourceBytes;
+	std::array<FSpatialReplaySource, 3> Sources;
+	for (std::uint32_t Index = 0; Index < Sources.size(); ++Index)
+	{
+		std::size_t Written = 0;
+		REQUIRE(Live.CopySpatialSourceRevision(Owner, Index, SourceBytes[Index], Sources[Index].Key, Written) == ERuntimeStatus::Ready);
+		Sources[Index].Bytes = std::span{SourceBytes[Index]}.first(Written);
+	}
+	std::array<FSpatialSourceVisibility, 128> Visibility;
+	std::size_t Visible = 0;
+	REQUIRE(Live.CopySpatialSourceVisibility(Owner, Visibility, Visible) == ERuntimeStatus::Ready);
+	RuntimeSupport::FBuffer<std::array<std::byte, 4096>> DispatchBytes;
+	REQUIRE(DispatchBytes.TryResize(Setup.DispatchCount));
+	std::array<FSpatialReplayDispatch, 64> Dispatches;
+	REQUIRE(Setup.DispatchCount <= Dispatches.size());
+	for (std::uint32_t Index = 0; Index < Setup.DispatchCount; ++Index)
+	{
+		std::size_t Written = 0;
+		REQUIRE(Live.CopySpatialDispatch(Owner, Index, DispatchBytes[Index], Dispatches[Index].Record, Written) == ERuntimeStatus::Ready);
+		Dispatches[Index].Bytes = std::span{DispatchBytes[Index]}.first(Written);
+	}
+	RuntimeSupport::FBuffer<FTerminalReplayTrace> Trace;
+	REQUIRE(Trace.TryResize(64));
+	std::array<FAdmissionReplayRecord, 64> Inputs;
+	std::size_t InputCount = 0;
+	for (; InputCount < Trace.size(); ++InputCount)
+	{
+		const auto Status = Live.TryExtractAdmissionTrace(Owner, 20, Trace[InputCount].Buffers(), Trace[InputCount].Record);
+		if (Status == ERuntimeStatus::Empty) { break; }
+		REQUIRE(Status == ERuntimeStatus::Ready);
+		Inputs[InputCount] = Trace[InputCount].View();
+	}
+	std::array<FAdmissionControlRecord, 64> Controls;
+	std::size_t ControlCount = 0;
+	for (; ControlCount < Controls.size(); ++ControlCount)
+	{
+		const auto Status = Live.TryExtractAdmissionControl(Owner, Controls[ControlCount]);
+		if (Status == ERuntimeStatus::Empty) { break; }
+		REQUIRE(Status == ERuntimeStatus::Ready);
+	}
+	REQUIRE(InputCount != 0 && ControlCount != 0);
+	for (bool bNative : {false, true})
+	{
+		auto Replay = RuntimeSupport::TryMakeShared<FRuntimeInstance>(); FRuntimeOwner ReplayOwner;
+		REQUIRE(Replay && Replay->Prepare(Settings) == ERuntimeStatus::Ready && Replay->Start(ReplayOwner) == ERuntimeStatus::Ready
+			&& Replay->PrepareSpatialReplay(ReplayOwner, Setup, Sources, std::span{Visibility}.first(Visible),
+				std::span{Dispatches}.first(Setup.DispatchCount), std::span{Inputs}.first(InputCount), std::span{Controls}.first(ControlCount)) == ERuntimeStatus::Ready);
+		std::array<std::byte, SpatialFrameBytes> Frame;
+		FStagePublication Publication;
+		FRuntimeObservation Observation;
+		if (bNative)
+		{
+			REQUIRE(Replay->Pause(ReplayOwner) == ERuntimeStatus::Ready);
+			FRuntimeWorker Worker;
+			REQUIRE(Worker.Start(Replay, ReplayOwner) == ERuntimeWorkerStatus::Ready && Worker.Join() == ERuntimeWorkerStatus::Ready);
+			FRuntimeWorkerObservation WorkerObservation;
+			REQUIRE(Worker.TryObserve(WorkerObservation) == ERuntimeWorkerStatus::Ready && WorkerObservation.Status == ERuntimeWorkerStatus::Ready);
+			Observation = WorkerObservation.Runtime;
+			REQUIRE(Worker.CopyStagePublication(SpatialStageId, Frame, Publication) == ERuntimeStatus::Ready);
+			for (std::uint32_t Index = 0; Index < Setup.DispatchCount; ++Index)
+			{
+				std::array<std::byte, 4096> Bytes;
+				FSpatialDispatchRecord Record;
+				std::size_t Written = 0;
+				REQUIRE(Worker.CopySpatialDispatch(Index, Bytes, Record, Written) == ERuntimeStatus::Ready
+					&& Record == Dispatches[Index].Record && std::ranges::equal(std::span{Bytes}.first(Written), Dispatches[Index].Bytes));
+			}
+		}
+		else
+		{
+			FRuntimeExecutionSession Session;
+			REQUIRE(Replay->Pause(ReplayOwner) == ERuntimeStatus::Ready
+				&& FRuntimeExecutionSession::Claim(Replay, ReplayOwner, Session, true) == ERuntimeStatus::Ready);
+			for (std::uint64_t Tick = 0; Tick < Final.Clock.Tick; ++Tick)
+			{
+				FRuntimeAdvanceResult Advanced;
+				REQUIRE(Session.StepTicks(1, Advanced) == ERuntimeStatus::Ready && Advanced.FirstFailure == ERuntimeStatus::Ready);
+			}
+			REQUIRE(Session.TryObserve(Observation) == ERuntimeStatus::Ready
+				&& Session.CopyStagePublication(SpatialStageId, Frame, Publication) == ERuntimeStatus::Ready);
+		}
+		REQUIRE(Observation.Lifecycle == ERuntimeLifecycle::Stopped && Observation.Clock.Tick == Final.Clock.Tick
+			&& Observation.Admission.ReplayMismatches == 0 && Publication == ExpectedPublication && Frame == ExpectedFrame);
+	}
+	return true;
+}
+bool Diagnostics()
+{
+	auto Settings = Config();
+	Settings.Spatial.CoverPublicationSlots = 1;
+	auto Runtime = RuntimeSupport::TryMakeShared<FRuntimeInstance>();
+	FRuntimeOwner Owner;
+	REQUIRE(Runtime && Runtime->Prepare(Settings) == ERuntimeStatus::Ready && Runtime->Start(Owner) == ERuntimeStatus::Ready);
+	FSpatialSourcePublisher Publisher;
+	REQUIRE(Runtime->AcquireSpatialSourcePublisher(Owner, Publisher) == ERuntimeStatus::Ready && Publish(Publisher));
+	for (std::uint64_t Index = 1; Index <= 3; ++Index)
+	{
+		auto Source = Revision; Source.Key.Tile = Index;
+		if (Index != 1) { REQUIRE(Publish(Publisher, Source)); }
+		FSpatialTileHandle Tile;
+		REQUIRE(Runtime->RegisterSpatialTile(Owner, {Source, {}}, Tile).Status == ERuntimeStatus::Ready);
+	}
+	FSpatialServiceDiagnostics Copied;
+	Copied.Tick = 999;
+	REQUIRE(Runtime->ReadSpatialServiceDiagnostics({}, Copied) == ERuntimeStatus::StaleOwner && Copied.Tick == 999);
+	REQUIRE(Runtime->Pause(Owner) == ERuntimeStatus::Ready);
+	FRuntimeExecutionSession Session;
+	REQUIRE(FRuntimeExecutionSession::Claim(Runtime, Owner, Session) == ERuntimeStatus::Ready);
+	FRuntimeAdvanceResult Advanced;
+	FRuntimeObservation PausedBefore, PausedAfter;
+	REQUIRE(Session.Resume() == ERuntimeStatus::Ready
+		&& Session.TryObserve(PausedBefore) == ERuntimeStatus::Ready && !PausedBefore.Clock.bPaused);
+	Advanced.EndTick = 999;
+	REQUIRE(Session.StepTicks(Settings.MaxCatchUpSteps + 1, Advanced) == ERuntimeStatus::CapacityExceeded
+		&& Advanced.EndTick == 999 && Session.TryObserve(PausedAfter) == ERuntimeStatus::Ready && PausedAfter == PausedBefore);
+	REQUIRE(Session.StepTicks(1, Advanced) == ERuntimeStatus::Ready && Advanced.FirstFailure == ERuntimeStatus::Ready);
+	REQUIRE(Session.ReadSpatialServiceDiagnostics(Copied) == ERuntimeStatus::Ready);
+	REQUIRE(Copied.Tick == 1 && Copied.Frame.Tick == 1 && Copied.CoverBeginCalls == 3
+		&& Copied.CoverAdvanceCalls == 0 && Copied.Frame.CoverAdmissions == 1 && Copied.Queries.Admissions == 0);
+	const auto Snapshot = Copied;
+	REQUIRE(Session.TryObserve(PausedAfter) == ERuntimeStatus::Ready && !PausedAfter.Clock.bPaused && PausedAfter.Clock.Tick == 1);
+	REQUIRE(Session.StepTicks(1, Advanced) == ERuntimeStatus::Ready && Advanced.FirstFailure == ERuntimeStatus::Ready);
+	REQUIRE(Session.ReadSpatialServiceDiagnostics(Copied) == ERuntimeStatus::Ready
+		&& Copied.Tick == 2 && Copied.Frame.Tick == 2 && Copied.CoverBeginCalls == 2
+		&& Copied.CoverAdvanceCalls == 1 && Copied.Frame.CoverPublications == 1
+		&& Snapshot.Tick == 1 && Snapshot.CoverBeginCalls == 3);
+	REQUIRE(AITransport::Tests::AllocationProbe::Calibrate());
+	const auto Before = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
+	bool Good = true;
+	AITransport::Tests::AllocationProbe::Begin();
+	{
+		RuntimeSupport::FAllocationFailureScope Failure(0);
+		for (unsigned Index = 0; Index < 1100 && Good; ++Index)
+		{
+			Good = Session.StepTicks(1, Advanced) == ERuntimeStatus::Ready
+				&& Session.ReadSpatialServiceDiagnostics(Copied) == ERuntimeStatus::Ready
+				&& Copied.Tick == Copied.Frame.Tick && Copied.CoverBeginCalls == 2 && Copied.CoverAdvanceCalls == 0;
+		}
+	}
+	const auto Allocations = AITransport::Tests::AllocationProbe::End();
+	REQUIRE(Good && Allocations == 0 && RuntimeSupport::FFallibleAllocation::AllocationAttempts() == Before);
+	REQUIRE(Session.Stop() == ERuntimeStatus::Ready && Session.ReadSpatialServiceDiagnostics(Copied) == ERuntimeStatus::Ready);
+	REQUIRE(Session.Release() == ERuntimeStatus::Ready);
+	Copied.Tick = 999; Advanced.EndTick = 999;
+	REQUIRE(Session.ReadSpatialServiceDiagnostics(Copied) == ERuntimeStatus::NotPrepared && Copied.Tick == 999
+		&& Session.StepTicks(1, Advanced) == ERuntimeStatus::NotPrepared && Advanced.EndTick == 999);
+	FRuntimeInstance Disabled;
+	FRuntimeOwner DisabledOwner;
+	Settings.Spatial.bEnabled = false;
+	REQUIRE(Disabled.Prepare(Settings) == ERuntimeStatus::Ready && Disabled.Start(DisabledOwner) == ERuntimeStatus::Ready
+		&& Disabled.ReadSpatialServiceDiagnostics(DisabledOwner, Copied) == ERuntimeStatus::SpatialDisabled && Copied.Tick == 999);
+	return true;
+}
 bool ProviderHot()
 {
 	auto Settings = Config(); Settings.Spatial.MaxDispatchTraceRecords = 1; Settings.Spatial.CoverSpacing = 1;
@@ -648,6 +1052,6 @@ int main(int Argc, char** Argv)
 	using namespace Nexus::AIRuntime::Tests;
 	const std::string_view Case = Argc > 1 ? Argv[1] : "";
 	const bool Good = Case == "directory" ? (Directory() && QueueSlotsAndSeeds() && SourceCutoff()) : Case == "terrain" ? TerrainAndPools()
-		: Case == "builtins" ? (Builtins() && FairBudgets() && SharedCreditFairness() && SharedCreditFairness(true)) : Case == "faults" ? (Faults() && ReplayFaults() && ReviewRegressions()) : Case == "lifetime" ? LifetimeAndModes() : Case == "hot" ? (Hot() && ProviderHot()) : false;
+		: Case == "terminalreplay" ? CoverTerminalReplay() : Case == "terminal" ? CoverTerminals() : Case == "diagnostics" ? Diagnostics() : Case == "builtins" ? (Builtins() && FairBudgets() && SharedCreditFairness() && SharedCreditFairness(true)) : Case == "faults" ? (Faults() && ReplayFaults() && ReviewRegressions()) : Case == "lifetime" ? LifetimeAndModes() : Case == "hot" ? (Hot() && ProviderHot()) : false;
 	return Good ? 0 : 1;
 }

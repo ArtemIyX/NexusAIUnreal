@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Spatial/SpatialCoverIndexEntry.h"
+#include "Spatial/SpatialCoverArtifactCodec.h"
 #include "Spatial/SpatialCoverLimits.h"
 #include "Spatial/SpatialCoverPoint.h"
 #include "Spatial/SpatialRevision.h"
@@ -36,8 +37,8 @@ private:
 	friend class FSpatialCoverGenerator;
 	friend class FSpatialCoverWork;
 	friend class FSpatialCoverPublicationPool;
-	static constexpr std::size_t HeaderBytes = 60;
-	static constexpr std::size_t PointBytes = 89;
+	static constexpr std::size_t HeaderBytes = FSpatialCoverArtifactCodec::HeaderBytes;
+	static constexpr std::size_t PointBytes = FSpatialCoverArtifactCodec::PointBytes;
 	void Reset() noexcept;
 	[[nodiscard]] bool Seal() noexcept;
 	[[nodiscard]] bool Encode() noexcept;

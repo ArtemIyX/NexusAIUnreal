@@ -158,6 +158,30 @@ FRequestBinding FRequestProducer::GetBinding() const noexcept { return State ? S
 FRequestLimits FRequestProducer::GetLimits() const noexcept { return State ? State->Limits : FRequestLimits{}; }
 FRequestBinding FReplyConsumer::GetBinding() const noexcept { return State ? State->Binding : FRequestBinding{}; }
 FRequestLimits FReplyConsumer::GetLimits() const noexcept { return State ? State->Limits : FRequestLimits{}; }
+bool FRequestProducer::HasIssuedRequests() const noexcept
+{
+	if (State)
+	{
+		for (const FRequestSlot& Slot : State->Slots)
+		{
+			if ((Slot.Control.load(std::memory_order_acquire) >> RequestPhaseBits) != 0)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+bool FRequestProducer::IsClosed() const noexcept
+{
+	if (!State || State->bServerClosed.load(std::memory_order_acquire))
+	{
+		return true;
+	}
+	FChannelCutoff Ingress;
+	static_cast<void>(State->Requests.CaptureCutoff(Ingress));
+	return Ingress.IsClosed();
+}
 void FRequestProducer::RequestClose() noexcept { if (State) { CloseRequestIngress(*State); } }
 ETransportStatus FRequestProducer::TryRequest(const FRequestSubmission& Submission,
 	const FSnapshotLease* Snapshot, FRequestTicket& Out) noexcept

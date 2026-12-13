@@ -284,6 +284,7 @@ void FRuntimeSpatialState::AdmitCovers(std::uint64_t Tick) noexcept
 			Tile.Observation.bCoverQueued = false;
 			continue;
 		}
+		++Diagnostics.CoverBeginCalls;
 		const auto Begun = Tile.Work.Begin(CoverPool, Tile.Observation.Requested, Source.GetNav()->GetBoundaries());
 		Tile.Observation.CoverStatus = Begun;
 		if (Begun == Spatial::ESpatialStatus::Capacity) { continue; }
@@ -300,7 +301,10 @@ void FRuntimeSpatialState::Advance(std::uint64_t Tick) noexcept
 {
 	for (auto& Tile : Tiles)
 	{
-		if (!Tile.bUsed || !Tile.Work.IsBusy()) { continue; }
+		if (!Tile.bUsed) { continue; }
+		const bool bBusy = Tile.Work.IsBusy();
+		if (!bBusy && (Tile.Work.ReadPhase() != Spatial::ESpatialCoverWorkPhase::Terminal || !Tile.WorkSource)) { continue; }
+		if (bBusy) { ++Diagnostics.CoverAdvanceCalls; }
 		if (Tile.Work.ReadPhase() == Spatial::ESpatialCoverWorkPhase::Complete)
 		{
 			Spatial::FSpatialCoverLease Candidate;
@@ -318,6 +322,7 @@ void FRuntimeSpatialState::Advance(std::uint64_t Tick) noexcept
 		{
 			Tile.Observation.CoverStatus = Tile.Work.ReadStatus();
 			Tile.Work.Cancel(); Tile.WorkSource = {};
+			Tile.bInFlight = false;
 		}
 		Tile.Observation.bCoverBusy = Tile.Work.IsBusy();
 	}

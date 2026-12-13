@@ -5,10 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_RECAST
 #include "Spatial/SpatialCoverKey.h"
 #include "Spatial/SpatialQueryPose.h"
-#include "Spatial/SpatialTileHandle.h"
-#include "Spatial/SpatialTileObservation.h"
-#include "Spatial/SpatialWorldQueryRequest.h"
-#include "Spatial/SpatialWorldQueryTicket.h"
+#include "AIRuntime/SpatialClientSession.h"
 #include <array>
 
 class FAutomationTestBase;
@@ -26,7 +23,7 @@ public:
 private:
 	struct FQuerySample
 	{
-		FSpatialWorldQueryTicket Ticket;
+		AIRuntime::FSpatialClientQueryToken Ticket;
 		std::uint64_t Started = 0;
 		ESpatialQueryPose Pose = ESpatialQueryPose::Crouch;
 	};
@@ -38,8 +35,8 @@ private:
 	static constexpr int32 BurstTiles = 4;
 
 	[[nodiscard]] bool Prepare();
-	[[nodiscard]] bool WaitForCover(FSpatialPerformanceSamples& Samples, const FSpatialTileHandle& Tile,
-		const FSpatialRevision& Revision, FSpatialCoverLease& Out);
+	[[nodiscard]] bool WaitForCover(FSpatialPerformanceSamples& Samples, const AIRuntime::FSpatialClientTileToken& Tile,
+		const FSpatialRevision& Revision, AIRuntime::FSpatialClientArtifactLease& Out);
 	[[nodiscard]] bool MeasureCover();
 	[[nodiscard]] bool PrepareQueries();
 	[[nodiscard]] bool RunQueryWave(FSpatialPerformanceSamples& Samples);
@@ -50,10 +47,10 @@ private:
 	FAutomationTestBase& Test;
 	FSpatialNativeWorld World;
 	FIntPoint WallXY;
-	FSpatialTileHandle WallTile;
+	AIRuntime::FSpatialClientTileToken WallTile;
 	FSpatialRevision WallRevision;
-	FSpatialCoverLease WallCover;
-	FSpatialWorldQueryRequest Query;
+	AIRuntime::FSpatialClientArtifactLease WallCover;
+	AIRuntime::FSpatialRuntimeQueryRequest Query;
 	std::array<FSpatialCoverKey, FSpatialQueryLimits::MaxExcluded> Exclusions;
 	FSpatialCoverKey AnchorKey;
 };

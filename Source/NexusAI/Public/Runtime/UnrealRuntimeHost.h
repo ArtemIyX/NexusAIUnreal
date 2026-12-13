@@ -4,6 +4,7 @@
 
 namespace Nexus::AIRuntime
 {
+enum class EUnrealRuntimeHostMode : std::uint8_t { AutomaticWorker, Manual };
 struct FUnrealRuntimeRunState;
 namespace Tests { struct FUnrealRuntimeHostTestAccess; }
 
@@ -17,8 +18,12 @@ public:
 	~FUnrealRuntimeHost() noexcept;
 	FUnrealRuntimeHost(const FUnrealRuntimeHost&) = delete;
 	FUnrealRuntimeHost& operator=(const FUnrealRuntimeHost&) = delete;
+	// Manual mode resumes the runtime but has no automatic clock, event, runnable or thread.
 	[[nodiscard]] ERuntimeWorkerStatus Start(RuntimeSupport::TShared<FRuntimeInstance> Instance, FRuntimeOwner Previous,
-		FRuntimeWorkerConfig Config = {}) noexcept;
+		FRuntimeWorkerConfig Config = {}, EUnrealRuntimeHostMode Mode = EUnrealRuntimeHostMode::AutomaticWorker) noexcept;
+	// Explicit manual tools only; automatic hosts never accept caller-driven simulation steps.
+	[[nodiscard]] ERuntimeStatus AdvanceTicks(std::uint64_t Count, FRuntimeAdvanceResult& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus ReadSpatialServiceDiagnostics(FSpatialServiceDiagnostics& Out) const noexcept;
 	[[nodiscard]] ERuntimeWorkerStatus RequestPause() noexcept;
 	[[nodiscard]] ERuntimeWorkerStatus RequestResume() noexcept;
 	[[nodiscard]] ERuntimeWorkerStatus RequestStop() noexcept;
@@ -33,6 +38,13 @@ public:
 	[[nodiscard]] ERuntimeStatus ReadUtilityReplaySetup(FUtilityReplaySetup& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyUtilityCatalogVisibility(std::span<FUtilityCatalogVisibility> Out, std::size_t& OutCount) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyUtilityCatalogRevision(std::uint32_t Index, std::span<std::byte> Bytes, FUtilityRevisionKey& OutKey, std::size_t& OutWritten) const noexcept;
+	[[nodiscard]] ERuntimeStatus AcquireSpatialSourcePublisher(FSpatialSourcePublisher& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus AcquireSpatialExposurePublisher(FSpatialExposurePublisher& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus ReadSpatialReplaySetup(FSpatialReplaySetup& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopySpatialSourceRevision(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialSourceKey& OutKey, std::size_t& OutWritten) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopySpatialExposureRevision(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialExposureKey& OutKey, std::size_t& OutWritten, std::uint32_t* OutStorageOrdinal = nullptr) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopySpatialSourceVisibility(std::span<FSpatialSourceVisibility> Values, std::size_t& OutCount) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopySpatialDispatch(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialDispatchRecord& Out, std::size_t& OutWritten) const noexcept;
 private:
 	friend struct Tests::FUnrealRuntimeHostTestAccess;
 	[[nodiscard]] RuntimeSupport::TShared<FUnrealRuntimeRunState> PinState() const noexcept;

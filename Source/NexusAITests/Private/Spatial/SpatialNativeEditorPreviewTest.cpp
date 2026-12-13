@@ -2,434 +2,288 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
 #include "SpatialNativeFactoryLookup.h"
+#include "SpatialPreviewClientTestDriver.h"
 #include "Spatial/NexusSpatialNavFactory.h"
 #include "Spatial/NexusSpatialPhysicsFactory.h"
 #include "Spatial/NexusSpatialQuery.h"
 #include "Spatial/NexusSpatialQueryPreview.h"
-#include "Spatial/NexusSpatialWorldSubsystem.h"
-#include "CoreGlobals.h"
+#include "Spatial/SpatialEditorPreviewTestHooks.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace Nexus::Spatial::Tests
 {
-using namespace Nexus::Spatial::Editor;
-
-class FSpatialNativePreviewSteps
+using namespace AIRuntime;
+using namespace Editor;
+namespace
 {
-public:
-	[[nodiscard]] static bool ReadyTile(FSpatialNativeWorld& World, const FSpatialTileKey& Key, FSpatialTileHandle& Tile,
-		FSpatialRevision& Revision);
-	[[nodiscard]] static bool WaitForRuntime(FSpatialNativeWorld& World, const FSpatialWorldQueryTicket& Ticket,
-		FSpatialQueryResult& Out);
-
-	static constexpr int32 TickLimit = 160;
-};
-
-
-bool FSpatialNativePreviewSteps::ReadyTile(FSpatialNativeWorld& World, const FSpatialTileKey& Key, FSpatialTileHandle& Tile,
-	FSpatialRevision& Revision)
+void NativeEditorPreviewDiagnostics(FAutomationTestBase& Test, const TCHAR* Label, const FSpatialEditorPreviewController& Controller)
 {
-	UNexusSpatialWorldSubsystem& Host = *World.GetHost();
-	if (Host.RegisterEditorPreviewTile(Key, Tile) != ESpatialStatus::Ready)
+	using FAccess = Editor::Tests::FSpatialEditorPreviewTestAccess;
+	const auto Host = FAccess::GetHost(Controller);
+	const auto Client = FAccess::GetClient(Controller);
+	const auto Artifact = Controller.GetPreview().GetResult();
+	const auto Query = FAccess::GetQuery(Controller);
+	Test.AddInfo(FString::Printf(TEXT("PreviewDiag %s controller=%u pending=%d sessionPending=%d artifact=%d queryToken=%llu/%llu/%u"),
+		Label, static_cast<unsigned>(Controller.GetStatus()), Controller.IsPending(), Controller.GetPreview().IsPending(), static_cast<bool>(Artifact),
+		static_cast<uint64>(Query.Session), static_cast<uint64>(Query.Generation), Query.Slot));
+	if (Host)
 	{
-		return false;
+		FRuntimeWorkerObservation Observation;
+		const auto Read = Host->TryObserve(Observation);
+		Test.AddInfo(FString::Printf(TEXT("PreviewDiag %s hostRead=%u hostStatus=%u lifecycle=%u tick=%llu joined=%d admission=%llu/%llu/%llu pending=%u streams=%u transportFailures=%llu replayMismatches=%llu"),
+			Label, static_cast<unsigned>(Read), static_cast<unsigned>(Observation.Status), static_cast<unsigned>(Observation.Runtime.Lifecycle),
+			static_cast<uint64>(Observation.Runtime.Clock.Tick), Observation.bJoined,
+			static_cast<uint64>(Observation.Runtime.Admission.Intake), static_cast<uint64>(Observation.Runtime.Admission.StageAdmissions),
+			static_cast<uint64>(Observation.Runtime.Admission.Terminals), Observation.Runtime.Admission.Pending, Observation.Runtime.Admission.AttachedStreams,
+			static_cast<uint64>(Observation.Runtime.Admission.TransportFailures), static_cast<uint64>(Observation.Runtime.Admission.ReplayMismatches)));
+		FStageObservation Stage;
+		const auto StageRead = Host->ReadStageObservation(SpatialStageId, Stage);
+		const auto& Frame = Observation.Runtime.Spatial;
+		Test.AddInfo(FString::Printf(TEXT("PreviewDiag %s stageRead=%u stageStatus=%u stageTick=%llu executes=%llu failures=%llu frameTick=%llu tiles=%u proj=%u rays=%u coverPubs=%u terrainPubs=%u credits=%u tombstones=%u stale=%u dispatchFailures=%u"),
+			Label, static_cast<unsigned>(StageRead), static_cast<unsigned>(Stage.LastStatus), static_cast<uint64>(Stage.LastTick),
+			static_cast<uint64>(Stage.ExecutionCount), static_cast<uint64>(Stage.FailureCount), static_cast<uint64>(Frame.Tick),
+			Frame.Tiles, Frame.Projections, Frame.Rays, Frame.CoverPublications, Frame.TerrainPublications,
+			Frame.Credits, Frame.Tombstones, Frame.StaleResults, Frame.DispatchFailures));
 	}
-	Revision = {Key, Tile.Generation, 1, 1};
-	if (Host.RequestTile(Tile, Revision) != ESpatialStatus::Pending)
+	if (Client)
 	{
-		return false;
+		FSpatialClientQueryMirror QueryMirror;
+		const auto QueryRead = Client->ReadQueryMirror(Query, QueryMirror);
+		const auto& QueryValue = QueryMirror.Observation;
+		Test.AddInfo(FString::Printf(TEXT("PreviewDiag %s queryRead=%u submitted=%d releasing=%d resultReady=%d incarnation=%llu sequence=%llu status=%u accepted=%llu expiry=%llu tick=%llu revision=%llu/%llu:%llu/%llu/%llu definition=%llu/%llu lastClient=%u lastRuntime=%u lastSpatial=%u lastProvider=%u outcome=%u operation=%llu"),
+			Label, static_cast<unsigned>(QueryRead.Status), QueryMirror.bSubmitted, QueryMirror.bReleasing, QueryMirror.bResultReady,
+			static_cast<uint64>(QueryValue.Incarnation), static_cast<uint64>(QueryValue.Sequence), static_cast<unsigned>(QueryValue.Status),
+			static_cast<uint64>(QueryValue.AcceptedTick), static_cast<uint64>(QueryValue.ExpiryTick), static_cast<uint64>(QueryValue.Tick),
+			static_cast<uint64>(QueryValue.Revision.Key.World), static_cast<uint64>(QueryValue.Revision.Key.Tile),
+			static_cast<uint64>(QueryValue.Revision.Tile), static_cast<uint64>(QueryValue.Revision.Navigation), static_cast<uint64>(QueryValue.Revision.Collision),
+			static_cast<uint64>(QueryValue.DefinitionId), static_cast<uint64>(QueryValue.DefinitionRevision),
+			static_cast<unsigned>(QueryMirror.LastResult.Status), static_cast<unsigned>(QueryMirror.LastResult.Server.Status),
+			static_cast<unsigned>(QueryMirror.LastResult.Server.Spatial), static_cast<unsigned>(QueryMirror.LastResult.Server.Provider),
+			static_cast<unsigned>(QueryMirror.LastResult.Outcome), static_cast<uint64>(QueryMirror.LastOperation)));
+		FSpatialClientTileMirror Mirror;
+		const auto Read = Client->ReadTileMirror(FAccess::GetTile(Controller), Mirror);
+		const auto& Value = Mirror.Observation;
+		Test.AddInfo(FString::Printf(TEXT("PreviewDiag %s tileRead=%u registered=%d retiring=%d tick=%llu incarnation=%llu requested=%llu/%llu:%llu/%llu/%llu cover=%llu/%llu/%llu terrain=%llu/%llu/%llu coverStatus=%u terrainStatus=%u provider=%u queued=%d busy=%d terrainQueued=%d lastClient=%u lastRuntime=%u lastSpatial=%u lastProvider=%u outcome=%u operation=%llu"),
+			Label, static_cast<unsigned>(Read.Status), Mirror.bRegistered, Mirror.bRetiring, static_cast<uint64>(Value.Tick), static_cast<uint64>(Value.Incarnation),
+			static_cast<uint64>(Value.Requested.Key.World), static_cast<uint64>(Value.Requested.Key.Tile),
+			static_cast<uint64>(Value.Requested.Tile), static_cast<uint64>(Value.Requested.Navigation), static_cast<uint64>(Value.Requested.Collision),
+			static_cast<uint64>(Value.CoverRevision.Tile), static_cast<uint64>(Value.CoverRevision.Navigation), static_cast<uint64>(Value.CoverRevision.Collision),
+			static_cast<uint64>(Value.TerrainRevision.Tile), static_cast<uint64>(Value.TerrainRevision.Navigation), static_cast<uint64>(Value.TerrainRevision.Collision),
+			static_cast<unsigned>(Value.CoverStatus), static_cast<unsigned>(Value.TerrainStatus), static_cast<unsigned>(Value.LastProviderStatus),
+			Value.bCoverQueued, Value.bCoverBusy, Value.bTerrainQueued, static_cast<unsigned>(Mirror.LastResult.Status),
+			static_cast<unsigned>(Mirror.LastResult.Server.Status), static_cast<unsigned>(Mirror.LastResult.Server.Spatial),
+			static_cast<unsigned>(Mirror.LastResult.Server.Provider), static_cast<unsigned>(Mirror.LastResult.Outcome), static_cast<uint64>(Mirror.LastOperation)));
 	}
-	for (int32 Tick = 0; Tick < TickLimit; ++Tick)
-	{
-		World.Step();
-		FSpatialTileObservation Observation;
-		if (Host.ObserveTile(Tile, Observation) != ESpatialStatus::Ready)
-		{
-			return false;
-		}
-		if (Observation.Status != ESpatialStatus::Pending)
-		{
-			return Observation.Status == ESpatialStatus::Ready && Observation.Active;
-		}
-	}
-	return false;
 }
-
-bool FSpatialNativePreviewSteps::WaitForRuntime(FSpatialNativeWorld& World, const FSpatialWorldQueryTicket& Ticket,
-	FSpatialQueryResult& Out)
-{
-	for (int32 Tick = 0; Tick < TickLimit; ++Tick)
-	{
-		const ESpatialStatus Status = World.GetHost()->PollQuery(Ticket, Out);
-		if (Status != ESpatialStatus::Pending)
-		{
-			return Status == ESpatialStatus::Ready;
-		}
-		World.Step();
-	}
-	return false;
 }
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpatialNativeEditorPreviewTest, "NexusAI.Spatial.Native.EditorPreview",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
 class FSpatialNativePreviewRun final : public IAutomationLatentCommand
 {
 public:
 	explicit FSpatialNativePreviewRun(FAutomationTestBase& InTest) : Test(InTest) {}
 	bool Update() override;
-
 private:
-	enum class EPhase : uint8
-	{
-		Start,
-		FirstPreview,
-		Rerun,
-		Firing,
-		QueueReplacement,
-		Replacement
-	};
-
-	void SetPhase(EPhase Next);
-	void ReportTimeout();
-	[[nodiscard]] bool Start();
-	[[nodiscard]] bool CheckFirstPreview();
-	[[nodiscard]] bool CheckRerun();
-	[[nodiscard]] bool CheckFiringPreview();
-	[[nodiscard]] bool ReplaceNavigation();
-	[[nodiscard]] bool CheckReplacement();
-
-	using FSteps = FSpatialNativePreviewSteps;
+	enum class EPhase { Start, First, Rerun, Firing, Replacement };
+	void Next(EPhase Value) { Phase = Value; Deadline = FPlatformTime::Seconds() + 30.0; }
+	bool Start();
+	bool First();
+	bool Rerun();
+	bool Firing();
+	bool Replacement();
 	FAutomationTestBase& Test;
 	FSpatialNativeWorld World;
-	ANexusSpatialQueryPreview* Marker = nullptr;
-	ANexusSpatialQueryPreview* Peer = nullptr;
-	UNexusSpatialQuery* Asset = nullptr;
-	FSpatialTileKey Key;
-	FSpatialCookedQueryLease Baseline;
-	FSpatialCookedQueryLease Captured;
-	FSpatialQueryResult First;
-	std::uint64_t LastGood = 0;
-	uint64 LastTickedFrame = MAX_uint64;
-	int32 PhaseTicks = 0;
+	TStrongObjectPtr<ANexusSpatialQueryPreview> Marker, Peer;
+	TStrongObjectPtr<UNexusSpatialQuery> Asset;
+	FSpatialCookedQueryLease Baseline, Captured;
+	FSpatialClientArtifactLease Retained;
 	EPhase Phase = EPhase::Start;
+	double Deadline = 0.0;
+	FVector CapturedOrigin = FVector::ZeroVector;
+	bool bCompleted = false;
 };
-
 bool FSpatialNativeEditorPreviewTest::RunTest(const FString&)
 {
-	if (!FSpatialNativeFactoryLookup::Find<INexusSpatialNavFactory>()
-		|| !FSpatialNativeFactoryLookup::Find<INexusSpatialPhysicsFactory>())
+	if (!FSpatialNativeFactoryLookup::Find<INexusSpatialNavFactory>() || !FSpatialNativeFactoryLookup::Find<INexusSpatialPhysicsFactory>())
 	{
-		if (FSpatialNativeFactoryLookup::AreRequired())
-		{
-			AddError(TEXT("Required native spatial factory registration is missing or ambiguous."));
-			return false;
-		}
-		AddInfo(TEXT("Enable both Unreal companions to run the native editor preview fixture."));
+		if (FSpatialNativeFactoryLookup::AreRequired()) { AddError(TEXT("Enabled native preview gate requires navigation and physics companion factories.")); return false; }
+		AddInfo(TEXT("SKIPPED: native preview fixture requires both companion plugins."));
 		return true;
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(FSpatialNativePreviewRun(*this));
 	return true;
 }
-
-bool FSpatialNativePreviewRun::Update()
-{
-	if (LastTickedFrame == GFrameCounter)
-	{
-		return false;
-	}
-	LastTickedFrame = GFrameCounter;
-	if (Phase == EPhase::Start)
-	{
-		return !Start();
-	}
-	if (!IsValid(Marker) || !IsValid(Peer) || !IsValid(Asset))
-	{
-		Test.AddError(TEXT("The preview fixture lost a marker or query asset."));
-		return true;
-	}
-
-	// Actor ticks are queued once per engine frame, even when UWorld::Tick is called repeatedly.
-	World.Step();
-	++PhaseTicks;
-	switch (Phase)
-	{
-	case EPhase::FirstPreview:
-		if (!Marker->IsRunningPreview() && !Peer->IsRunningPreview())
-		{
-			return !CheckFirstPreview();
-		}
-		break;
-	case EPhase::Rerun:
-		if (!Marker->IsRunningPreview())
-		{
-			return !CheckRerun();
-		}
-		break;
-	case EPhase::Firing:
-		if (!Marker->IsRunningPreview())
-		{
-			return !CheckFiringPreview();
-		}
-		break;
-	case EPhase::QueueReplacement:
-		if (!Marker->IsRunningPreview() || Marker->GetPreview().IsPending())
-		{
-			return !ReplaceNavigation();
-		}
-		break;
-	case EPhase::Replacement:
-		if (!Marker->IsRunningPreview())
-		{
-			return CheckReplacement();
-		}
-		break;
-	default:
-		return true;
-	}
-	if (PhaseTicks >= FSteps::TickLimit)
-	{
-		ReportTimeout();
-		return true;
-	}
-	return false;
-}
-
-void FSpatialNativePreviewRun::SetPhase(EPhase Next)
-{
-	Phase = Next;
-	PhaseTicks = 0;
-}
-
-void FSpatialNativePreviewRun::ReportTimeout()
-{
-	UNexusSpatialWorldSubsystem& Host = *World.GetHost();
-	FSpatialEditorPreviewTileLease Inspector;
-	FSpatialTileObservation Observation;
-	const ESpatialStatus Acquired = Host.AcquireEditorPreviewTile(Key, Inspector);
-	ESpatialStatus Observed = ESpatialStatus::Unavailable;
-	if (Acquired == ESpatialStatus::Ready)
-	{
-		Observed = Host.ObserveTile(Inspector.Tile, Observation);
-		const ESpatialStatus Released = Host.ReleaseEditorPreviewTile(Inspector);
-		Test.TestTrue(TEXT("Timeout inspection releases its tile lease"), Released == ESpatialStatus::Ready);
-	}
-	Test.AddError(FString::Printf(
-		TEXT("Editor preview phase %u timed out after %d viewport frames. Marker: %s. Peer: %s. Marker tick enabled/registered: %d/%d. Tile acquire/observe/build: %u/%u/%u."),
-		static_cast<unsigned>(Phase), PhaseTicks, *Marker->PreviewStatus, *Peer->PreviewStatus,
-		Marker->IsActorTickEnabled(), Marker->PrimaryActorTick.IsTickFunctionRegistered(), static_cast<unsigned>(Acquired),
-		static_cast<unsigned>(Observed), static_cast<unsigned>(Observation.Status)));
-}
-
 bool FSpatialNativePreviewRun::Start()
 {
 	FIntPoint XY;
-	constexpr double LowWallHeight = 90.0;
-	if (!Test.TestTrue(TEXT("Build a real Editor world with low-wall navigation and collision"),
-		World.Start(LowWallHeight, EWorldType::Editor) && World.FindWallTile(XY)))
-	{
-		return false;
-	}
-	UNexusSpatialWorldSubsystem& Host = *World.GetHost();
-	Key = {1, World.GetTileId(XY)};
-	FSpatialTileHandle Unchanged;
-	Test.TestTrue(TEXT("Editor worlds reject the game tile registration path"),
-		Host.RegisterTile(Key, Unchanged) == ESpatialStatus::Unavailable && Unchanged.Generation == 0);
-
-	const FVector MarkerOrigin(-120, 110, 30);
-	Marker = World.GetWorld()->SpawnActor<ANexusSpatialQueryPreview>(MarkerOrigin, FRotator::ZeroRotator);
-	Peer = World.GetWorld()->SpawnActor<ANexusSpatialQueryPreview>(MarkerOrigin, FRotator::ZeroRotator);
-	Asset = NewObject<UNexusSpatialQuery>();
-	if (!Test.TestTrue(TEXT("Place two editor-only preview markers on one native tile"),
-		IsValid(Marker) && IsValid(Peer) && IsValid(Asset)))
-	{
-		return false;
-	}
-	Asset->QueryId = 612;
-	Asset->Radius = 2.0;
-	Asset->ResultLimit = 1;
-	if (!Test.TestTrue(TEXT("Publish the saved authoring baseline"), Asset->RecookAuthoring() == ESpatialStatus::Ready))
-	{
-		return false;
-	}
+	if (!Test.TestTrue(TEXT("Create actual editor navigation and collision world"), World.Start(90.0, EWorldType::Editor) && World.FindWallTile(XY))) { return false; }
+	const FVector Origin(-120, 110, 30);
+	CapturedOrigin = Origin;
+	Marker.Reset(World.GetWorld()->SpawnActor<ANexusSpatialQueryPreview>(Origin, FRotator::ZeroRotator));
+	Peer.Reset(World.GetWorld()->SpawnActor<ANexusSpatialQueryPreview>(Origin, FRotator::ZeroRotator));
+	Asset.Reset(NewObject<UNexusSpatialQuery>());
+	if (!Test.TestTrue(TEXT("Create reflected preview markers and serialized authoring class"), Marker.IsValid() && Peer.IsValid() && Asset.IsValid())) { return false; }
+	Asset->QueryId = 612; Asset->Radius = 2.0; Asset->ResultLimit = 1;
+	if (Asset->RecookAuthoring() != ESpatialStatus::Ready) { return false; }
 	Baseline = Asset->AcquireRevision();
 	Asset->PathWeight = 0.25;
-	if (!Test.TestTrue(TEXT("Unsaved definition cooks without mutating the installed revision"),
-		Asset->CookAuthoring(Captured) == ESpatialStatus::Ready && Captured && Baseline
-			&& Captured->GetRevision() != Baseline->GetRevision()))
-	{
-		return false;
-	}
-	Marker->Query = Asset;
-	Peer->Query = Asset;
-	Marker->RunPreview();
-	Peer->RunPreview();
+	if (Asset->CookAuthoring(Captured) != ESpatialStatus::Ready) { return false; }
+	Marker->Query = Asset.Get(); Peer->Query = Asset.Get();
+	Marker->RunPreview(); Peer->RunPreview();
+	// TimeOnly editor frames do not tick actors; the external controller must still advance its clients.
+	Marker->SetActorTickEnabled(false);
+	Peer->SetActorTickEnabled(false);
 	Asset->PathWeight = 0.75;
-	if (!Test.TestTrue(TEXT("Both markers start in the real Editor world"),
-		Marker->IsRunningPreview() && Peer->IsRunningPreview()))
-	{
-		return false;
-	}
-	SetPhase(EPhase::FirstPreview);
+	if (!Test.TestTrue(TEXT("Two automatic isolated workers start without actor tick progression"), Marker->IsRunningPreview() && Peer->IsRunningPreview())) { return false; }
+	Next(EPhase::First);
 	return true;
 }
-
-bool FSpatialNativePreviewRun::CheckFirstPreview()
+bool FSpatialNativePreviewRun::First()
 {
-	if (!Test.TestTrue(TEXT("The marker runs to a captured cover result on Editor viewport ticks"),
-		Marker->GetPreview().GetResult().Count == 1 && Marker->GetPreview().GetDefinitionRevision() == Captured->GetRevision()))
+	if (Marker->IsRunningPreview() || Peer->IsRunningPreview()) { return true; }
+	FSpatialQueryArtifactView View, Other;
+	Retained = Marker->GetPreview().GetResult();
+	const auto PeerResult = Peer->GetPreview().GetResult();
+	if (!Test.TestTrue(TEXT("Automatic preview publishes captured unsaved definition"), Retained && Retained->GetQueryView(View)
+		&& View.Rows.size() == 1 && View.DefinitionRevision == Captured->GetRevision()
+		&& Asset->AcquireRevision().get() == Baseline.get())) { return false; }
+	Test.TestTrue(TEXT("Concurrent previews own separate immutable artifacts with identical semantic output"),
+		PeerResult && PeerResult.get() != Retained.get() && PeerResult->GetQueryView(Other)
+		&& Other.Revision == View.Revision && Other.Rows.size() == View.Rows.size()
+		&& Other.Rows[0].Key == View.Rows[0].Key && Other.Rows[0].Score == View.Rows[0].Score);
+	bool bSelected = false, bRejected = false, bRay = false, bScoreLabel = false, bReasonLabel = false;
+	for (const auto& Draw : Marker->GetPreview().GetDrawRecords())
 	{
-		Test.AddInfo(Marker->PreviewStatus);
-		return false;
+		bSelected |= Draw.Kind == ESpatialPreviewDrawKind::Candidate && Draw.Disposition == ESpatialQueryDisposition::Selected;
+		bRejected |= Draw.Kind == ESpatialPreviewDrawKind::Candidate && Draw.Disposition != ESpatialQueryDisposition::Selected
+			&& Draw.Disposition != ESpatialQueryDisposition::Ranked;
+		bRay |= Draw.Kind == ESpatialPreviewDrawKind::BlockedRay;
 	}
-	First = Marker->GetPreview().GetResult();
-	Test.AddInfo(FString::Printf(TEXT("Cover preview completed after %d viewport frames. %s"), PhaseTicks, *Marker->PreviewStatus));
-	Test.TestTrue(TEXT("Concurrent markers share one valid tile revision"),
-		Peer->GetPreview().GetResult().Count == 1 && Peer->GetPreview().GetResult().Revision == First.Revision
-			&& Peer->GetPreview().GetResult().Rows[0].Key == First.Rows[0].Key);
-	bool bSelected = false;
-	bool bRejected = false;
-	bool bObservedRay = false;
-	for (const FSpatialPreviewDrawRecord& Record : Marker->GetPreview().GetDrawRecords())
+	for (const auto& Label : Marker->GetPreview().GetLabels())
 	{
-		if (Record.Kind == ESpatialPreviewDrawKind::Candidate)
-		{
-			bSelected |= Record.Disposition == ESpatialQueryDisposition::Selected && Record.Score == First.Rows[0].Score;
-			bRejected |= Record.Disposition != ESpatialQueryDisposition::Selected && Record.Disposition != ESpatialQueryDisposition::Ranked
-				&& Record.Disposition != ESpatialQueryDisposition::Pending;
-		}
-		bObservedRay |= Record.Kind == ESpatialPreviewDrawKind::BlockedRay;
+		bScoreLabel |= Label.Record.Disposition == ESpatialQueryDisposition::Selected && Label.Text.Contains(TEXT("score"));
+		bReasonLabel |= Label.Record.Disposition != ESpatialQueryDisposition::Selected && !Label.Text.IsEmpty();
 	}
-	bool bHasScoreLabel = false;
-	bool bHasRejectLabel = false;
-	for (const FSpatialPreviewLabel& Label : Marker->GetPreview().GetLabels())
-	{
-		bHasScoreLabel |= Label.Record.Disposition == ESpatialQueryDisposition::Selected && Label.Text.Contains(TEXT("score"));
-		bHasRejectLabel |= Label.Record.Disposition != ESpatialQueryDisposition::Selected && !Label.Text.IsEmpty();
-	}
-	Test.TestTrue(TEXT("Bounded viewport labels bind selected scores and rejection reasons"), bHasScoreLabel && bHasRejectLabel);
-	Test.TestTrue(TEXT("Preview owns selected scores, rejection reasons and actual blocking-ray draw records"),
-		bSelected && bRejected && bObservedRay && First.Diagnostics && First.Stats.NavSearches == 1 && First.Stats.RaysSubmitted > 0
-			&& First.Diagnostics->GetRays().size() + First.Diagnostics->GetOmittedRays() == First.Stats.RaysSubmitted);
-	Test.TestTrue(TEXT("Preview did not install its temporary cooked revision"),
-		Asset->AcquireRevision().get() == Baseline.get());
-
+	Test.TestTrue(TEXT("Public DTO rendering preserves selected/rejected candidates, actual rays and labels"),
+		bSelected && bRejected && bRay && bScoreLabel && bReasonLabel
+		&& View.Rays.size() + View.OmittedRays == View.Stats.RaysSubmitted);
 	Peer->RunPreview();
-	if (!Test.TestTrue(TEXT("Immediate rerun enters the next preview"), Peer->IsRunningPreview()))
-	{
-		return false;
-	}
 	Peer->UnregisterAllComponents();
-	Test.TestTrue(TEXT("Removing components aborts the preview without actor destruction"), !Peer->IsRunningPreview());
+	Test.TestFalse(TEXT("Component teardown closes only that isolated preview"), Peer->IsRunningPreview());
 	Marker->RunPreview();
-	if (!Test.TestTrue(TEXT("The other marker can start after component teardown"), Marker->IsRunningPreview()))
-	{
-		return false;
-	}
-	SetPhase(EPhase::Rerun);
+	if (!Test.TestTrue(TEXT("Immediate rerun enters a fresh isolated session"), Marker->IsRunningPreview())) { return false; }
+	Next(EPhase::Rerun);
 	return true;
 }
-
-bool FSpatialNativePreviewRun::CheckRerun()
+bool FSpatialNativePreviewRun::Rerun()
 {
-	if (!Test.TestTrue(TEXT("Rerun finishes through component teardown and tile retirement"),
-		Marker->GetPreview().GetResult().Count == 1
-			&& Marker->GetPreview().GetDefinitionRevision() != Captured->GetRevision()))
-	{
-		Test.AddInfo(Marker->PreviewStatus);
-		return false;
-	}
-	UNexusSpatialWorldSubsystem& Host = *World.GetHost();
-	World.Step();
-	FSpatialTileHandle Tile;
-	FSpatialRevision Revision;
-	if (!Test.TestTrue(TEXT("Register the same editor tile for a runtime query"), FSteps::ReadyTile(World, Key, Tile, Revision)))
-	{
-		return false;
-	}
-	const FVector MarkerOrigin = Marker->GetActorLocation();
-	const FVector Target = MarkerOrigin + Marker->TargetOffset;
-	FSpatialWorldQueryRequest Request;
-	Request.Tile = Tile;
-	Request.Revision = Revision;
-	Request.Definition = Captured->GetDefinition();
-	Request.Origin = {MarkerOrigin.X / 100, MarkerOrigin.Y / 100, MarkerOrigin.Z / 100};
-	Request.Target = {Target.X / 100, Target.Y / 100, Target.Z / 100};
-	Request.Requester = 91;
-	Request.Sequence = 1;
-	FSpatialWorldQueryTicket Ticket;
-	FSpatialQueryResult Runtime;
-	Test.TestTrue(TEXT("Runtime and preview use identical ranking and pose on the same scene"),
-		Host.SubmitQuery(Request, Ticket) == ESpatialStatus::Pending
-			&& FSteps::WaitForRuntime(World, Ticket, Runtime) && Runtime.Count == First.Count
-			&& Runtime.Rows[0].Key == First.Rows[0].Key && Runtime.Rows[0].Score == First.Rows[0].Score
-			&& Runtime.Rows[0].Eye == First.Rows[0].Eye && !Runtime.Diagnostics);
-
-	FSpatialEditorPreviewSession Abandoned;
-	constexpr std::size_t ReuseCount = FSpatialQueryServiceLimits::MaxSlots + 1;
-	for (std::size_t Index = 0; Index < ReuseCount; ++Index)
-	{
-		++Request.Sequence;
-		if (!Test.TestTrue(TEXT("Abandoned previews release their terminal ticket slots"),
-			Abandoned.Begin(Host, Captured, Request) == ESpatialStatus::Pending))
-		{
-			return false;
-		}
-		Abandoned.Abandon();
-		World.Step();
-	}
-	Test.TestTrue(TEXT("Retire the direct-query tile before previewing firing positions"),
-		Host.RetireTile(Tile) == ESpatialStatus::Ready);
+	if (Marker->IsRunningPreview()) { return true; }
+	FSpatialQueryArtifactView View;
+	const auto Result = Marker->GetPreview().GetResult();
+	if (!Test.TestTrue(TEXT("Rerun uses newly captured authoring and retains prior artifact bytes"),
+		Result && Result->GetQueryView(View) && View.Rows.size() == 1 && View.DefinitionRevision != Captured->GetRevision()
+		&& Retained && !Retained->GetBytes().empty())) { return false; }
+	if (!Test.TestTrue(TEXT("Prepare independent gameplay host for preview parity"), World.StartRuntime())) { return false; }
+	FSpatialUnrealSourceAddress GameplaySource;
+	if (!Test.TestTrue(TEXT("Gameplay discovers the same complete source revision at the captured preview origin"),
+		FindSpatialUnrealSource(World.GetNativeClientHandle(), CapturedOrigin, GameplaySource) == ESpatialStatus::Ready
+		&& GameplaySource.Revision == View.Revision)) { return false; }
+	FSpatialClientTileToken Tile;
+	if (!Test.TestTrue(TEXT("Gameplay publishes and registers the discovered preview source"),
+		FSpatialPreviewClientTestDriver::Register(World, View.Revision, Tile))) { return false; }
+	FSpatialClientArtifactLease Cover;
+	if (!Test.TestTrue(TEXT("Gameplay completes cover for the exact shared source"),
+		FSpatialPreviewClientTestDriver::Cover(World, Tile, Cover, View.Revision))) { return false; }
+	FSpatialRuntimeQueryRequest Query;
+	Query.Revision = View.Revision;
+	FSpatialCookedQueryLease Current;
+	if (!Test.TestTrue(TEXT("Capture gameplay parity definition without installing the authoring revision"),
+		Asset->CookAuthoring(Current) == ESpatialStatus::Ready)) { return false; }
+	Query.Definition = Current->GetDefinition();
+	const FVector Origin = Marker->GetActorLocation();
+	const FVector Target = Marker->GetActorTransform().TransformPositionNoScale(Marker->TargetOffset);
+	Query.Origin.Position = {Origin.X / 100.0, Origin.Y / 100.0, Origin.Z / 100.0};
+	Query.Target = {Target.X / 100.0, Target.Y / 100.0, Target.Z / 100.0};
+	Query.Providers = World.GetQueryProviders();
+	FSpatialClientQueryToken Ticket;
+	FSpatialClientArtifactLease Direct;
+	if (!Test.TestTrue(TEXT("Gameplay endpoint and isolated preview preserve ordered scoring and pose"),
+		World.GetClientSession()->TrySubmitQuery(Tile, Query, Ticket).Status == ESpatialClientStatus::Queued
+		&& FSpatialPreviewClientTestDriver::Query(World, Ticket, Direct) == ESpatialStatus::Ready)) { return false; }
+	FSpatialQueryArtifactView DirectView;
+	Test.TestTrue(TEXT("Gameplay and preview do not share mutable query state"), Direct && Direct.get() != Result.get() && Direct->GetQueryView(DirectView)
+		&& DirectView.Rows.size() == View.Rows.size() && DirectView.Rows[0].Key == View.Rows[0].Key
+		&& DirectView.Rows[0].Score == View.Rows[0].Score && DirectView.Rows[0].Eye == View.Rows[0].Eye);
+	(void)World.GetClientSession()->RequestReleaseQuery(Ticket);
 	Asset->Kind = ENexusSpatialQueryKind::FindFiringPosition;
 	Marker->RunPreview();
-	if (!Test.TestTrue(TEXT("Authoring can start firing-position preview using the same marker"), Marker->IsRunningPreview()))
-	{
-		return false;
-	}
-	SetPhase(EPhase::Firing);
+	Next(EPhase::Firing);
 	return true;
 }
-
-bool FSpatialNativePreviewRun::CheckFiringPreview()
+bool FSpatialNativePreviewRun::Firing()
 {
-	if (!Test.TestTrue(TEXT("Authoring can finish firing-position preview using the same marker"),
-		Marker->GetPreview().GetResult().Count == 1
-			&& Marker->GetPreview().GetResult().Rows[0].Pose != ESpatialQueryPose::Crouch
-			&& Marker->GetPreview().GetDefinitionRevision() != Captured->GetRevision()))
-	{
-		Test.AddInfo(Marker->PreviewStatus);
-		return false;
-	}
-	Test.AddInfo(Marker->PreviewStatus);
-	LastGood = Marker->GetPreview().GetDefinitionRevision();
+	if (Marker->IsRunningPreview()) { return true; }
+	FSpatialQueryArtifactView View;
+	const auto Result = Marker->GetPreview().GetResult();
+	if (!Test.TestTrue(TEXT("Firing preview preserves actual lateral projection and pose calculation"),
+		Result && Result->GetQueryView(View) && View.Rows.size() == 1 && View.Rows[0].Pose != ESpatialQueryPose::Crouch)) { return false; }
+	Retained = Result;
 	Marker->RunPreview();
-	SetPhase(EPhase::QueueReplacement);
+	if (!Test.TestTrue(TEXT("A pending rerun can be fenced by actual native source replacement"), Marker->IsRunningPreview() && World.ReplaceNavigation())) { return false; }
+	Next(EPhase::Replacement);
 	return true;
 }
-
-bool FSpatialNativePreviewRun::ReplaceNavigation()
+bool FSpatialNativePreviewRun::Replacement()
 {
-	if (!Test.TestTrue(TEXT("Queue a preview query on the old native navigation before replacement"),
-		Marker->GetPreview().IsPending()))
+	if (Marker->IsRunningPreview()) { return true; }
+	Test.TestTrue(TEXT("Source replacement preserves last complete preview"), Marker->GetPreview().GetResult().get() == Retained.get());
+	Marker->RunPreview();
+	Test.TestTrue(TEXT("Destroying an active marker closes local ownership without provider ACK"), Marker->IsRunningPreview() && Marker->Destroy());
+	Marker.Reset(); Peer.Reset();
+	World.Stop();
+	Test.TestTrue(TEXT("Completed pure artifact survives actor/provider/world teardown"), Retained && !Retained->GetBytes().empty());
+	bCompleted = true;
+	return false;
+}
+bool FSpatialNativePreviewRun::Update()
+{
+	if (Phase == EPhase::Start)
 	{
-		Test.AddInfo(Marker->PreviewStatus);
+		if (!Start())
+		{
+			if (Marker.IsValid()) { NativeEditorPreviewDiagnostics(Test, TEXT("Marker start failure"), Editor::Tests::FSpatialEditorPreviewTestAccess::GetController(*Marker)); }
+			if (Peer.IsValid()) { NativeEditorPreviewDiagnostics(Test, TEXT("Peer start failure"), Editor::Tests::FSpatialEditorPreviewTestAccess::GetController(*Peer)); }
+			return true;
+		}
 		return false;
+	}
+	if (FPlatformTime::Seconds() > Deadline)
+	{
+		if (Marker.IsValid()) { NativeEditorPreviewDiagnostics(Test, TEXT("Marker watchdog"), Editor::Tests::FSpatialEditorPreviewTestAccess::GetController(*Marker)); }
+		if (Peer.IsValid()) { NativeEditorPreviewDiagnostics(Test, TEXT("Peer watchdog"), Editor::Tests::FSpatialEditorPreviewTestAccess::GetController(*Peer)); }
+		Test.AddError(FString::Printf(TEXT("Native isolated preview watchdog expired in phase %u; marker status %s."),
+			static_cast<unsigned>(Phase), Marker.IsValid() ? *Marker->PreviewStatus : TEXT("closed")));
+		return true;
 	}
 	World.Step();
-	if (!Test.TestTrue(TEXT("Replace and rebuild the real native navigation instance"), World.ReplaceNavigation()))
+	bool bContinue = false;
+	switch (Phase)
 	{
-		return false;
+	case EPhase::First: bContinue = First(); break;
+	case EPhase::Rerun: bContinue = Rerun(); break;
+	case EPhase::Firing: bContinue = Firing(); break;
+	case EPhase::Replacement: bContinue = Replacement(); break;
+	default: break;
 	}
-	SetPhase(EPhase::Replacement);
-	return true;
-}
-
-bool FSpatialNativePreviewRun::CheckReplacement()
-{
-	Test.TestTrue(TEXT("Native nav replacement fences publication and retains the last valid preview"),
-		Marker->GetPreview().GetDefinitionRevision() == LastGood && Marker->PreviewStatus.Contains(TEXT("revision changed")));
-	World.Stop();
-	return true;
+	if (!bContinue && !bCompleted)
+	{
+		if (Marker.IsValid()) { NativeEditorPreviewDiagnostics(Test, TEXT("Marker phase failure"), Editor::Tests::FSpatialEditorPreviewTestAccess::GetController(*Marker)); }
+		if (Peer.IsValid()) { NativeEditorPreviewDiagnostics(Test, TEXT("Peer phase failure"), Editor::Tests::FSpatialEditorPreviewTestAccess::GetController(*Peer)); }
+		Test.AddError(TEXT("Native isolated preview operation failed."));
+	}
+	return !bContinue;
 }
 }
 #endif

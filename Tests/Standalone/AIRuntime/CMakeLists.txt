@@ -28,7 +28,10 @@ add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${ru
     "${runtime}/Private/RuntimeUtilityCommands.cpp" "${runtime}/Private/RuntimeUtilityCapture.cpp"
     "${runtime}/Private/UtilityClientSession.cpp" "${runtime}/Private/UtilityClientCommands.cpp"
     "${runtime}/Private/UtilityClientReplies.cpp" "${runtime}/Private/UtilityClientCapture.cpp"
-    "${runtime}/Private/RuntimeProviderData.cpp" "${runtime}/Private/RuntimeProviders.cpp")
+    "${runtime}/Private/RuntimeProviderData.cpp" "${runtime}/Private/RuntimeProviders.cpp"
+    "${runtime}/Private/SpatialClientSession.cpp" "${runtime}/Private/SpatialClientCommands.cpp"
+    "${runtime}/Private/SpatialClientReplies.cpp" "${runtime}/Private/SpatialClientReadback.cpp"
+    "${runtime}/Private/SpatialClientArtifact.cpp")
 if(WIN32)
     target_sources(NexusAIRuntime PRIVATE "${runtime}/Private/RuntimeWorkerPlatformWindows.cpp")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -48,12 +51,28 @@ nexus_link_runtime_support(NexusAIRuntime PUBLIC)
 nexus_compile_without_exceptions(NexusAIRuntime)
 
 if(BUILD_TESTING)
-    add_executable(RuntimeSpatialQueryTest RuntimeSpatialQueryTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    add_library(RuntimeBootstrapPurity OBJECT
+        "../../../Source/NexusAI/Private/Runtime/UnrealRuntimeBootstrap.cpp"
+        "../../../Source/NexusAI/Private/Runtime/UnrealRuntimeBootstrapPrepare.cpp")
+    target_include_directories(RuntimeBootstrapPurity PRIVATE "../../../Source/NexusAI/Public")
+    target_compile_definitions(RuntimeBootstrapPurity PRIVATE NEXUSAI_API=)
+    target_link_libraries(RuntimeBootstrapPurity PRIVATE NexusAIRuntime)
+    nexus_compile_without_exceptions(RuntimeBootstrapPurity)
+    add_executable(RuntimeBootstrapConfigTest RuntimeBootstrapConfigTest.cpp
+        "../../../Source/NexusAI/Private/Runtime/UnrealRuntimeBootstrapConfig.cpp")
+    target_include_directories(RuntimeBootstrapConfigTest PRIVATE "../../../Source/NexusAI/Public")
+    target_compile_definitions(RuntimeBootstrapConfigTest PRIVATE NEXUSAI_API=)
+    target_link_libraries(RuntimeBootstrapConfigTest PRIVATE NexusAIRuntime)
+    nexus_compile_without_exceptions(RuntimeBootstrapConfigTest)
+    add_test(NAME RuntimeBootstrap_gameplay COMMAND RuntimeBootstrapConfigTest gameplay)
+    add_test(NAME RuntimeBootstrap_preview COMMAND RuntimeBootstrapConfigTest preview)
+    add_executable(RuntimeSpatialQueryTest RuntimeSpatialQueryTest.cpp ../AITransport/TransportAllocationProbe.cpp
+        ../Spatial/SpatialFakeNav.cpp ../Spatial/SpatialFakePhysics.cpp)
     target_link_libraries(RuntimeSpatialQueryTest PRIVATE NexusAIRuntime Threads::Threads)
     nexus_link_scheduler(RuntimeSpatialQueryTest PRIVATE)
     target_include_directories(RuntimeSpatialQueryTest PRIVATE "${runtime}/Private")
     nexus_compile_without_exceptions(RuntimeSpatialQueryTest)
-    foreach(query_case budgets faults lifetime acceptance modes replay fairness visibility closed overwatch preflight seed hot)
+    foreach(query_case budgets faults lifetime acceptance modes replay fairness visibility closed overwatch overwatchcover preflight seed hot)
         add_test(NAME RuntimeSpatialQuery_${query_case} COMMAND RuntimeSpatialQueryTest ${query_case})
         set_tests_properties(RuntimeSpatialQuery_${query_case} PROPERTIES TIMEOUT 30)
     endforeach()
@@ -66,7 +85,7 @@ if(BUILD_TESTING)
     nexus_link_scheduler(RuntimeSpatialTest PRIVATE)
     target_include_directories(RuntimeSpatialTest PRIVATE "${runtime}/Private")
     nexus_compile_without_exceptions(RuntimeSpatialTest)
-    foreach(spatial_case directory terrain builtins faults lifetime hot)
+    foreach(spatial_case directory terrain builtins faults lifetime diagnostics terminal terminalreplay hot)
         add_test(NAME RuntimeSpatial_${spatial_case} COMMAND RuntimeSpatialTest ${spatial_case})
         set_tests_properties(RuntimeSpatial_${spatial_case} PROPERTIES TIMEOUT 30)
     endforeach()
@@ -127,7 +146,7 @@ if(BUILD_TESTING)
     target_link_libraries(RuntimeHostTest PRIVATE NexusAIRuntime Threads::Threads)
     target_include_directories(RuntimeHostTest PRIVATE "${runtime}/Private")
     nexus_compile_without_exceptions(RuntimeHostTest)
-    foreach(host_case deadlines pause faults claims canonical rollback native pausedstop signalfailure admission history replayzero inputrollback nativefailures joinrollback)
+    foreach(host_case deadlines pause faults claims canonical manual rollback native pausedstop signalfailure admission history replayzero inputrollback nativefailures joinrollback)
         add_test(NAME RuntimeHost_${host_case} COMMAND RuntimeHostTest ${host_case})
         set_tests_properties(RuntimeHost_${host_case} PROPERTIES TIMEOUT 30)
     endforeach()

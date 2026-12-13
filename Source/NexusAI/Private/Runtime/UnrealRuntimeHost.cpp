@@ -199,15 +199,26 @@ FUnrealRuntimeHost::~FUnrealRuntimeHost() noexcept
 	if (Joined == ERuntimeWorkerStatus::SelfJoin) { return; }
 	while (Reset() == ERuntimeWorkerStatus::Busy) { FPlatformProcess::YieldThread(); }
 }
-ERuntimeWorkerStatus FUnrealRuntimeHost::Start(RuntimeSupport::TShared<FRuntimeInstance> Instance, FRuntimeOwner Previous, FRuntimeWorkerConfig Config) noexcept
+ERuntimeWorkerStatus FUnrealRuntimeHost::Start(RuntimeSupport::TShared<FRuntimeInstance> Instance, FRuntimeOwner Previous, FRuntimeWorkerConfig Config, EUnrealRuntimeHostMode Mode) noexcept
 {
 	const FUnrealHostGate Control(ControllerGate);
 	if (!Control.Held()) { return ERuntimeWorkerStatus::Busy; }
 	{ const FUnrealHostGate Reference(ReferenceGate, true); if (State) { return State.IsUnique() ? ERuntimeWorkerStatus::InvalidTransition : ERuntimeWorkerStatus::Busy; } }
-	if (NEXUS_UNREAL_HOST_FAILS(UnsupportedThreading) || !FPlatformProcess::SupportsMultithreading()) { return ERuntimeWorkerStatus::UnsupportedPlatform; }
+	if (Mode != EUnrealRuntimeHostMode::AutomaticWorker && Mode != EUnrealRuntimeHostMode::Manual) { return ERuntimeWorkerStatus::InvalidTransition; }
+	if (Mode == EUnrealRuntimeHostMode::AutomaticWorker && (NEXUS_UNREAL_HOST_FAILS(UnsupportedThreading) || !FPlatformProcess::SupportsMultithreading())) { return ERuntimeWorkerStatus::UnsupportedPlatform; }
 	if (NEXUS_UNREAL_HOST_FAILS(RunStateAllocation)) { return ERuntimeWorkerStatus::AllocationFailure; }
 	auto Candidate = RuntimeSupport::TryMakeShared<FUnrealRuntimeRunState>();
 	if (!Candidate) { return ERuntimeWorkerStatus::AllocationFailure; }
+	Candidate->Mode = Mode;
+	if (Mode == EUnrealRuntimeHostMode::Manual)
+	{
+		Config.bResumeOnStart = true;
+		const auto Claimed = Candidate->Loop.Start(std::move(Instance), Previous, Config, true);
+		if (Claimed != ERuntimeWorkerStatus::Ready) { return Claimed; }
+		const FUnrealHostGate Reference(ReferenceGate, true);
+		State = std::move(Candidate);
+		return ERuntimeWorkerStatus::Ready;
+	}
 	if (NEXUS_UNREAL_HOST_FAILS(WakeResource)) { return ERuntimeWorkerStatus::PlatformFailure; }
 	Candidate->Wake = FPlatformProcess::GetSynchEventFromPool(false);
 	if (!Candidate->Wake) { return ERuntimeWorkerStatus::PlatformFailure; }
@@ -240,30 +251,81 @@ ERuntimeWorkerStatus FUnrealRuntimeHost::Start(RuntimeSupport::TShared<FRuntimeI
 	Candidate->Startup.notify_one();
 	return ERuntimeWorkerStatus::Ready;
 }
+ERuntimeStatus FUnrealRuntimeHost::AdvanceTicks(std::uint64_t Count, FRuntimeAdvanceResult& Out) noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (Current->Mode != EUnrealRuntimeHostMode::Manual || Current->bJoined || Current->StopRequested.load(std::memory_order_acquire)) { return ERuntimeStatus::InvalidTransition; }
+	FRuntimeAdvanceResult Candidate;
+	const auto Status = Current->Loop.StepTicks(Count, Candidate);
+	if (Status != ERuntimeStatus::Ready) { return Status; }
+	Current->LastDecision = {ERuntimeHostDecision::PausedWait, 0, Candidate.Steps != 0, Candidate};
+	Out = Candidate;
+	return ERuntimeStatus::Ready;
+}
+ERuntimeStatus FUnrealRuntimeHost::ReadSpatialServiceDiagnostics(FSpatialServiceDiagnostics& Out) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (Current->Mode == EUnrealRuntimeHostMode::AutomaticWorker && !Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.ReadSpatialServiceDiagnostics(Out);
+}
 ERuntimeWorkerStatus FUnrealRuntimeHost::RequestPause() noexcept
 {
 	auto Current = PinState(); if (!Current) { return ERuntimeWorkerStatus::NotStarted; }
+	if (Current->Mode == EUnrealRuntimeHostMode::Manual) { return ERuntimeWorkerStatus::InvalidTransition; }
 	Current->DesiredPaused.store(true, std::memory_order_release); return Current->Signal();
 }
 ERuntimeWorkerStatus FUnrealRuntimeHost::RequestResume() noexcept
 {
 	auto Current = PinState(); if (!Current) { return ERuntimeWorkerStatus::NotStarted; }
+	if (Current->Mode == EUnrealRuntimeHostMode::Manual) { return ERuntimeWorkerStatus::InvalidTransition; }
 	Current->DesiredPaused.store(false, std::memory_order_release); return Current->Signal();
 }
 ERuntimeWorkerStatus FUnrealRuntimeHost::RequestStop() noexcept
 {
 	auto Current = PinState(); if (!Current) { return ERuntimeWorkerStatus::NotStarted; }
+	if (Current->Mode == EUnrealRuntimeHostMode::Manual)
+	{
+		const FUnrealHostGate Control(ControllerGate);
+		if (!Control.Held()) { return ERuntimeWorkerStatus::Busy; }
+		Current->StopRequested.store(true, std::memory_order_release);
+		const auto Stopped = Current->Loop.Stop();
+		const auto Status = UnrealRuntimeStatus(Stopped);
+		if (Stopped != ERuntimeStatus::Busy)
+		{
+			Current->LastDecision = {Stopped == ERuntimeStatus::Ready ? ERuntimeHostDecision::Stopped : ERuntimeHostDecision::Fault,
+				0, false, {}, Stopped, Status};
+			Current->Status.store(Status, std::memory_order_release);
+		}
+		return Status;
+	}
 	Current->StopRequested.store(true, std::memory_order_release); return Current->Signal();
 }
 ERuntimeWorkerStatus FUnrealRuntimeHost::Notify() noexcept
 {
-	auto Current = PinState(); return Current ? Current->Signal() : ERuntimeWorkerStatus::NotStarted;
+	auto Current = PinState();
+	if (!Current) { return ERuntimeWorkerStatus::NotStarted; }
+	if (Current->Mode == EUnrealRuntimeHostMode::Manual) { return ERuntimeWorkerStatus::InvalidTransition; }
+	return Current->Signal();
 }
 ERuntimeWorkerStatus FUnrealRuntimeHost::Join() noexcept
 {
 	const FUnrealHostGate Control(ControllerGate); if (!Control.Held()) { return ERuntimeWorkerStatus::Busy; }
 	auto Current = PinState(); if (!Current) { return ERuntimeWorkerStatus::NotStarted; }
 	if (Current->bJoined) { return ERuntimeWorkerStatus::Ready; }
+	if (Current->Mode == EUnrealRuntimeHostMode::Manual)
+	{
+		if (!Current->StopRequested.load(std::memory_order_acquire)) { return ERuntimeWorkerStatus::InvalidTransition; }
+		const auto Stopped = Current->Loop.Stop();
+		if (Stopped == ERuntimeStatus::Busy) { return ERuntimeWorkerStatus::Busy; }
+		Current->bJoined = true;
+		return UnrealRuntimeStatus(Stopped);
+	}
 	if (Current->WorkerId.load(std::memory_order_acquire) == FPlatformTLS::GetCurrentThreadId()) { return ERuntimeWorkerStatus::SelfJoin; }
 	Current->JoinAndDestroy();
 	return ERuntimeWorkerStatus::Ready;
@@ -350,6 +412,72 @@ ERuntimeStatus FUnrealRuntimeHost::TryExtractAdmissionControl(FAdmissionControlR
 	auto Current = PinState(); if (!Current) { return ERuntimeStatus::NotPrepared; }
 	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
 	return Current->Loop.TryExtractAdmissionControl(Out);
+}
+
+ERuntimeStatus FUnrealRuntimeHost::AcquireSpatialSourcePublisher(FSpatialSourcePublisher& Out) noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	const FUnrealHostGate Loop(Current->LoopGate);
+	if (!Loop.Held()) { return ERuntimeStatus::Busy; }
+	return Current->Loop.AcquireSpatialSourcePublisher(Out);
+}
+ERuntimeStatus FUnrealRuntimeHost::AcquireSpatialExposurePublisher(FSpatialExposurePublisher& Out) noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	const FUnrealHostGate Loop(Current->LoopGate);
+	if (!Loop.Held()) { return ERuntimeStatus::Busy; }
+	return Current->Loop.AcquireSpatialExposurePublisher(Out);
+}
+ERuntimeStatus FUnrealRuntimeHost::ReadSpatialReplaySetup(FSpatialReplaySetup& Out) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.ReadSpatialReplaySetup(Out);
+}
+ERuntimeStatus FUnrealRuntimeHost::CopySpatialSourceRevision(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialSourceKey& OutKey, std::size_t& OutWritten) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopySpatialSourceRevision(Index, Bytes, OutKey, OutWritten);
+}
+ERuntimeStatus FUnrealRuntimeHost::CopySpatialExposureRevision(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialExposureKey& OutKey, std::size_t& OutWritten, std::uint32_t* OutStorageOrdinal) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopySpatialExposureRevision(Index, Bytes, OutKey, OutWritten, OutStorageOrdinal);
+}
+ERuntimeStatus FUnrealRuntimeHost::CopySpatialSourceVisibility(std::span<FSpatialSourceVisibility> Values, std::size_t& OutCount) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopySpatialSourceVisibility(Values, OutCount);
+}
+ERuntimeStatus FUnrealRuntimeHost::CopySpatialDispatch(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialDispatchRecord& Out, std::size_t& OutWritten) const noexcept
+{
+	const FUnrealHostGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.CopySpatialDispatch(Index, Bytes, Out, OutWritten);
 }
 
 #if WITH_DEV_AUTOMATION_TESTS

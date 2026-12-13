@@ -15,12 +15,16 @@ public:
 	FRuntimeExecutionSession& operator=(FRuntimeExecutionSession&& Other) noexcept;
 	FRuntimeExecutionSession(const FRuntimeExecutionSession&) = delete;
 	FRuntimeExecutionSession& operator=(const FRuntimeExecutionSession&) = delete;
-	// Running transfer requires Pause. Matching recorded Stop0 history is already quiescent and may transfer unpaused.
+	// Running transfer requires Pause. Optional resume commits atomically with the claim.
+	// Matching recorded Stop0 history remains stopped and may transfer unpaused.
 	[[nodiscard]] static ERuntimeStatus Claim(RuntimeSupport::TShared<FRuntimeInstance> Instance, FRuntimeOwner Previous,
-		FRuntimeExecutionSession& Out) noexcept;
+		FRuntimeExecutionSession& Out, bool bResumeAtClaim = false) noexcept;
 	// Host-only replay policy clips elapsed catch-up at recorded Stop and reports unused tail separately.
 	// Manual FRuntimeInstance::Advance keeps strict crossing rejection.
 	[[nodiscard]] ERuntimeStatus Advance(double DeltaSeconds, FRuntimeAdvanceResult& Out) noexcept;
+	// Explicit owner tools share the ordinary clock and replay boundaries.
+	[[nodiscard]] ERuntimeStatus StepTicks(std::uint64_t Count, FRuntimeAdvanceResult& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus ReadSpatialServiceDiagnostics(FSpatialServiceDiagnostics& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus Pause() noexcept;
 	[[nodiscard]] ERuntimeStatus Resume() noexcept;
 	[[nodiscard]] ERuntimeStatus Stop() noexcept;

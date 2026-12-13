@@ -10,6 +10,16 @@ nexus_define_spatial()
 
 find_package(Threads REQUIRED)
 set(allocation_probe "${CMAKE_CURRENT_SOURCE_DIR}/../Attention/Fixtures")
+add_executable(SpatialTileArtifactCodecTest SpatialTileArtifactCodecTest.cpp SpatialQueryTestScene.cpp
+    SpatialFakeNav.cpp SpatialFakePhysics.cpp "${allocation_probe}/AttentionAllocationProbe.cpp")
+target_include_directories(SpatialTileArtifactCodecTest PRIVATE "${allocation_probe}")
+target_link_libraries(SpatialTileArtifactCodecTest PRIVATE NexusSpatial)
+nexus_compile_without_exceptions(SpatialTileArtifactCodecTest)
+foreach(case IN ITEMS cover terrain malformed preservation allocations)
+    add_test(NAME SpatialTileArtifactCodec_${case} COMMAND SpatialTileArtifactCodecTest ${case})
+    set_tests_properties(SpatialTileArtifactCodec_${case} PROPERTIES TIMEOUT 30)
+endforeach()
+
 add_executable(SpatialQueryWorkTest SpatialQueryWorkTest.cpp SpatialQueryTestScene.cpp SpatialOverwatchTestScene.cpp
     SpatialFakeNav.cpp SpatialFakePhysics.cpp "${allocation_probe}/AttentionAllocationProbe.cpp")
 target_include_directories(SpatialQueryWorkTest PRIVATE "${allocation_probe}")

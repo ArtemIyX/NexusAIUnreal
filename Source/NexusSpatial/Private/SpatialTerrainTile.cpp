@@ -1,6 +1,7 @@
 #include "Spatial/SpatialTerrainTile.h"
 #include "SpatialGridAxis.h"
 #include "SpatialTerrainAnalysis.h"
+#include "SpatialTerrainArtifactGridValidation.h"
 #include "SpatialTrace.h"
 #include <algorithm>
 #include <cmath>
@@ -11,22 +12,8 @@ namespace Nexus::Spatial
 class FSpatialTerrainValidation
 {
 public:
-	[[nodiscard]] static bool GridIsValid(const FSpatialTerrainGrid& Grid) noexcept;
 	[[nodiscard]] static bool SampleIsValid(const FSpatialTerrainSample& Sample) noexcept;
 };
-
-bool FSpatialTerrainValidation::GridIsValid(const FSpatialTerrainGrid& Grid) noexcept
-{
-	using FLimits = FSpatialTerrainLimits;
-	return Grid.Width != 0 && Grid.Height != 0
-		&& std::isfinite(Grid.CellSize) && Grid.CellSize >= FLimits::MinCellSize && Grid.CellSize <= FLimits::MaxCellSize
-		&& std::isfinite(Grid.HorizonRange) && Grid.HorizonRange >= Grid.CellSize
-		&& Grid.HorizonRange <= FLimits::MaxHorizonMetres && Grid.HorizonRange <= Grid.CellSize * FLimits::MaxHorizonSteps
-		&& std::isfinite(Grid.OriginX) && Grid.OriginX >= -FLimits::MaxCoordinate
-		&& Grid.OriginX + Grid.Width * Grid.CellSize <= FLimits::MaxCoordinate
-		&& std::isfinite(Grid.OriginY) && Grid.OriginY >= -FLimits::MaxCoordinate
-		&& Grid.OriginY + Grid.Height * Grid.CellSize <= FLimits::MaxCoordinate;
-}
 
 bool FSpatialTerrainValidation::SampleIsValid(const FSpatialTerrainSample& Sample) noexcept
 {
@@ -41,7 +28,7 @@ ESpatialStatus FSpatialTerrainTile::ValidateInput(const FSpatialRevision& Revisi
 	std::span<const FSpatialTerrainSample> Samples, std::size_t& OutCount) noexcept
 {
 	using FLimits = FSpatialTerrainLimits;
-	if (!Revision.IsValid() || !FSpatialTerrainValidation::GridIsValid(Description))
+	if (!Revision.IsValid() || !IsSpatialTerrainArtifactGridValid(Description))
 	{
 		return ESpatialStatus::InvalidInput;
 	}

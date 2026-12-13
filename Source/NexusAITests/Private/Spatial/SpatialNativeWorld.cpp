@@ -1,8 +1,8 @@
 #include "SpatialNativeWorld.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_RECAST
-#include "Spatial/NexusSpatialWorldSubsystem.h"
 #include "AI/NavigationSystemBase.h"
+#include "AIRuntime/RuntimeSpatialProtocol.h"
 #include "Components/BoxComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/Engine.h"
@@ -11,6 +11,9 @@
 #include "NavMesh/RecastNavMesh.h"
 #include "NavigationSystem.h"
 #include "Templates/UnrealTemplate.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include <utility>
 
 namespace Nexus::Spatial::Tests
 {
@@ -55,8 +58,22 @@ bool FSpatialNativeWorld::StartWorld(double WallHeightCm, EWorldType::Type Type,
 		World->BeginPlay();
 		World->SetBegunPlay(true);
 	}
-	Host = World->GetSubsystem<UNexusSpatialWorldSubsystem>();
-	return Host != nullptr;
+	return true;
+}
+
+bool FSpatialNativeWorld::StartRuntime(AIRuntime::EUnrealRuntimeHostMode Mode)
+{
+	return World && Runtime.StartRuntime(*World, Mode);
+}
+
+bool FSpatialNativeWorld::BuildPackageGeometry(UWorld& InWorld)
+{
+	FSpatialNativeWorld Geometry;
+	Geometry.World = &InWorld;
+	const bool bBuilt = Geometry.BuildNavigation(90.0, false);
+	Geometry.World = nullptr;
+	Geometry.Mesh = nullptr;
+	return bBuilt;
 }
 
 bool FSpatialNativeWorld::BuildNavigation(double WallHeightCm, bool bHasRidge)
@@ -210,6 +227,7 @@ void FSpatialNativeWorld::Stop()
 	{
 		return;
 	}
+	Runtime.Stop();
 	if (PhysicsPump.IsValid())
 	{
 		FWorldDelegates::OnWorldPreActorTick.Remove(PhysicsPump);
@@ -222,7 +240,299 @@ void FSpatialNativeWorld::Stop()
 	GEngine->DestroyWorldContext(World);
 	World = nullptr;
 	Mesh = nullptr;
-	Host = nullptr;
+}
+
+bool FSpatialNativeWorld::FindSourceRevision(FSpatialTileKey Key, FSpatialRevision& Out)
+{
+	if (!Mesh) { return false; }
+	const FBox Bounds = Mesh->GetNavMeshTileBounds(FNavTileRef(Key.Tile));
+	if (!Bounds.IsValid) { return false; }
+	FSpatialUnrealSourceAddress Address;
+	if (FindSpatialUnrealSource(GetNativeClientHandle(), Bounds.GetCenter(), Address) != ESpatialStatus::Ready
+		|| Address.Revision.Key != Key) { return false; }
+	Out = Address.Revision;
+	return true;
+}
+
+bool FSpatialNativeWorld::PublishSource(const FSpatialRevision& Revision)
+{
+	FSpatialRevision Extracted;
+	if (!FindSourceRevision(Revision.Key, Extracted)) { return false; }
+	AIRuntime::FSpatialSourceKey Published;
+	return PublishSpatialUnrealSource(GetNativeClientHandle(), Revision, Published) == ESpatialStatus::Ready;
+}
+
+bool FSpatialNativeWorld::AdvanceRuntimeIO(FSpatialUnrealClientProgress* OutNativeProgress)
+{
+	if (OutNativeProgress) { *OutNativeProgress = {}; }
+	const auto Pump = [&]
+	{
+		FSpatialUnrealClientProgress Progress;
+		const bool bPumped = PumpIO(&Progress);
+		if (OutNativeProgress)
+		{
+			OutNativeProgress->RuntimeTick = Progress.RuntimeTick;
+			OutNativeProgress->Popped += Progress.Popped;
+			OutNativeProgress->Sent += Progress.Sent;
+			OutNativeProgress->Replies += Progress.Replies;
+			OutNativeProgress->Pending = Progress.Pending;
+			OutNativeProgress->Navigation = Progress.Navigation;
+			OutNativeProgress->Physics = Progress.Physics;
+			OutNativeProgress->bClosing = Progress.bClosing;
+		}
+		return bPumped;
+	};
+	if (!Pump())
+	{
+		return false;
+	}
+	Step();
+	if (!Pump())
+	{
+		return false;
+	}
+	AIRuntime::FRuntimeAdvanceResult Advanced;
+	return AdvanceAI(1, Advanced) == AIRuntime::ERuntimeStatus::Ready && Pump();
+}
+
+ESpatialStatus FSpatialNativeWorld::WaitForPublication(AIRuntime::FSpatialClientTileToken Tile,
+	AIRuntime::ESpatialPublication Kind, const FSpatialRevision& Revision, AIRuntime::FSpatialClientArtifactLease& Out)
+{
+	const auto Client = GetClientSession();
+	if (!Client)
+	{
+		return ESpatialStatus::Unavailable;
+	}
+	constexpr std::size_t ProjectionsPerCandidate = 3;
+	constexpr std::size_t ProbeRayBoundPerCandidate = 64;
+	constexpr std::size_t ProviderPhaseSteps = 4;
+	constexpr std::size_t FairnessRounds = 2;
+	constexpr std::size_t AdmissionAndSealSteps = 2;
+	constexpr std::size_t PinAndReleaseOperations = 2;
+	constexpr std::size_t RayPacketsPerCandidate = (ProbeRayBoundPerCandidate + AIRuntime::SpatialMaxRaysPerDispatch - 1)
+		/ AIRuntime::SpatialMaxRaysPerDispatch;
+	constexpr std::size_t CoverProviderOperations = FSpatialCoverLimits::MaxSamples * (ProjectionsPerCandidate + RayPacketsPerCandidate);
+	const std::size_t ArtifactBytes = Kind == AIRuntime::ESpatialPublication::Cover
+		? FSpatialCoverArtifactCodec::MaxEncodedBytes : FSpatialTerrainArtifactCodec::MaxEncodedBytes;
+	const std::size_t ReadbackOperations = PinAndReleaseOperations
+		+ (ArtifactBytes + AIRuntime::SpatialMaxChunkBytes - 1) / AIRuntime::SpatialMaxChunkBytes;
+	const std::size_t BuildOperations = Kind == AIRuntime::ESpatialPublication::Cover ? CoverProviderOperations : 1;
+	// Begin preflight caps all attempted boundary columns, including projection rejects, at MaxSamples.
+	// Each candidate has three sequential projections and at most 64 probe rays in this fixture.
+	// Reserve dispatch, ACK admission, GT completion and result admission per operation, then fairness slack.
+	// Pin/chunk/release and admission/sealing also consume owner steps; world frame rate never sets this bound.
+	const int32 StepLimit = static_cast<int32>((BuildOperations + ReadbackOperations) * ProviderPhaseSteps * FairnessRounds + AdmissionAndSealSteps);
+	struct FWaitProgress
+	{
+		std::uint64_t Frames = 0;
+		std::uint64_t Projections = 0;
+		std::uint64_t Rays = 0;
+		std::uint64_t Admissions = 0;
+		std::uint64_t CoverPublications = 0;
+		std::uint64_t TerrainBuilds = 0;
+		std::uint64_t CoverBegins = 0;
+		std::uint64_t CoverAdvances = 0;
+		std::uint64_t StaleResults = 0;
+		std::uint64_t DispatchFailures = 0;
+		std::uint64_t NativePopped = 0;
+		std::uint64_t NativeSent = 0;
+		std::uint64_t NativeReplies = 0;
+		FSpatialUnrealClientProgress Native;
+		AIRuntime::FSpatialServiceDiagnostics Last;
+	};
+	FWaitProgress Progress;
+	int32 Attempts = 0;
+	bool bLoggedTerminal = false;
+	const auto Host = GetRuntimeHost();
+	const auto Accumulate = [&]
+	{
+		AIRuntime::FSpatialServiceDiagnostics Frame;
+		if (Host && Host->ReadSpatialServiceDiagnostics(Frame) == AIRuntime::ERuntimeStatus::Ready
+			&& Frame.Tick > Progress.Last.Tick)
+		{
+			++Progress.Frames;
+			Progress.Projections += Frame.Frame.Projections;
+			Progress.Rays += Frame.Frame.Rays;
+			Progress.Admissions += Frame.Frame.CoverAdmissions;
+			Progress.CoverPublications += Frame.Frame.CoverPublications;
+			Progress.TerrainBuilds += Frame.Frame.TerrainBuilds;
+			Progress.CoverBegins += Frame.CoverBeginCalls;
+			Progress.CoverAdvances += Frame.CoverAdvanceCalls;
+			Progress.StaleResults += Frame.Frame.StaleResults;
+			Progress.DispatchFailures += Frame.Frame.DispatchFailures;
+			Progress.Last = Frame;
+		}
+	};
+	const auto LogContext = [&](const TCHAR* Reason)
+	{
+		AIRuntime::FSpatialClientTileMirror Mirror;
+		const auto Read = Client->ReadTileMirror(Tile, Mirror);
+		AIRuntime::FRuntimeWorkerObservation RuntimeObservation;
+		AIRuntime::FStageObservation Stage;
+		const auto Observed = Host ? Host->TryObserve(RuntimeObservation) : AIRuntime::ERuntimeWorkerStatus::NotStarted;
+		const auto StageRead = Host ? Host->ReadStageObservation(AIRuntime::SpatialStageId, Stage) : AIRuntime::ERuntimeStatus::NotPrepared;
+		UE_LOG(LogTemp, Display, TEXT("NEXUS_SPATIAL_WAIT reason=%s kind=%u attempts=%d bound=%d mirror=%u cover=%u terrain=%u provider=%u cover_queued=%d cover_busy=%d terrain_queued=%d registered=%d client=%u server=%u spatial=%u outcome=%u operation=%llu"),
+			Reason, static_cast<uint32>(Kind), Attempts, StepLimit, static_cast<uint32>(Read.Status),
+			static_cast<uint32>(Mirror.Observation.CoverStatus), static_cast<uint32>(Mirror.Observation.TerrainStatus),
+			static_cast<uint32>(Mirror.Observation.LastProviderStatus), Mirror.Observation.bCoverQueued,
+			Mirror.Observation.bCoverBusy, Mirror.Observation.bTerrainQueued, Mirror.bRegistered,
+			static_cast<uint32>(Mirror.LastResult.Status), static_cast<uint32>(Mirror.LastResult.Server.Status),
+			static_cast<uint32>(Mirror.LastResult.Server.Spatial), static_cast<uint32>(Mirror.LastResult.Outcome), Mirror.LastOperation);
+		const auto LogRevision = [](const TCHAR* Label, const FSpatialRevision& Value)
+		{
+			UE_LOG(LogTemp, Display, TEXT("NEXUS_SPATIAL_WAIT_REVISION %s world=%llu key_tile=%llu tile=%llu navigation=%llu collision=%llu"),
+				Label, Value.Key.World, Value.Key.Tile, Value.Tile, Value.Navigation, Value.Collision);
+		};
+		LogRevision(TEXT("expected"), Revision);
+		LogRevision(TEXT("requested"), Mirror.Observation.Requested);
+		LogRevision(TEXT("cover"), Mirror.Observation.CoverRevision);
+		LogRevision(TEXT("terrain"), Mirror.Observation.TerrainRevision);
+		UE_LOG(LogTemp, Display, TEXT("NEXUS_SPATIAL_WAIT_RUNTIME observe=%u ai_tick=%llu worker=%u joined=%d stage_read=%u executions=%llu stage_tick=%llu failures=%llu last_status=%u"),
+			static_cast<uint32>(Observed), RuntimeObservation.Runtime.Clock.Tick, static_cast<uint32>(RuntimeObservation.Status),
+			RuntimeObservation.bJoined, static_cast<uint32>(StageRead), Stage.ExecutionCount, Stage.LastTick,
+			Stage.FailureCount, static_cast<uint32>(Stage.LastStatus));
+		UE_LOG(LogTemp, Display, TEXT("NEXUS_SPATIAL_WAIT_PROGRESS frames=%llu projections=%llu rays=%llu admissions=%llu cover_publications=%llu terrain_builds=%llu cover_begins=%llu cover_advances=%llu stale_results=%llu dispatch_failures=%llu credits=%u tombstones=%u native_popped=%llu native_sent=%llu native_replies=%llu native_pending=%u native_navigation=%u native_physics=%u native_closing=%d"),
+			Progress.Frames, Progress.Projections, Progress.Rays, Progress.Admissions, Progress.CoverPublications,
+			Progress.TerrainBuilds, Progress.CoverBegins, Progress.CoverAdvances, Progress.StaleResults,
+			Progress.DispatchFailures, Progress.Last.Frame.Credits, Progress.Last.Frame.Tombstones,
+			Progress.NativePopped, Progress.NativeSent, Progress.NativeReplies, Progress.Native.Pending,
+			static_cast<uint32>(Progress.Native.Navigation), static_cast<uint32>(Progress.Native.Physics), Progress.Native.bClosing);
+	};
+	for (int32 Index = 0; Index < StepLimit; ++Index)
+	{
+		AIRuntime::FSpatialClientArtifactLease Candidate;
+		if (Client->AcquireOwnedPublication(Tile, Kind, Candidate).Status == AIRuntime::ESpatialClientStatus::Ready)
+		{
+			FSpatialCoverArtifactView Cover;
+			FSpatialTerrainArtifactView Terrain;
+			if ((Kind == AIRuntime::ESpatialPublication::Cover && Candidate->GetCoverView(Cover) && Cover.Revision == Revision)
+				|| (Kind == AIRuntime::ESpatialPublication::Terrain && Candidate->GetTerrainView(Terrain) && Terrain.Source == Revision))
+			{
+				if (FParse::Param(FCommandLine::Get(), TEXT("NexusSpatialWaitTrace")))
+				{
+					UE_LOG(LogTemp, Display, TEXT("NEXUS_SPATIAL_WAIT_COMPLETE kind=%u attempts=%d bound=%d ai_tick=%llu elements=%llu bytes=%llu projections=%llu rays=%llu native_popped=%llu native_sent=%llu native_replies=%llu"),
+						static_cast<uint32>(Kind), Attempts, StepLimit, Progress.Last.Tick,
+						static_cast<std::uint64_t>(Kind == AIRuntime::ESpatialPublication::Cover ? Cover.Points.size() : Terrain.Cells.size()),
+						static_cast<std::uint64_t>(Candidate->GetBytes().size()), Progress.Projections, Progress.Rays,
+						Progress.NativePopped, Progress.NativeSent, Progress.NativeReplies);
+				}
+				Out = std::move(Candidate);
+				return ESpatialStatus::Ready;
+			}
+		}
+		static_cast<void>(Client->TryReadPublication(Tile, Kind));
+		FSpatialUnrealClientProgress NativeProgress;
+		const bool bAdvanced = AdvanceRuntimeIO(&NativeProgress);
+		++Attempts;
+		Progress.NativePopped += NativeProgress.Popped;
+		Progress.NativeSent += NativeProgress.Sent;
+		Progress.NativeReplies += NativeProgress.Replies;
+		Progress.Native = NativeProgress;
+		Accumulate();
+		if (!bAdvanced)
+		{
+			LogContext(TEXT("io_or_advance_failure"));
+			return ESpatialStatus::Failed;
+		}
+		AIRuntime::FSpatialClientTileMirror Mirror;
+		if (!bLoggedTerminal && Client->ReadTileMirror(Tile, Mirror).Status == AIRuntime::ESpatialClientStatus::Ready
+			&& Mirror.bRegistered && Mirror.Observation.Requested == Revision)
+		{
+			const bool bInFlight = Kind == AIRuntime::ESpatialPublication::Cover
+				? Mirror.Observation.bCoverQueued || Mirror.Observation.bCoverBusy : Mirror.Observation.bTerrainQueued;
+			const auto Status = Kind == AIRuntime::ESpatialPublication::Cover ? Mirror.Observation.CoverStatus : Mirror.Observation.TerrainStatus;
+			if (!bInFlight && Status != ESpatialStatus::Pending && Status != ESpatialStatus::Ready && Status != ESpatialStatus::Empty
+				&& Status != ESpatialStatus::Unavailable)
+			{
+				bLoggedTerminal = true;
+				LogContext(TEXT("terminal_observed"));
+			}
+		}
+	}
+	LogContext(TEXT("timeout"));
+	return ESpatialStatus::Pending;
+}
+
+bool FSpatialNativeWorld::WaitForTileOperation(AIRuntime::FSpatialClientTileToken Tile, std::uint64_t Operation,
+	AIRuntime::FSpatialClientResult& Out)
+{
+	const auto Client = GetClientSession();
+	constexpr int32 StepLimit = 96;
+	for (int32 Index = 0; Client && Index < StepLimit; ++Index)
+	{
+		AIRuntime::FSpatialClientTileMirror Mirror;
+		if (Client->ReadTileMirror(Tile, Mirror).Status == AIRuntime::ESpatialClientStatus::Ready
+			&& Mirror.LastOperation >= Operation)
+		{
+			Out = Mirror.LastResult;
+			return true;
+		}
+		if (!AdvanceRuntimeIO()) { return false; }
+	}
+	return false;
+}
+
+ESpatialStatus FSpatialNativeWorld::WaitForQuery(AIRuntime::FSpatialClientQueryToken Query,
+	AIRuntime::FSpatialClientArtifactLease& Out, FSpatialQueryServiceStats* Totals)
+{
+	const auto Client = GetClientSession();
+	if (!Client)
+	{
+		return ESpatialStatus::Unavailable;
+	}
+	constexpr int32 StepLimit = 256;
+	for (int32 Index = 0; Index < StepLimit; ++Index)
+	{
+		AIRuntime::FSpatialClientQueryMirror Mirror;
+		const auto Read = Client->ReadQueryMirror(Query, Mirror);
+		if (Read.Status == AIRuntime::ESpatialClientStatus::StaleToken)
+		{
+			return ESpatialStatus::StaleRevision;
+		}
+		if (Read.Status == AIRuntime::ESpatialClientStatus::ProtocolFailure
+			|| Mirror.LastResult.Status == AIRuntime::ESpatialClientStatus::ProtocolFailure)
+		{
+			return ESpatialStatus::Failed;
+		}
+		if (Read.Status == AIRuntime::ESpatialClientStatus::Ready
+			&& Mirror.LastResult.Status == AIRuntime::ESpatialClientStatus::RequestFailed)
+		{
+			return Mirror.LastResult.Server.Spatial;
+		}
+		if (Read.Status == AIRuntime::ESpatialClientStatus::Ready && Mirror.bSubmitted)
+		{
+			const auto Status = Mirror.Observation.Status;
+			if (Status != ESpatialStatus::Pending && Status != ESpatialStatus::Ready && Status != ESpatialStatus::Empty)
+			{
+				return Status;
+			}
+			if ((Status == ESpatialStatus::Ready || Status == ESpatialStatus::Empty)
+				&& Client->AcquireOwnedResult(Query, Out).Status == AIRuntime::ESpatialClientStatus::Ready)
+			{
+				return Status;
+			}
+		}
+		static_cast<void>(Client->TryReadQuery(Query));
+		if (!AdvanceRuntimeIO())
+		{
+			return ESpatialStatus::Failed;
+		}
+		if (Totals)
+		{
+			AIRuntime::FSpatialServiceDiagnostics Diagnostics;
+			if (GetRuntimeHost()->ReadSpatialServiceDiagnostics(Diagnostics) == AIRuntime::ERuntimeStatus::Ready)
+			{
+				Totals->Admissions += Diagnostics.Queries.Admissions;
+				Totals->NavigationSearches += Diagnostics.Queries.NavigationSearches;
+				Totals->NavigationDestinations += Diagnostics.Queries.NavigationDestinations;
+				Totals->NavigationMembers += Diagnostics.Queries.NavigationMembers;
+				Totals->RaysDispatched += Diagnostics.Queries.RaysDispatched;
+				Totals->PhysicsBatches += Diagnostics.Queries.PhysicsBatches;
+				Totals->PhysicsMembers += Diagnostics.Queries.PhysicsMembers;
+			}
+		}
+	}
+	return ESpatialStatus::Pending;
 }
 }
 #endif

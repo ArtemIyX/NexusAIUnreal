@@ -34,6 +34,8 @@ FSpatialServiceResult FRuntimeSpatialState::Pin(std::uint32_t Index, const FSpat
 ERuntimeStatus FRuntimeSpatialState::Execute(FInstanceState& State, FStageContext& Context) noexcept
 {
 	Frame = {};
+	Frame.Tick = Context.Tick();
+	Diagnostics = {};
 	const auto Requests = Context.Requests();
 	for (std::size_t Index = 0; Index < Requests.size(); ++Index)
 	{
@@ -152,6 +154,11 @@ ERuntimeStatus FRuntimeSpatialState::Execute(FInstanceState& State, FStageContex
 }
 ERuntimeStatus FSpatialAdapterStage::Execute(FStageContext& Context) noexcept
 {
-	return Context.State.Spatial->Execute(Context.State, Context);
+	auto& SpatialState = *Context.State.Spatial;
+	const auto Status = SpatialState.Execute(Context.State, Context);
+	SpatialState.Diagnostics.Tick = Context.Tick();
+	SpatialState.Diagnostics.Frame = SpatialState.Frame;
+	if (SpatialState.Queries) { SpatialState.Diagnostics.Queries = SpatialState.Queries->Work.GetTickStats(); }
+	return Status;
 }
 }

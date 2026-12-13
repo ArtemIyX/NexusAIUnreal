@@ -2,7 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_RECAST
 #include "SpatialNativeWorld.h"
-#include "Spatial/NexusSpatialWorldSubsystem.h"
+
 #include "NexusRuntimeSupport/FallibleAllocation.h"
 #include "HAL/PlatformTime.h"
 #include "Math/UnrealMathUtility.h"
@@ -17,27 +17,28 @@ FSpatialPerformanceSamples::FSpatialPerformanceSamples(int32 MaxTickSamples)
 
 void FSpatialPerformanceSamples::Step(FSpatialNativeWorld& World)
 {
-	const std::size_t Attempts = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
-	const std::uint64_t Started = FPlatformTime::Cycles64();
+	const auto IOStarted = FPlatformTime::Cycles64();
+	bFailed |= !World.PumpIO();
 	World.Step();
-	const std::uint64_t Elapsed = FPlatformTime::Cycles64() - Started;
+	bFailed |= !World.PumpIO();
+	WorldTick.Add(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - IOStarted) * 1000.0);
+	const auto Attempts = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
+	const auto Started = FPlatformTime::Cycles64();
+	AIRuntime::FRuntimeAdvanceResult Advanced;
+	bFailed |= World.AdvanceAI(1, Advanced) != AIRuntime::ERuntimeStatus::Ready;
+	const auto AICycles = FPlatformTime::Cycles64() - Started;
 	AllocationAttempts += RuntimeSupport::FFallibleAllocation::AllocationAttempts() - Attempts;
-
+	Timing.AICycles += AICycles;
+	HostTick.Add(FPlatformTime::ToMilliseconds64(AICycles) * 1000.0);
 	++Ticks;
-	UNexusSpatialWorldSubsystem& Host = *World.GetHost();
-	const FSpatialWorldAutomationTiming Frame = Host.GetAutomationTiming();
-	WorldTick.Add(FPlatformTime::ToMilliseconds64(Elapsed) * 1000.0);
-	HostTick.Add(FPlatformTime::ToMilliseconds64(Frame.TickCycles) * 1000.0);
-	Timing.TickCycles += Frame.TickCycles;
-	Timing.CoverPrepareCycles += Frame.CoverPrepareCycles;
-	Timing.CoverBeginCycles += Frame.CoverBeginCycles;
-	Timing.CoverAdvanceCycles += Frame.CoverAdvanceCycles;
-	Timing.CoverPrepares += Frame.CoverPrepares;
-	Timing.CoverBegins += Frame.CoverBegins;
-	Timing.CoverAdvances += Frame.CoverAdvances;
-
-	FSpatialQueryServiceStats FrameQuery;
-	if (Host.GetQueryTickStats(FrameQuery) == ESpatialStatus::Ready)
+	AIRuntime::FSpatialServiceDiagnostics Frame;
+	const auto Observed = World.GetRuntimeHost()->ReadSpatialServiceDiagnostics(Frame);
+	bFailed |= Observed != AIRuntime::ERuntimeStatus::Ready || Frame.Tick != Advanced.EndTick;
+	Timing.CoverBegins += Frame.CoverBeginCalls;
+	Timing.CoverAdvances += Frame.CoverAdvanceCalls;
+	const auto& FrameQuery = Frame.Queries;
+	bFailed |= !World.PumpIO();
+	if (Observed == AIRuntime::ERuntimeStatus::Ready)
 	{
 		Query.Admissions += FrameQuery.Admissions;
 		Query.NavigationSearches += FrameQuery.NavigationSearches;
@@ -61,7 +62,7 @@ void FSpatialPerformanceSamples::RecordResponse(std::uint64_t Started, int32 Fir
 
 void FSpatialPerformanceSamples::RecordCoverSlices(std::uint64_t Before)
 {
-	const std::uint64_t Total = Timing.CoverPrepareCycles + Timing.CoverBeginCycles + Timing.CoverAdvanceCycles;
+	const std::uint64_t Total = Timing.AICycles;
 	CoverSlices.Add(FPlatformTime::ToMilliseconds64(Total - Before) * 1000.0);
 }
 
@@ -91,21 +92,19 @@ void FSpatialPerformanceSamples::Log(const TCHAR* Phase)
 		Phase, Ticks, ResponseFrames, MaxResponseFrames, static_cast<uint64>(TilePoints), static_cast<uint64>(TileBytes),
 		static_cast<uint64>(Results), static_cast<uint64>(Candidates), static_cast<uint64>(AllocationAttempts),
 		static_cast<uint64>(IngressAllocationAttempts));
-	UE_LOG(LogTemp, Display, TEXT("NEXUS_SPATIAL_PERF phase=%s cover_prepares=%u cover_begins=%u cover_advances=%u prepare_total_us=%.3f begin_total_us=%.3f advance_total_us=%.3f"),
-		Phase, Timing.CoverPrepares, Timing.CoverBegins, Timing.CoverAdvances,
-		FPlatformTime::ToMilliseconds64(Timing.CoverPrepareCycles) * 1000.0,
-		FPlatformTime::ToMilliseconds64(Timing.CoverBeginCycles) * 1000.0,
-		FPlatformTime::ToMilliseconds64(Timing.CoverAdvanceCycles) * 1000.0);
+	UE_LOG(LogTemp, Display, TEXT("NEXUS_SPATIAL_PERF phase=%s cover_begins=%llu cover_advances=%llu whole_ai_total_us=%.3f grid_scopes=Insights_build_selected"),
+		Phase, static_cast<uint64>(Timing.CoverBegins), static_cast<uint64>(Timing.CoverAdvances),
+		FPlatformTime::ToMilliseconds64(Timing.AICycles) * 1000.0);
 	UE_LOG(LogTemp, Display, TEXT("NEXUS_SPATIAL_PERF phase=%s admissions=%llu admission_backlog_ticks=%llu nav_searches=%llu nav_destinations=%llu nav_members=%llu nav_deferred=%llu rays=%llu batches=%llu physics_members=%llu physics_drained=%llu"),
 		Phase, static_cast<uint64>(Query.Admissions), static_cast<uint64>(AdmissionBacklogTicks),
 		static_cast<uint64>(Query.NavigationSearches), static_cast<uint64>(Query.NavigationDestinations),
 		static_cast<uint64>(Query.NavigationMembers), static_cast<uint64>(Query.NavigationDeferred),
 		static_cast<uint64>(Query.RaysDispatched), static_cast<uint64>(Query.PhysicsBatches),
 		static_cast<uint64>(Query.PhysicsMembers), static_cast<uint64>(Query.PhysicsDrained));
-	LogSeries(Phase, TEXT("world_tick"), WorldTick);
-	LogSeries(Phase, TEXT("spatial_host_tick"), HostTick);
+	LogSeries(Phase, TEXT("native_world_io"), WorldTick);
+	LogSeries(Phase, TEXT("whole_ai_step"), HostTick);
 	LogSeries(Phase, TEXT("response"), Response);
-	LogSeries(Phase, TEXT("cover_prepare_begin_advance_sum"), CoverSlices);
+	LogSeries(Phase, TEXT("cover_response_whole_ai_sum"), CoverSlices);
 	LogSeries(Phase, TEXT("retire_call"), Operations);
 }
 }

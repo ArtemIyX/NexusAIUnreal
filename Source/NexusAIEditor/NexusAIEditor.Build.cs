@@ -5,6 +5,7 @@ public class NexusAIEditor : ModuleRules
     public NexusAIEditor(ReadOnlyTargetRules Target) : base(Target)
     {
         PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+        CppStandard = CppStandardVersion.Cpp20;
 
         PublicDependencyModuleNames.AddRange(
             new string[]
@@ -15,6 +16,9 @@ public class NexusAIEditor : ModuleRules
                 "NexusAI",
                 "NexusUtility",
                 "NexusSpatial",
+                "NexusAIRuntime",
+                "NexusAITransport",
+                "NexusRuntimeSupport",
             }
         );
 
@@ -31,7 +35,6 @@ public class NexusAIEditor : ModuleRules
                 "Slate",
                 "SlateCore",
                 "NexusFoliage",
-                "NexusRuntimeSupport",
                 "MeshDescription",
                 "StaticMeshDescription"
             }

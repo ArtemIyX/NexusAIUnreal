@@ -15,6 +15,12 @@
 #if WITH_DEV_AUTOMATION_TESTS
 namespace Nexus::AIRuntime::Tests
 {
+struct FRuntimeAgentTestAccess
+{
+	static bool HoldOperation(FRuntimeInstance& Instance) noexcept { return !Instance.Operation.test_and_set(std::memory_order_acquire); }
+	static void ReleaseOperation(FRuntimeInstance& Instance) noexcept { Instance.Operation.clear(std::memory_order_release); }
+};
+
 namespace
 {
 constexpr uint32 HostTestWatchdogMilliseconds = 10'000;
@@ -68,13 +74,14 @@ struct FUnrealHostFixture
 	AITransport::FRequestChannel Channel;
 	AITransport::FRequestProducer Producer;
 	AITransport::FReplyConsumer Replies;
-	bool Prepare(bool bRequests = false, RuntimeSupport::TShared<FUnrealHostTestGate> Gate = {}) noexcept
+	bool Prepare(bool bRequests = false, RuntimeSupport::TShared<FUnrealHostTestGate> Gate = {}, bool bReplay = false) noexcept
 	{
 		Stage = RuntimeSupport::TryMakeShared<FUnrealHostTestStage>(std::move(Gate));
 		FRuntimeConfig Config;
 		Config.MaxAgents = 0; Config.MaxStages = 1; Config.MaxStageDependencies = 0; Config.MaxStageOutputBytes = 1;
 		Config.Admission.MaxStreams = 1; Config.Admission.MaxPendingPerStream = 4;
 		Config.Admission.IntakePerStream = 4; Config.Admission.StageAdmissionsPerStream = 4;
+		Config.Admission.MaxReplayRecords = bReplay ? 4 : 0;
 		Config.Admission.TraceRecordsPerStream = 4; Config.Admission.MaxRequestBytes = 8; Config.Admission.MaxReplyBytes = 8; Config.Admission.MaxSnapshotBytes = 16;
 		const FStageRegistration Registration{{10, 0, 1, 1, 0, EStageWorkClass::Normal}, Stage};
 		if (!Instance || !Stage || Instance->Prepare(Config, std::span{&Registration, 1}) != ERuntimeStatus::Ready || Instance->Start(Owner) != ERuntimeStatus::Ready) { return false; }
@@ -96,6 +103,144 @@ struct FUnrealHostFixture
 		return Producer.TryRequest({1, 0, 10, 5, std::span{&Byte, 1}}, nullptr, Ticket) == AITransport::ETransportStatus::Success;
 	}
 };
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealRuntimeHostManualTest, "NexusAI.Runtime.Unreal.HostManual",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FUnrealRuntimeHostManualTest::RunTest(const FString&)
+{
+	FUnrealHostFixture Fixture;
+	if (!TestTrue(TEXT("Prepare request fixture"), Fixture.Prepare(true) && Fixture.Submit())) { return false; }
+	FUnrealRuntimeHost Host;
+	const auto Before = FUnrealRuntimeHostTestAccess::ReadResources();
+	FRuntimeObservation BeforeContention, AfterContention;
+	if (!TestTrue(TEXT("Acquire deterministic public observer contention"), Fixture.Instance->TryObserve(BeforeContention) == ERuntimeStatus::Ready
+		&& FRuntimeAgentTestAccess::HoldOperation(*Fixture.Instance))) { return false; }
+	const auto Busy = Host.Start(Fixture.Instance, Fixture.Owner, {}, EUnrealRuntimeHostMode::Manual);
+	FRuntimeAgentTestAccess::ReleaseOperation(*Fixture.Instance);
+	TestTrue(TEXT("Busy startup preserves owner, runtime and queued input"), Busy == ERuntimeWorkerStatus::Busy
+		&& Fixture.Instance->ValidateOwner(Fixture.Owner) == ERuntimeStatus::Ready
+		&& Fixture.Instance->TryObserve(AfterContention) == ERuntimeStatus::Ready && BeforeContention == AfterContention
+		&& FUnrealRuntimeHostTestAccess::ReadResources() == Before);
+	const auto SavedFailures = FUnrealRuntimeHostTestAccess::SetFailures(static_cast<std::uint32_t>(EUnrealRuntimeHostFault::RunStateAllocation));
+	const auto Rejected = Host.Start(Fixture.Instance, Fixture.Owner, {}, EUnrealRuntimeHostMode::Manual);
+	static_cast<void>(FUnrealRuntimeHostTestAccess::SetFailures(SavedFailures));
+	TestTrue(TEXT("Failed manual candidate preserves owner and queued input"), Rejected == ERuntimeWorkerStatus::AllocationFailure
+		&& Fixture.Instance->ValidateOwner(Fixture.Owner) == ERuntimeStatus::Ready && FUnrealRuntimeHostTestAccess::ReadResources() == Before);
+	const auto Failures = FUnrealRuntimeHostTestAccess::SetFailures(
+		static_cast<std::uint32_t>(EUnrealRuntimeHostFault::UnsupportedThreading)
+		| static_cast<std::uint32_t>(EUnrealRuntimeHostFault::WakeResource)
+		| static_cast<std::uint32_t>(EUnrealRuntimeHostFault::RunnableAllocation)
+		| static_cast<std::uint32_t>(EUnrealRuntimeHostFault::ThreadCreate)
+		| static_cast<std::uint32_t>(EUnrealRuntimeHostFault::Clock)
+		| static_cast<std::uint32_t>(EUnrealRuntimeHostFault::Wait)
+		| static_cast<std::uint32_t>(EUnrealRuntimeHostFault::Signal));
+	const auto Started = Host.Start(Fixture.Instance, Fixture.Owner, {}, EUnrealRuntimeHostMode::Manual);
+	static_cast<void>(FUnrealRuntimeHostTestAccess::SetFailures(Failures));
+	if (!TestTrue(TEXT("Manual host needs no native worker platform resources"), Started == ERuntimeWorkerStatus::Ready)) { return false; }
+	const auto During = FUnrealRuntimeHostTestAccess::ReadResources();
+	TestTrue(TEXT("Only pure run state retained"), During.States == Before.States + 1
+		&& During.Events == Before.Events && During.Runnables == Before.Runnables && During.Threads == Before.Threads);
+	TestTrue(TEXT("Manual host rejects automatic controls and premature join"), Host.RequestPause() == ERuntimeWorkerStatus::InvalidTransition
+		&& Host.RequestResume() == ERuntimeWorkerStatus::InvalidTransition && Host.Notify() == ERuntimeWorkerStatus::InvalidTransition
+		&& Host.Join() == ERuntimeWorkerStatus::InvalidTransition && Host.Reset() == ERuntimeWorkerStatus::InvalidTransition);
+	FRuntimeAdvanceResult Advanced;
+	bool bOffThread = false;
+	std::thread Owner([&] { bOffThread = Host.AdvanceTicks(3, Advanced) == ERuntimeStatus::Ready && Advanced.EndTick == 3; });
+	Owner.join();
+	AITransport::FRequestReply Reply;
+	TestTrue(TEXT("Explicit pure steps admit actual queued request off game thread"), bOffThread
+		&& Fixture.Replies.TryReceive(Reply) == AITransport::ETransportStatus::Success
+		&& Reply.Completion.Outcome == AITransport::ERequestOutcome::Completed && Reply.GetPayload().size() == 1
+		&& Reply.GetPayload()[0] == std::byte{3});
+	TestTrue(TEXT("Stop join idempotently without native pumping"), Host.RequestStop() == ERuntimeWorkerStatus::Ready
+		&& Host.RequestStop() == ERuntimeWorkerStatus::Ready && Host.Join() == ERuntimeWorkerStatus::Ready && Host.Join() == ERuntimeWorkerStatus::Ready);
+	FRuntimeWorkerObservation Stopped;
+	TestTrue(TEXT("Manual stop observation retains actual lifecycle"), Host.TryObserve(Stopped) == ERuntimeWorkerStatus::Ready
+		&& Stopped.bJoined && Stopped.Runtime.Lifecycle == ERuntimeLifecycle::Stopped && Stopped.LastDecision.Kind == ERuntimeHostDecision::Stopped);
+	Advanced.EndTick = 999;
+	TestTrue(TEXT("Stopped manual step preserves output"), Host.AdvanceTicks(1, Advanced) == ERuntimeStatus::InvalidTransition && Advanced.EndTick == 999);
+	TestTrue(TEXT("Reset frees pure run state"), Host.Reset() == ERuntimeWorkerStatus::Ready && FUnrealRuntimeHostTestAccess::ReadResources() == Before);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealRuntimeHostManualZeroReplayTest, "NexusAI.Runtime.Unreal.HostManualZeroReplay",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FUnrealRuntimeHostManualZeroReplayTest::RunTest(const FString&)
+{
+	FUnrealHostFixture Fixture;
+	const FAdmissionControlRecord Stop{EAdmissionControlKind::Stop, 0, 0, 0, 0, 0, 1};
+	if (!TestTrue(TEXT("Prepare stopped tick-zero replay"), Fixture.Prepare(false, {}, true)
+		&& Fixture.Instance->Resume(Fixture.Owner) == ERuntimeStatus::Ready
+		&& Fixture.Instance->PrepareAdmissionReplay(Fixture.Owner, {}, std::span{&Stop, 1}) == ERuntimeStatus::Ready)) { return false; }
+	FUnrealRuntimeHost Host;
+	if (!TestTrue(TEXT("Manual startup accepts stopped history without resuming"), Host.Start(Fixture.Instance, Fixture.Owner, {}, EUnrealRuntimeHostMode::Manual) == ERuntimeWorkerStatus::Ready)) { return false; }
+	FRuntimeWorkerObservation Observation;
+	TestTrue(TEXT("Transferred stopped history remains readable"), Host.TryObserve(Observation) == ERuntimeWorkerStatus::Ready
+		&& Observation.Runtime.Lifecycle == ERuntimeLifecycle::Stopped && Observation.Runtime.Clock.Tick == 0
+		&& Observation.Runtime.Admission.ReplayMismatches == 0);
+	TestTrue(TEXT("Stopped history closes without acknowledgements"), Host.RequestStop() == ERuntimeWorkerStatus::Ready && Host.Join() == ERuntimeWorkerStatus::Ready);
+	FStageObservation Stage;
+	std::byte Byte{99};
+	FStagePublication Publication;
+	TestTrue(TEXT("Joined initial publication survives stopped-history transfer"),
+		Host.ReadStageObservation(10, Stage) == ERuntimeStatus::Ready
+		&& Host.CopyStagePublication(10, std::span{&Byte, 1}, Publication) == ERuntimeStatus::Ready
+		&& Publication.ByteCount == 0 && Byte == std::byte{99} && Host.Reset() == ERuntimeWorkerStatus::Ready);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealRuntimeHostManualDiagnosticsTest, "NexusAI.Runtime.Unreal.HostManualDiagnostics",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FUnrealRuntimeHostManualDiagnosticsTest::RunTest(const FString&)
+{
+	auto Instance = RuntimeSupport::TryMakeShared<FRuntimeInstance>();
+	FRuntimeConfig Config;
+	Config.MaxAgents = 0; Config.MaxStages = 1; Config.MaxStageDependencies = 0;
+	Config.Spatial.bEnabled = true; Config.Spatial.MaxTiles = 1;
+	Config.Spatial.CoverPublicationSlots = 1; Config.Spatial.TerrainPublicationSlots = 1; Config.Spatial.MaxTerrainCells = 1;
+	Config.Spatial.Sources.MaxRevisions = 1; Config.Spatial.Sources.MaxRetainedBytes = 1024;
+	FRuntimeOwner Owner;
+	if (!TestTrue(TEXT("Prepare Spatial manual fixture"), Instance && Instance->Prepare(Config) == ERuntimeStatus::Ready
+		&& Instance->Start(Owner) == ERuntimeStatus::Ready)) { return false; }
+	const Spatial::FSpatialRevision Revision{{1, 1}, 1, 1, 1};
+	FSpatialSourcePublisher Publisher;
+	Spatial::FSpatialNavLease Nav;
+	FSpatialSourceKey Key;
+	FSpatialTileHandle Tile;
+	if (!TestTrue(TEXT("Publish actual empty source before transfer"), Instance->AcquireSpatialSourcePublisher(Owner, Publisher) == ERuntimeStatus::Ready
+		&& Spatial::FSpatialNavSnapshot::Create(Revision, {}, Nav) == Spatial::ESpatialStatus::Ready
+		&& Publisher.TryPublish(Nav, Key) == ESpatialSourcePublicationStatus::Ready
+		&& Instance->RegisterSpatialTile(Owner, {Revision, {}}, Tile).Status == ERuntimeStatus::Ready
+		&& Instance->Pause(Owner) == ERuntimeStatus::Ready)) { return false; }
+	FUnrealRuntimeHost Host;
+	if (!TestTrue(TEXT("Start manual Spatial host"), Host.Start(Instance, Owner, {}, EUnrealRuntimeHostMode::Manual) == ERuntimeWorkerStatus::Ready)) { return false; }
+	FSpatialServiceDiagnostics Diagnostics;
+	FRuntimeAdvanceResult Advanced;
+	TestTrue(TEXT("Manual copied diagnostics reflect actual work begin"), Host.AdvanceTicks(1, Advanced) == ERuntimeStatus::Ready
+		&& Host.ReadSpatialServiceDiagnostics(Diagnostics) == ERuntimeStatus::Ready && Diagnostics.Tick == 1
+		&& Diagnostics.Frame.Tick == 1 && Diagnostics.CoverBeginCalls == 1 && Diagnostics.CoverAdvanceCalls == 0);
+	TestTrue(TEXT("Next step reports actual busy visit and publication"), Host.AdvanceTicks(1, Advanced) == ERuntimeStatus::Ready
+		&& Host.ReadSpatialServiceDiagnostics(Diagnostics) == ERuntimeStatus::Ready && Diagnostics.Tick == 2
+		&& Diagnostics.CoverBeginCalls == 0 && Diagnostics.CoverAdvanceCalls == 1 && Diagnostics.Frame.CoverPublications == 1);
+	TestTrue(TEXT("Stop join retains diagnostics"), Host.RequestStop() == ERuntimeWorkerStatus::Ready && Host.Join() == ERuntimeWorkerStatus::Ready
+		&& Host.ReadSpatialServiceDiagnostics(Diagnostics) == ERuntimeStatus::Ready && Diagnostics.Tick == 2
+		&& Host.Reset() == ERuntimeWorkerStatus::Ready);
+	const auto StoppedOwner = Owner;
+	if (!TestTrue(TEXT("Stopped Spatial runtime requires preparation and preserves rejected owner"),
+		Instance->Start(Owner) == ERuntimeStatus::InvalidTransition && Owner == StoppedOwner
+		&& Instance->Prepare(Config) == ERuntimeStatus::Busy)) { return false; }
+	Publisher = {};
+	if (!TestTrue(TEXT("Reprepare after releasing the retained publisher, then restart automatic paused host"),
+		Instance->Prepare(Config) == ERuntimeStatus::Ready && Instance->Start(Owner) == ERuntimeStatus::Ready
+		&& Instance->Pause(Owner) == ERuntimeStatus::Ready && Host.Start(Instance, Owner, {false}) == ERuntimeWorkerStatus::Ready)) { return false; }
+	Diagnostics.Tick = 999; Advanced.EndTick = 999;
+	TestTrue(TEXT("Running automatic host rejects manual steps and owner-local diagnostics"),
+		Host.AdvanceTicks(1, Advanced) == ERuntimeStatus::InvalidTransition && Advanced.EndTick == 999
+		&& Host.ReadSpatialServiceDiagnostics(Diagnostics) == ERuntimeStatus::InvalidTransition && Diagnostics.Tick == 999);
+	TestTrue(TEXT("Joined automatic host permits copied diagnostic read"), Host.RequestStop() == ERuntimeWorkerStatus::Ready
+		&& Host.Join() == ERuntimeWorkerStatus::Ready && Host.ReadSpatialServiceDiagnostics(Diagnostics) == ERuntimeStatus::Ready);
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealRuntimeHostManagementTest, "NexusAI.Runtime.Unreal.HostManagement",

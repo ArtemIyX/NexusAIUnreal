@@ -77,6 +77,7 @@ public:
 	[[nodiscard]] FSpatialServiceResult RequestSpatialCoverRevision(FRuntimeOwner Owner, FSpatialTileHandle Handle,
 		const Spatial::FSpatialRevision& Revision, FSpatialRequestProviders Providers) noexcept;
 	[[nodiscard]] FSpatialServiceResult RetireSpatialTile(FRuntimeOwner Owner, FSpatialTileHandle Handle) noexcept;
+	[[nodiscard]] ERuntimeStatus ReadSpatialServiceDiagnostics(FRuntimeOwner Owner, FSpatialServiceDiagnostics& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus ReadSpatialTile(FRuntimeOwner Owner, FSpatialTileHandle Handle, FSpatialTileObservation& Out) const noexcept;
 	[[nodiscard]] FSpatialServiceResult AcquireSpatialCover(FRuntimeOwner Owner, FSpatialTileHandle Handle,
 		const Spatial::FSpatialRevision& Expected, Spatial::FSpatialCoverLease& Out) const noexcept;
@@ -139,7 +140,7 @@ private:
 	friend struct Tests::FRuntimeAgentTestAccess;
 	[[nodiscard]] bool HasOwner(FRuntimeOwner Owner) const noexcept;
 	[[nodiscard]] bool HasHistoryOwner(FRuntimeOwner Owner) const noexcept;
-	[[nodiscard]] ERuntimeStatus ClaimHost(FRuntimeOwner Previous, FRuntimeOwner& Out, FRuntimeConfig& OutConfig) noexcept;
+	[[nodiscard]] ERuntimeStatus ClaimHost(FRuntimeOwner Previous, FRuntimeOwner& Out, FRuntimeConfig& OutConfig, bool bResume) noexcept;
 	[[nodiscard]] ERuntimeStatus ReleaseHost(FRuntimeOwner Owner) noexcept;
 	[[nodiscard]] ERuntimeStatus StopOwned(FRuntimeOwner Owner) noexcept;
 	[[nodiscard]] ERuntimeStatus ObserveOwned(FRuntimeOwner Owner, FRuntimeObservation& Out) const noexcept;

@@ -55,6 +55,7 @@ public class NexusAI : ModuleRules
 		
 		PrivateDependencyModuleNames.Add("NexusHearing");
 		PrivateDependencyModuleNames.Add("NavigationSystem");
+		PrivateDependencyModuleNames.Add("Navmesh");
 
 		bool EnableBeliefInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
 			&& System.Environment.GetEnvironmentVariable("NEXUSBELIEFS_INSIGHTS") == "1";

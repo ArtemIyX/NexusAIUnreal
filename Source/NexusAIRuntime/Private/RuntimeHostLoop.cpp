@@ -29,10 +29,10 @@ ERuntimeWorkerStatus MapHostRuntime(ERuntimeStatus Status) noexcept
 }
 
 ERuntimeWorkerStatus FRuntimeHostLoop::Start(RuntimeSupport::TShared<FRuntimeInstance> Instance,
-	FRuntimeOwner Previous, FRuntimeWorkerConfig Config) noexcept
+	FRuntimeOwner Previous, FRuntimeWorkerConfig Config, bool bResumeAtClaim) noexcept
 {
 	if (Session.IsValid()) { return ERuntimeWorkerStatus::InvalidTransition; }
-	const ERuntimeStatus Status = FRuntimeExecutionSession::Claim(std::move(Instance), Previous, Session);
+	const ERuntimeStatus Status = FRuntimeExecutionSession::Claim(std::move(Instance), Previous, Session, bResumeAtClaim);
 	if (Status != ERuntimeStatus::Ready) { return MapHostRuntime(Status); }
 	Numerator = Session.InitialConfig.RateNumerator;
 	Denominator = Session.InitialConfig.RateDenominator;

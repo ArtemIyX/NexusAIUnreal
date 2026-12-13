@@ -45,8 +45,10 @@ public:
 	FRuntimeHostLoop(const FRuntimeHostLoop&) = delete;
 	FRuntimeHostLoop& operator=(const FRuntimeHostLoop&) = delete;
 	[[nodiscard]] ERuntimeWorkerStatus Start(RuntimeSupport::TShared<FRuntimeInstance> Instance, FRuntimeOwner Previous,
-		FRuntimeWorkerConfig Config = {}) noexcept;
+		FRuntimeWorkerConfig Config = {}, bool bResumeAtClaim = false) noexcept;
 	[[nodiscard]] ERuntimeWorkerStatus Poll(std::uint64_t NowNanoseconds, FRuntimeHostControls Controls, FRuntimeHostDecision& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus StepTicks(std::uint64_t Count, FRuntimeAdvanceResult& Out) noexcept
+	{ return Session.StepTicks(Count, Out); }
 	[[nodiscard]] ERuntimeStatus Stop() noexcept;
 	[[nodiscard]] ERuntimeStatus Release() noexcept;
 	[[nodiscard]] ERuntimeStatus TryObserve(FRuntimeObservation& Out) const noexcept { return Session.TryObserve(Out); }
@@ -76,6 +78,8 @@ public:
 	{ return Session.CopySpatialSourceVisibility(Values, OutCount); }
 	[[nodiscard]] ERuntimeStatus CopySpatialDispatch(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialDispatchRecord& Out, std::size_t& OutWritten) const noexcept
 	{ return Session.CopySpatialDispatch(Index, Bytes, Out, OutWritten); }
+	[[nodiscard]] ERuntimeStatus ReadSpatialServiceDiagnostics(FSpatialServiceDiagnostics& Out) const noexcept
+	{ return Session.ReadSpatialServiceDiagnostics(Out); }
 	[[nodiscard]] bool IsValid() const noexcept { return Session.IsValid(); }
 private:
 	[[nodiscard]] bool Deadline(std::uint64_t Index, std::uint64_t& Out) const noexcept;

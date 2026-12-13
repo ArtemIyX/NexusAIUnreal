@@ -16,6 +16,12 @@ namespace Nexus::AIRuntime::Tests
 {
 #define REQUIRE(...) do { if (!(__VA_ARGS__)) { std::fprintf(stderr, "FAILED line %d: %s\n", __LINE__, #__VA_ARGS__); return false; } } while (false)
 
+struct FRuntimeAgentTestAccess
+{
+	static bool HoldOperation(FRuntimeInstance& Instance) noexcept { return !Instance.Operation.test_and_set(std::memory_order_acquire); }
+	static void ReleaseOperation(FRuntimeInstance& Instance) noexcept { Instance.Operation.clear(std::memory_order_release); }
+};
+
 struct FRuntimeWorkerTestAccess
 {
 	static bool ControllerHeld(FRuntimeWorker& Worker) noexcept
@@ -344,35 +350,70 @@ struct FHostTrace
 	}
 };
 
-bool AdmissionParity() noexcept
+bool ManualStartTransaction() noexcept
+{
+	FHostRequests Fixture;
+	REQUIRE(Fixture.Prepare() && Fixture.Submit());
+	FRuntimeObservation Before, After;
+	REQUIRE(Fixture.Instance->TryObserve(Before) == ERuntimeStatus::Ready);
+	FRuntimeExecutionSession Session;
+	REQUIRE(FRuntimeAgentTestAccess::HoldOperation(*Fixture.Instance));
+	const auto Busy = FRuntimeExecutionSession::Claim(Fixture.Instance, Fixture.Owner, Session, true);
+	FRuntimeAgentTestAccess::ReleaseOperation(*Fixture.Instance);
+	REQUIRE(Busy == ERuntimeStatus::Busy && !Session.IsValid()
+		&& Fixture.Instance->ValidateOwner(Fixture.Owner) == ERuntimeStatus::Ready
+		&& Fixture.Instance->TryObserve(After) == ERuntimeStatus::Ready && Before == After);
+	FRuntimeAdvanceResult Advanced;
+	REQUIRE(Fixture.Instance->Resume(Fixture.Owner) == ERuntimeStatus::Ready
+		&& Fixture.Instance->StepTicks(Fixture.Owner, 3, Advanced) == ERuntimeStatus::Ready && Advanced.AdmissionFailures == 0);
+	for (const auto Expected : {std::byte{4}, std::byte{8}})
+	{
+		AITransport::FRequestReply Reply;
+		REQUIRE(Fixture.Replies.TryReceive(Reply) == AITransport::ETransportStatus::Success
+			&& Reply.Completion.Outcome == AITransport::ERequestOutcome::Completed
+			&& Reply.GetPayload().size() == 1 && Reply.GetPayload()[0] == Expected);
+	}
+	REQUIRE(Fixture.Instance->Pause(Fixture.Owner) == ERuntimeStatus::Ready);
+	const auto Allocations = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
+	REQUIRE(FRuntimeExecutionSession::Claim(Fixture.Instance, Fixture.Owner, Session, true) == ERuntimeStatus::Ready
+		&& Session.TryObserve(After) == ERuntimeStatus::Ready && !After.Clock.bPaused && After.Clock.Tick == 3
+		&& RuntimeSupport::FFallibleAllocation::AllocationAttempts() == Allocations);
+	REQUIRE(Session.Stop() == ERuntimeStatus::Ready && Session.Release() == ERuntimeStatus::Ready);
+	return true;
+}
+
+bool AdmissionParity(bool bHostedManual = false) noexcept
 {
 	FHostRequests Manual, Host;
 	REQUIRE(Manual.Prepare() && Host.Prepare() && Manual.Submit() && Host.Submit());
+	FRuntimeExecutionSession ManualSession;
+	if (bHostedManual) { REQUIRE(FRuntimeExecutionSession::Claim(Manual.Instance, Manual.Owner, ManualSession, true) == ERuntimeStatus::Ready); }
 	FRuntimeHostLoop Loop; REQUIRE(Loop.Start(Host.Instance, Host.Owner) == ERuntimeWorkerStatus::Ready);
 	FRuntimeHostDecision Decision;
 	REQUIRE(Loop.Poll(0, {}, Decision) == ERuntimeWorkerStatus::Ready);
 	REQUIRE(Loop.Poll(14'285'714, {}, Decision) == ERuntimeWorkerStatus::Ready && !Decision.bAdvanced);
 	FRuntimeObservation Observation; REQUIRE(Loop.TryObserve(Observation) == ERuntimeStatus::Ready && Observation.Admission.Intake == 0);
-	REQUIRE(Manual.Instance->Resume(Manual.Owner) == ERuntimeStatus::Ready);
+	if (!bHostedManual) { REQUIRE(Manual.Instance->Resume(Manual.Owner) == ERuntimeStatus::Ready); }
 	for (std::uint64_t Tick = 1; Tick <= 3; ++Tick)
 	{
 		FRuntimeAdvanceResult Result;
-		REQUIRE(Manual.Instance->StepTicks(Manual.Owner, 1, Result) == ERuntimeStatus::Ready
+		REQUIRE((bHostedManual ? ManualSession.StepTicks(1, Result) : Manual.Instance->StepTicks(Manual.Owner, 1, Result)) == ERuntimeStatus::Ready
 			&& Loop.Poll((Tick * 1'000'000'000 + 69) / 70, {}, Decision) == ERuntimeWorkerStatus::Ready && Decision.Advance.Steps == 1);
 	}
-	REQUIRE(Manual.Instance->Stop() == ERuntimeStatus::Ready && Loop.Stop() == ERuntimeStatus::Ready);
+	REQUIRE((bHostedManual ? ManualSession.Stop() : Manual.Instance->Stop()) == ERuntimeStatus::Ready && Loop.Stop() == ERuntimeStatus::Ready);
 	std::array<FHostTrace, 2> Trace;
 	std::array<FAdmissionReplayRecord, 2> Inputs;
 	for (std::size_t Index = 0; Index < Trace.size(); ++Index)
 	{
 		FHostTrace Other;
-		REQUIRE(Manual.Instance->TryExtractAdmissionTrace(Manual.Owner, 20, Trace[Index].Buffers(), Trace[Index].Record) == ERuntimeStatus::Ready
+		REQUIRE((bHostedManual ? ManualSession.TryExtractAdmissionTrace(20, Trace[Index].Buffers(), Trace[Index].Record)
+			: Manual.Instance->TryExtractAdmissionTrace(Manual.Owner, 20, Trace[Index].Buffers(), Trace[Index].Record)) == ERuntimeStatus::Ready
 			&& Loop.TryExtractAdmissionTrace(20, Other.Buffers(), Other.Record) == ERuntimeStatus::Ready
 			&& Trace[Index].Record == Other.Record && Trace[Index].Request == Other.Request && Trace[Index].Reply == Other.Reply);
 		Inputs[Index] = Trace[Index].Replay();
 	}
 	FAdmissionControlRecord Stop, OtherStop;
-	REQUIRE(Manual.Instance->TryExtractAdmissionControl(Manual.Owner, Stop) == ERuntimeStatus::Ready
+	REQUIRE((bHostedManual ? ManualSession.TryExtractAdmissionControl(Stop) : Manual.Instance->TryExtractAdmissionControl(Manual.Owner, Stop)) == ERuntimeStatus::Ready
 		&& Loop.TryExtractAdmissionControl(OtherStop) == ERuntimeStatus::Ready && Stop == OtherStop);
 	FHostRequests Playback; REQUIRE(Playback.Prepare(false)
 		&& Playback.Instance->PrepareAdmissionReplay(Playback.Owner, Inputs, std::span{&Stop, 1}) == ERuntimeStatus::Ready);
@@ -505,7 +546,7 @@ bool NativeFailures() noexcept
 	return true;
 }
 
-bool NaturalReplayZero() noexcept
+bool NaturalReplayZero(bool bManualHost = false) noexcept
 {
 	FHostRequests Manual; REQUIRE(Manual.Prepare() && Manual.Submit()
 		&& Manual.Instance->Resume(Manual.Owner) == ERuntimeStatus::Ready && Manual.Instance->Stop() == ERuntimeStatus::Ready);
@@ -521,6 +562,22 @@ bool NaturalReplayZero() noexcept
 	FHostRequests Playback;
 	REQUIRE(Playback.Prepare(false) && Playback.Instance->Resume(Playback.Owner) == ERuntimeStatus::Ready
 		&& Playback.Instance->PrepareAdmissionReplay(Playback.Owner, Inputs, std::span{&Stop, 1}) == ERuntimeStatus::Ready);
+	if (bManualHost)
+	{
+		FRuntimeHostLoop Loop;
+		REQUIRE(Loop.Start(Playback.Instance, Playback.Owner, {}, true) == ERuntimeWorkerStatus::Ready);
+		FRuntimeObservation Observation;
+		REQUIRE(Loop.TryObserve(Observation) == ERuntimeStatus::Ready && Observation.Clock.Tick == 0
+			&& Observation.Lifecycle == ERuntimeLifecycle::Stopped && Observation.Admission.ReplayMismatches == 0);
+		FStageObservation Stage;
+		REQUIRE(Loop.ReadStageObservation(10, Stage) == ERuntimeStatus::Ready);
+		std::byte Byte{99};
+		FStagePublication Publication;
+		REQUIRE(Loop.CopyStagePublication(10, std::span{&Byte, 1}, Publication) == ERuntimeStatus::Ready
+			&& Publication.ByteCount == 0 && Byte == std::byte{99}
+			&& Loop.Stop() == ERuntimeStatus::Ready && Loop.Release() == ERuntimeStatus::Ready);
+		return true;
+	}
 	FRuntimeWorker Worker;
 	REQUIRE(Worker.Start(Playback.Instance, Playback.Owner) == ERuntimeWorkerStatus::Ready && Worker.Join() == ERuntimeWorkerStatus::Ready);
 	FRuntimeWorkerObservation Observation;
@@ -555,7 +612,7 @@ int main(int Argc, char** Argv)
 	if (Argc != 2) { return 2; }
 	const std::string_view Case = Argv[1];
 	return (Case == "deadlines" ? Deadlines() : Case == "pause" ? PauseAndOverload() : Case == "faults" ? FaultsAndRates()
-		: Case == "claims" ? Claims() : Case == "canonical" ? CanonicalManual() : Case == "rollback" ? StartupRollback()
+		: Case == "manual" ? (ManualStartTransaction() && AdmissionParity(true) && NaturalReplayZero(true)) : Case == "claims" ? Claims() : Case == "canonical" ? CanonicalManual() : Case == "rollback" ? StartupRollback()
 		: Case == "joinrollback" ? JoinRollback() : Case == "inputrollback" ? StartupInputRollback() : Case == "nativefailures" ? NativeFailures()
 		: Case == "replayzero" ? NaturalReplayZero() : Case == "admission" ? AdmissionParity() : Case == "history" ? JoinedHistory()
 		: Case == "signalfailure" ? PausedStop(true) : Case == "native" ? Native() : Case == "pausedstop" ? PausedStop() : false) ? 0 : 1;

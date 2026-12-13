@@ -92,6 +92,10 @@ public:
 	[[nodiscard]] ETransportStatus TryRequest(const FRequestSubmission& Submission,
 		const FSnapshotLease* Snapshot, FRequestTicket& Out) noexcept;
 	[[nodiscard]] ETransportStatus TryCancel(FRequestTicket Ticket) noexcept;
+	// Cold freshness check with the producer role quiescent; any prior reservation counts as issued.
+	[[nodiscard]] bool HasIssuedRequests() const noexcept;
+	// Empty roles report closed. Observation does not replace TryRequest's publication check.
+	[[nodiscard]] bool IsClosed() const noexcept;
 	void RequestClose() noexcept;
 	[[nodiscard]] FRequestBinding GetBinding() const noexcept;
 	[[nodiscard]] FRequestLimits GetLimits() const noexcept;
