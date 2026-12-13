@@ -2,114 +2,11 @@ cmake_minimum_required(VERSION 3.20)
 project(NexusAIRuntime LANGUAGES CXX)
 
 include(CTest)
-include(../NexusRuntimeCompile.cmake)
+include("${CMAKE_CURRENT_LIST_DIR}/../../../CMake/NexusAIRuntime.cmake")
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-get_filename_component(runtime "../../../Source/NexusAIRuntime" ABSOLUTE)
-include(../Scheduler/NexusScheduler.cmake)
-include(../AITransport/NexusAITransport.cmake)
-include(../Utility/NexusUtility.cmake)
-include(../Hfsm/NexusHfsm.cmake)
-include(../Reservations/NexusReservations.cmake)
-include(../Goap/NexusGoap.cmake)
-include(../Htn/NexusHtn.cmake)
-include(../Spatial/NexusSpatial.cmake)
-include(../StimulusBus/NexusStimulusBus.cmake)
-include(../Hearing/NexusHearing.cmake)
-if(NOT TARGET NexusFoliage)
-    add_subdirectory(../Foliage "${CMAKE_CURRENT_BINARY_DIR}/Foliage")
-endif()
-include(../Vision/NexusVision.cmake)
-include(../Attention/NexusAttention.cmake)
-if(NOT TARGET NexusBeliefs)
-    add_subdirectory(../Beliefs "${CMAKE_CURRENT_BINARY_DIR}/Beliefs")
-endif()
-add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${runtime}/Private/RuntimeClock.cpp"
-    "${runtime}/Private/RuntimeStagePrepare.cpp" "${runtime}/Private/RuntimeStages.cpp"
-    "${runtime}/Private/RuntimeAdmission.cpp" "${runtime}/Private/RuntimeReplay.cpp"
-    "${runtime}/Private/RuntimeReplayValidation.cpp" "${runtime}/Private/RuntimeReplayPrepare.cpp"
-    "${runtime}/Private/RuntimeReplayCommit.cpp" "${runtime}/Private/RuntimeReplaySpatial.cpp"
-    "${runtime}/Private/RuntimeReplayPerception.cpp"
-    "${runtime}/Private/RuntimeExecutionSession.cpp" "${runtime}/Private/RuntimeHostLoop.cpp"
-    "${runtime}/Private/RuntimeWorker.cpp" "${runtime}/Private/RuntimeShutdown.cpp"
-    "${runtime}/Private/RuntimeAgents.cpp" "${runtime}/Private/RuntimeUtility.cpp"
-    "${runtime}/Private/RuntimeUtilityProtocol.cpp" "${runtime}/Private/RuntimeUtilityCatalogState.cpp"
-    "${runtime}/Private/RuntimeSpatial.cpp" "${runtime}/Private/RuntimeSpatialProtocol.cpp"
-    "${runtime}/Private/RuntimeSpatialProviderCodec.cpp" "${runtime}/Private/RuntimeSpatialProviders.cpp"
-    "${runtime}/Private/RuntimeSpatialCommands.cpp" "${runtime}/Private/RuntimeSpatialInstance.cpp"
-    "${runtime}/Private/RuntimeSpatialReplay.cpp" "${runtime}/Private/RuntimeSpatialSourceCatalogState.cpp"
-    "${runtime}/Private/RuntimeSpatialQueryProtocol.cpp" "${runtime}/Private/RuntimeSpatialQueryProviderCodec.cpp"
-    "${runtime}/Private/RuntimeSpatialQueryProviders.cpp" "${runtime}/Private/RuntimeSpatialQueryCommands.cpp"
-    "${runtime}/Private/RuntimeSpatialQueryState.cpp" "${runtime}/Private/RuntimeSpatialQueryInstance.cpp"
-    "${runtime}/Private/RuntimeSpatialQueryArtifact.cpp" "${runtime}/Private/RuntimeSpatialExposureCatalogState.cpp"
-    "${runtime}/Private/RuntimeUtilityCommands.cpp" "${runtime}/Private/RuntimeUtilityCapture.cpp" "${runtime}/Private/RuntimeUtilityMappings.cpp"
-    "${runtime}/Private/UtilityClientSession.cpp" "${runtime}/Private/UtilityClientCommands.cpp"
-    "${runtime}/Private/UtilityClientReplies.cpp" "${runtime}/Private/UtilityClientCapture.cpp"
-    "${runtime}/Private/RuntimeProviderData.cpp" "${runtime}/Private/RuntimeProviders.cpp"
-    "${runtime}/Private/SpatialClientSession.cpp" "${runtime}/Private/SpatialClientCommands.cpp"
-    "${runtime}/Private/SpatialClientReplies.cpp" "${runtime}/Private/SpatialClientReadback.cpp"
-    "${runtime}/Private/SpatialClientArtifact.cpp"
-    "${runtime}/Private/RuntimeSimulationTime.cpp" "${runtime}/Private/RuntimePerceptionStages.cpp"
-    "${runtime}/Private/RuntimePerceptionReplay.cpp" "${runtime}/Private/RuntimePerceptionActions.cpp"
-    "${runtime}/Private/RuntimeConditionBundleCatalogState.cpp" "${runtime}/Private/RuntimeBlackboardBindings.cpp"
-    "${runtime}/Private/RuntimeBlackboardProjectionState.cpp" "${runtime}/Private/RuntimePerceptionConditions.cpp"
-    "${runtime}/Private/RuntimeBlackboardState.cpp" "${runtime}/Private/RuntimeBlackboardCommands.cpp"
-    "${runtime}/Private/RuntimeBlackboardExecution.cpp" "${runtime}/Private/RuntimeBlackboardProtocol.cpp" "${runtime}/Private/RuntimeBlackboardFrameCodec.cpp"
-    "${runtime}/Private/RuntimeBlackboardGuardAccess.cpp" "${runtime}/Private/RuntimeBlackboardFactAccess.cpp"
-    "${runtime}/Private/RuntimePerceptionPlanning.cpp"
-    "${runtime}/Private/RuntimePlanningState.cpp" "${runtime}/Private/RuntimePlanningCommands.cpp"
-    "${runtime}/Private/RuntimePlanningExecution.cpp" "${runtime}/Private/RuntimePlanningProgram.cpp"
-    "${runtime}/Private/RuntimePlanningProgramCodec.cpp" "${runtime}/Private/RuntimePlanningProgramCatalogState.cpp"
-    "${runtime}/Private/RuntimePlanningProtocol.cpp" "${runtime}/Private/RuntimePlanningFrameCodec.cpp"
-    "${runtime}/Private/RuntimeActionsProtocol.cpp" "${runtime}/Private/RuntimeActionsFrameCodec.cpp"
-    "${runtime}/Private/RuntimeActionsState.cpp" "${runtime}/Private/RuntimeActionsIntentions.cpp"
-    "${runtime}/Private/RuntimeActionsExecution.cpp" "${runtime}/Private/RuntimeActionsCommands.cpp"
-    "${runtime}/Private/RuntimeReservationResources.cpp" "${runtime}/Private/RuntimeHfsmProgramCatalogState.cpp"
-    "${runtime}/Private/RuntimeHfsmProgram.cpp" "${runtime}/Private/RuntimeHfsmProgramCodec.cpp"
-    "${runtime}/Private/RuntimeStimulusProtocol.cpp" "${runtime}/Private/RuntimeStimulusFrameCodec.cpp"
-    "${runtime}/Private/RuntimeStimulusState.cpp" "${runtime}/Private/RuntimeStimulusAdmission.cpp" "${runtime}/Private/RuntimeStimulusAmbient.cpp"
-    "${runtime}/Private/RuntimeHearingState.cpp" "${runtime}/Private/RuntimeHearingProtocol.cpp" "${runtime}/Private/RuntimeHearingExecution.cpp"
-    "${runtime}/Private/RuntimeFoliageCodec.cpp" "${runtime}/Private/RuntimeFoliageCatalogState.cpp"
-    "${runtime}/Private/RuntimeVisionProtocol.cpp" "${runtime}/Private/RuntimeVisionFrameCodec.cpp" "${runtime}/Private/RuntimeVisionProviderCodec.cpp"
-    "${runtime}/Private/RuntimeVisionState.cpp" "${runtime}/Private/RuntimeVisionProviders.cpp"
-    "${runtime}/Private/RuntimeVisionPorts.cpp" "${runtime}/Private/RuntimeVisionExecution.cpp"
-    "${runtime}/Private/RuntimePerceptionFoliage.cpp" "${runtime}/Private/RuntimePerceptionVision.cpp"
-    "${runtime}/Private/RuntimeBeliefNavigationCatalogState.cpp" "${runtime}/Private/RuntimePerceptionNavigation.cpp"
-    "${runtime}/Private/RuntimeAttentionProtocol.cpp" "${runtime}/Private/RuntimeBeliefsProtocol.cpp"
-    "${runtime}/Private/RuntimeCognitionState.cpp" "${runtime}/Private/RuntimeCognitionCommands.cpp"
-    "${runtime}/Private/RuntimeCognitionLifecycle.cpp" "${runtime}/Private/RuntimeAttentionExecution.cpp" "${runtime}/Private/RuntimeBeliefsExecution.cpp")
-if(WIN32)
-    target_sources(NexusAIRuntime PRIVATE "${runtime}/Private/RuntimeWorkerPlatformWindows.cpp")
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_sources(NexusAIRuntime PRIVATE "${runtime}/Private/RuntimeWorkerPlatformPosix.cpp")
-else()
-    target_sources(NexusAIRuntime PRIVATE "${runtime}/Private/RuntimeWorkerPlatformUnsupported.cpp")
-endif()
-find_package(Threads REQUIRED)
-target_link_libraries(NexusAIRuntime PRIVATE Threads::Threads)
-nexus_link_scheduler(NexusAIRuntime PRIVATE)
-nexus_link_ai_transport(NexusAIRuntime PUBLIC)
-nexus_link_utility(NexusAIRuntime PUBLIC)
-nexus_link_hfsm(NexusAIRuntime PUBLIC)
-nexus_link_reservations(NexusAIRuntime PUBLIC)
-nexus_link_goap(NexusAIRuntime PUBLIC)
-nexus_link_htn(NexusAIRuntime PUBLIC)
-nexus_link_spatial(NexusAIRuntime PUBLIC)
-nexus_link_stimulus_bus(NexusAIRuntime PUBLIC)
-nexus_link_hearing(NexusAIRuntime PUBLIC)
-target_link_libraries(NexusAIRuntime PUBLIC NexusFoliage)
-nexus_link_vision(NexusAIRuntime PUBLIC)
-nexus_link_attention(NexusAIRuntime PUBLIC)
-target_link_libraries(NexusAIRuntime PUBLIC NexusBeliefs NexusBlackboard NexusConditionVM)
-target_compile_features(NexusAIRuntime PUBLIC cxx_std_20)
-target_include_directories(NexusAIRuntime PUBLIC "${runtime}/Public")
-nexus_link_runtime_support(NexusAIRuntime PUBLIC)
-nexus_compile_without_exceptions(NexusAIRuntime)
-if(MSVC)
-    target_compile_options(NexusAIRuntime PRIVATE /fp:strict)
-else()
-    target_compile_options(NexusAIRuntime PRIVATE -fno-fast-math -ffp-contract=off)
-endif()
+get_filename_component(runtime "${CMAKE_CURRENT_LIST_DIR}/../../../Source/NexusAIRuntime" ABSOLUTE)
+nexus_add_airuntime()
 
 if(BUILD_TESTING)
     add_executable(RuntimeCompletePipelineTest RuntimeCompletePipelineTest.cpp)
