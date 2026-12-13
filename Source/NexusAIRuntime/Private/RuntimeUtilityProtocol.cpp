@@ -12,7 +12,7 @@ namespace
 constexpr std::size_t HeaderBytes = 19;
 constexpr std::size_t FactBytes = 14;
 constexpr std::size_t TargetHeaderBytes = 25;
-struct FWriter
+struct FUtilityProtocolWriter
 {
 	std::span<std::byte> Bytes;
 	std::size_t Offset = 0;
@@ -26,7 +26,7 @@ struct FWriter
 		Put(std::bit_cast<std::uint64_t>(Value.Value), 8);
 	}
 };
-struct FReader
+struct FUtilityProtocolReader
 {
 	std::span<const std::byte> Bytes;
 	std::size_t Offset = 0;
@@ -121,7 +121,7 @@ bool ValidCaptureReply(const FUtilityCommandReply& Reply) noexcept
 	return Capture.State != EUtilityCaptureState::Ready || (Capture.TotalBytes >= UtilityCaptureEnvelopeBytes
 		&& (!Capture.Chunk.empty() || Capture.Offset == Capture.TotalBytes));
 }
-void ReadChoice(FReader& Reader, Utility::FUtilityAgentChoice& Value) noexcept
+void ReadChoice(FUtilityProtocolReader& Reader, Utility::FUtilityAgentChoice& Value) noexcept
 {
 	Value.Identity.Option = static_cast<std::uint32_t>(Reader.Get(4));
 	Value.Identity.Target.Subject = static_cast<std::uint32_t>(Reader.Get(4));
@@ -153,7 +153,7 @@ ERuntimeStatus EncodeUtilityCommand(const FUtilityCommandView& Command, std::spa
 		default: break;
 	}
 	if (Payload.size() < Size.PayloadBytes || Snapshot.size() < Size.SnapshotBytes) { return ERuntimeStatus::CapacityExceeded; }
-	FWriter Writer{Payload};
+	FUtilityProtocolWriter Writer{Payload};
 	Writer.Put(UtilityProtocolVersion, 2); Writer.Put(static_cast<std::uint8_t>(Command.Kind), 1);
 	Writer.Put(Command.LogicalId, 8); Writer.Put(Command.Incarnation, 8);
 	if (Command.Kind == EUtilityCommand::Register) { Writer.Put(Command.bFar ? 1 : 0, 1); }
@@ -176,7 +176,7 @@ ERuntimeStatus EncodeUtilityCommand(const FUtilityCommandView& Command, std::spa
 	if (Command.Kind == EUtilityCommand::ReplaceTargets)
 	{
 		Writer.Put(Command.TargetSequence, 8);
-		FWriter Targets{Snapshot};
+		FUtilityProtocolWriter Targets{Snapshot};
 		Targets.Put(Command.Targets.size(), 1);
 		for (const auto& Target : Command.Targets)
 		{
@@ -202,7 +202,7 @@ ERuntimeStatus DecodeUtilityCommand(std::span<const std::byte> Payload, std::spa
 {
 	FUtilityCommandScratch Candidate{};
 	FUtilityCommandView Value;
-	FReader Reader{Payload};
+	FUtilityProtocolReader Reader{Payload};
 	if (Reader.Get(2) != UtilityProtocolVersion) { return ERuntimeStatus::InvalidConfiguration; }
 	Value.Kind = static_cast<EUtilityCommand>(Reader.Get(1));
 	Value.LogicalId = Reader.Get(8); Value.Incarnation = Reader.Get(8);
@@ -232,7 +232,7 @@ ERuntimeStatus DecodeUtilityCommand(std::span<const std::byte> Payload, std::spa
 	if (Value.Kind == EUtilityCommand::ReplaceTargets)
 	{
 		Value.TargetSequence = Reader.Get(8);
-		FReader Targets{Snapshot};
+		FUtilityProtocolReader Targets{Snapshot};
 		const auto Count = Targets.Get(1);
 		if (Count > Candidate.Targets.size()) { return ERuntimeStatus::InvalidConfiguration; }
 		for (std::size_t Index = 0; Index < Count; ++Index)
@@ -281,7 +281,7 @@ ERuntimeStatus EncodeUtilityReply(const FUtilityCommandReply& Reply, std::span<s
 	if (IsCapture(Reply.Kind) && !ValidCaptureReply(Reply)) { return ERuntimeStatus::InvalidConfiguration; }
 	const std::size_t Required = IsCapture(Reply.Kind) ? UtilityCaptureReplyHeaderBytes + Reply.Capture.Chunk.size() : UtilityProtocolReplyBytes;
 	if (Bytes.size() < Required) { return ERuntimeStatus::CapacityExceeded; }
-	FWriter Writer{Bytes};
+	FUtilityProtocolWriter Writer{Bytes};
 	Writer.Put(UtilityProtocolVersion, 2); Writer.Put(static_cast<std::uint8_t>(Reply.Kind), 1);
 	Writer.Put(static_cast<std::uint8_t>(Reply.Status), 1); Writer.Put(static_cast<std::uint8_t>(Reply.Detail.Status), 1);
 	Writer.Put(Reply.Detail.Id, 4); Writer.Put(Reply.Tick, 8);
@@ -303,7 +303,7 @@ ERuntimeStatus EncodeUtilityReply(const FUtilityCommandReply& Reply, std::span<s
 ERuntimeStatus DecodeUtilityDecision(std::span<const std::byte> Bytes, FUtilityDecisionRecord& Out) noexcept
 {
 	if (Bytes.size() != UtilityDecisionBytes) { return ERuntimeStatus::InvalidConfiguration; }
-	FReader Reader{Bytes};
+	FUtilityProtocolReader Reader{Bytes};
 	FUtilityDecisionRecord Value;
 	auto& Key = Value.Key;
 	Key.Source.Id = Reader.Get(8); Key.Source.Generation = Reader.Get(8); Key.Source.Connection = Reader.Get(8);
@@ -326,7 +326,7 @@ ERuntimeStatus DecodeUtilityDecision(std::span<const std::byte> Bytes, FUtilityD
 ERuntimeStatus DecodeUtilityReply(std::span<const std::byte> Bytes, FUtilityCommandReply& Out) noexcept
 {
 	if (Bytes.size() < UtilityProtocolReplyBytes) { return ERuntimeStatus::InvalidConfiguration; }
-	FReader Reader{Bytes};
+	FUtilityProtocolReader Reader{Bytes};
 	if (Reader.Get(2) != UtilityProtocolVersion) { return ERuntimeStatus::InvalidConfiguration; }
 	FUtilityCommandReply Value;
 	Value.Kind = static_cast<EUtilityCommand>(Reader.Get(1));

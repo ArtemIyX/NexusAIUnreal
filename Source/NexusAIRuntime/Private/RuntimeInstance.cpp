@@ -97,6 +97,8 @@ ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config, std::span
 		: State ? State->NextSpatialProviderIncarnation : SavedNextSpatialProviderIncarnation;
 	Candidate->NextSpatialPinOrdinal = State && State->Spatial ? State->Spatial->NextPin
 		: State ? State->NextSpatialPinOrdinal : SavedNextSpatialPinOrdinal;
+	Candidate->NextSpatialQueryIncarnation = State && State->Spatial && State->Spatial->Queries ? State->Spatial->Queries->NextIncarnation
+		: State ? State->NextSpatialQueryIncarnation : SavedNextSpatialQueryIncarnation;
 	const ERuntimeStatus ClockReady = Candidate->Clock.Prepare(Config.RateNumerator, Config.RateDenominator, Config.MaxCatchUpSteps);
 	if (ClockReady != ERuntimeStatus::Ready)
 	{
@@ -895,6 +897,7 @@ ERuntimeStatus FRuntimeInstance::Reset() noexcept
 		SavedNextSpatialTileIncarnation = State->NextSpatialTileIncarnation;
 		SavedNextSpatialProviderIncarnation = State->Spatial ? State->Spatial->Ledger.ReadNextIncarnation() : State->NextSpatialProviderIncarnation;
 		SavedNextSpatialPinOrdinal = State->Spatial ? State->Spatial->NextPin : State->NextSpatialPinOrdinal;
+		SavedNextSpatialQueryIncarnation = State->Spatial && State->Spatial->Queries ? State->Spatial->Queries->NextIncarnation : State->NextSpatialQueryIncarnation;
 	}
 	State.reset();
 	Lifecycle = ERuntimeLifecycle::Unprepared;

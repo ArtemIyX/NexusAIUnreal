@@ -95,6 +95,7 @@ struct FInstanceState
 	std::uint64_t NextSpatialTileIncarnation = 1;
 	std::uint64_t NextSpatialProviderIncarnation = 1;
 	std::uint64_t NextSpatialPinOrdinal = 1;
+	std::uint64_t NextSpatialQueryIncarnation = 1;
 #if defined(NEXUS_AI_RUNTIME_TEST_HOOKS)
 	std::atomic_uint8_t TestCutoffGate{0};
 	std::atomic_uint8_t TestSpatialCatalogGate{0};

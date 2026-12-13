@@ -287,6 +287,7 @@ ERuntimeStatus FInstanceState::PrepareStages(std::span<const FStageRegistration>
 		const auto Ready = Spatial->Prepare(Config, NextSpatialProviderIncarnation);
 		if (Ready != ERuntimeStatus::Ready) { return Ready; }
 		Spatial->NextPin = NextSpatialPinOrdinal;
+		if (Spatial->Queries) { Spatial->Queries->NextIncarnation = NextSpatialQueryIncarnation; }
 	}
 	StageCount = Prepared.Count;
 	for (std::size_t Index = 0; Index < StageCount; ++Index)

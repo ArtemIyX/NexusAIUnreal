@@ -88,6 +88,14 @@ ERuntimeStatus FRuntimeExecutionSession::AcquireSpatialSourcePublisher(FSpatialS
 {
 	return Instance ? Instance->AcquireSpatialSourcePublisher(Owner, Out) : ERuntimeStatus::NotPrepared;
 }
+ERuntimeStatus FRuntimeExecutionSession::AcquireSpatialExposurePublisher(FSpatialExposurePublisher& Out) noexcept
+{
+	return Instance ? Instance->AcquireSpatialExposurePublisher(Owner, Out) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::CopySpatialExposureRevision(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialExposureKey& OutKey, std::size_t& OutWritten, std::uint32_t* OutStorageOrdinal) const noexcept
+{
+	return Instance ? Instance->CopySpatialExposureRevision(Owner, Index, Bytes, OutKey, OutWritten, OutStorageOrdinal) : ERuntimeStatus::NotPrepared;
+}
 ERuntimeStatus FRuntimeExecutionSession::ReadSpatialReplaySetup(FSpatialReplaySetup& Out) const noexcept
 {
 	return Instance ? Instance->ReadSpatialReplaySetup(Owner, Out) : ERuntimeStatus::NotPrepared;

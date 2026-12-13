@@ -17,7 +17,7 @@ constexpr std::size_t PrefixBytes = 18;
 constexpr std::uint32_t MaxCaptureSlots = 1024;
 static_assert(UtilityCaptureEnvelopeBytes == PrefixBytes + UtilityDecisionBytes);
 static_assert(Utility::FUtilityDecisionCaptureCodec::MaxEncodedBytes + UtilityCaptureEnvelopeBytes <= MaxUtilityCaptureBytes);
-void Put(std::span<std::byte> Bytes, std::size_t& Position, std::uint64_t Value, std::size_t Count) noexcept
+void CapturePut(std::span<std::byte> Bytes, std::size_t& Position, std::uint64_t Value, std::size_t Count) noexcept
 {
 	for (std::size_t Index = 0; Index < Count; ++Index) { Bytes[Position++] = static_cast<std::byte>((Value >> (Index * 8)) & 255); }
 }
@@ -63,8 +63,8 @@ Utility::FUtilityProfileError FUtilityCaptureCodec::Write(const FUtilityCaptureA
 	if (Error) { return Error; }
 	if (Bytes.size() < Required) { return {Utility::EUtilityProfileStatus::CountLimit}; }
 	std::size_t Position = 0;
-	Put(Bytes, Position, Magic, 4); Put(Bytes, Position, Version, 2); Put(Bytes, Position, Artifact.Token.Generation, 8);
-	Put(Bytes, Position, Required - UtilityCaptureEnvelopeBytes, 4);
+	CapturePut(Bytes, Position, Magic, 4); CapturePut(Bytes, Position, Version, 2); CapturePut(Bytes, Position, Artifact.Token.Generation, 8);
+	CapturePut(Bytes, Position, Required - UtilityCaptureEnvelopeBytes, 4);
 	std::size_t Written = 0;
 	static_cast<void>(EncodeUtilityDecision(Artifact.PostDecision, Bytes.subspan(Position, UtilityDecisionBytes), Written));
 	Position += Written;

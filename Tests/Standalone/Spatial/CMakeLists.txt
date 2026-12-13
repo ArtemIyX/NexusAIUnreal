@@ -10,6 +10,24 @@ nexus_define_spatial()
 
 find_package(Threads REQUIRED)
 set(allocation_probe "${CMAKE_CURRENT_SOURCE_DIR}/../Attention/Fixtures")
+add_executable(SpatialQueryWorkTest SpatialQueryWorkTest.cpp SpatialQueryTestScene.cpp SpatialOverwatchTestScene.cpp
+    SpatialFakeNav.cpp SpatialFakePhysics.cpp "${allocation_probe}/AttentionAllocationProbe.cpp")
+target_include_directories(SpatialQueryWorkTest PRIVATE "${allocation_probe}")
+target_link_libraries(SpatialQueryWorkTest PRIVATE NexusSpatial Threads::Threads)
+nexus_compile_without_exceptions(SpatialQueryWorkTest)
+foreach(case IN ITEMS preparation parity overwatch_acceptance overwatch_codec firing identity readiness origin groups expiry cancellation pressure validation allocations codec)
+    add_test(NAME SpatialQueryWork_${case} COMMAND SpatialQueryWorkTest ${case})
+endforeach()
+
+add_executable(SpatialQueryDiagnosticsPoolTest SpatialQueryDiagnosticsPoolTest.cpp SpatialQueryTestScene.cpp
+    SpatialFakeNav.cpp SpatialFakePhysics.cpp "${allocation_probe}/AttentionAllocationProbe.cpp")
+target_include_directories(SpatialQueryDiagnosticsPoolTest PRIVATE "${allocation_probe}")
+target_link_libraries(SpatialQueryDiagnosticsPoolTest PRIVATE NexusSpatial Threads::Threads)
+nexus_compile_without_exceptions(SpatialQueryDiagnosticsPoolTest)
+foreach(case IN ITEMS preparation capacity reset lifetime allocations)
+    add_test(NAME SpatialQueryDiagnosticsPool_${case} COMMAND SpatialQueryDiagnosticsPoolTest ${case})
+endforeach()
+
 add_executable(SpatialCoverWorkTest SpatialCoverWorkTest.cpp SpatialFakeNav.cpp SpatialFakePhysics.cpp)
 target_link_libraries(SpatialCoverWorkTest PRIVATE NexusSpatial Threads::Threads)
 nexus_compile_without_exceptions(SpatialCoverWorkTest)

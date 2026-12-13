@@ -3,6 +3,8 @@
 #include "AIRuntime/RuntimeSpatialProtocol.h"
 #include "AIRuntime/RuntimeSpatialReplay.h"
 #include "RuntimeSpatialSourceCatalogState.h"
+#include "RuntimeSpatialQueryState.h"
+#include "AITransport/OwnedMessageLane.h"
 #include "AIRuntime/RuntimeStage.h"
 #include "AITransport/EndpointRegistry.h"
 #include "Spatial/SpatialCoverWork.h"
@@ -12,7 +14,8 @@
 namespace Nexus::AIRuntime
 {
 struct FInstanceState;
-[[nodiscard]] bool ValidSpatialProvider(const FProviderDescriptor& Descriptor, std::uint32_t QueueSlots, std::uint32_t Credits) noexcept;
+[[nodiscard]] bool ValidSpatialProvider(const FProviderDescriptor& Descriptor, std::uint32_t QueueSlots, std::uint32_t Credits, bool bLarge = false) noexcept;
+[[nodiscard]] FProviderLedgerConfig EffectiveSpatialProviderConfig(const FRuntimeSpatialConfig& Config) noexcept;
 inline constexpr std::uint32_t NoSpatialSlot = UINT32_MAX;
 struct FRuntimeSpatialTile
 {
@@ -34,6 +37,9 @@ struct FRuntimeSpatialLink
 	FProviderDescriptor Descriptor;
 	FProviderBinding Binding;
 	AITransport::FProducerPort Outbound;
+	AITransport::FOwnedMessageProducer LargeOutbound;
+	AITransport::FOwnedMessageLaneDescription LargeDescription;
+	bool bLarge = false;
 	std::uint32_t QueueSlots = 0;
 	bool bUsed = false;
 	bool bActive = false;
@@ -45,6 +51,11 @@ struct FRuntimeSpatialCredit
 	FProviderPeerKey Peer;
 	Spatial::FSpatialRevision Revision;
 	Spatial::FSpatialCoverWorkToken WorkToken;
+	Spatial::FSpatialQueryWorkTicket QueryToken;
+	FSpatialSourceLease Source;
+	FSpatialExposureCatalogLease Exposure;
+	ESpatialProviderWork Kind = ESpatialProviderWork::CoverProjection;
+	bool bQuery = false;
 	FProviderTicket Ticket;
 	FProviderDataLease Context;
 	std::uint64_t Capability = 0;
@@ -63,6 +74,7 @@ struct FRuntimeSpatialPin
 	Spatial::FSpatialTileKey Tile;
 	std::uint64_t Incarnation = 0;
 	std::uint64_t Ordinal = 0;
+	std::uint32_t Query = UINT32_MAX;
 	Spatial::FSpatialCoverLease Cover;
 	Spatial::FSpatialTerrainLease Terrain;
 	[[nodiscard]] std::span<const std::byte> Bytes() const noexcept { return Cover ? Cover->GetBytes() : Terrain ? Terrain->GetBytes() : std::span<const std::byte>{}; }
@@ -100,6 +112,14 @@ struct FRuntimeSpatialState
 	void AdmitCovers(std::uint64_t Tick) noexcept;
 	[[nodiscard]] bool Dispatch(std::uint32_t Tile, std::uint32_t Link, std::uint64_t Capability, std::uint32_t Budget, std::uint64_t Tick, std::uint32_t& OutElements) noexcept;
 	void DispatchWork(std::uint64_t Tick) noexcept;
+	[[nodiscard]] bool DispatchQuery(std::uint32_t Link, std::uint8_t Lane, std::uint64_t Tick) noexcept;
+	[[nodiscard]] bool PublishLarge(std::uint32_t Link, FSpatialLargeProviderRequest& Body, const FSpatialSourceLease& Source,
+		FRuntimeSpatialCredit& Credit, std::uint64_t Tick) noexcept;
+	[[nodiscard]] FSpatialServiceResult AdmitQuery(FProviderPeerKey Peer, const FSpatialQueryCommandView& Command, std::uint64_t Tick, bool bAck) noexcept;
+	void ConsumeQuery(FRuntimeSpatialCredit& Credit, const FProviderResult& Result, std::uint64_t Tick) noexcept;
+	void ProcessQueryCommand(FInstanceState& State, FStageContext& Context, std::size_t Index) noexcept;
+	[[nodiscard]] ERuntimeStatus CompleteQueryCommands(FInstanceState& State, FStageContext& Context) noexcept;
+	void ReleasePin(FRuntimeSpatialPin& Pin, std::uint64_t Tick) noexcept;
 	[[nodiscard]] ERuntimeStatus Execute(FInstanceState& State, FStageContext& Context) noexcept;
 	[[nodiscard]] FSpatialServiceResult Pin(std::uint32_t Tile, const FSpatialCommandView& Command, FProviderPeerKey Source, FSpatialPublicationPin& Out) noexcept;
 	[[nodiscard]] FRuntimeSpatialPin* FindPin(FProviderPeerKey Source, std::uint64_t Ordinal) noexcept;
@@ -110,6 +130,7 @@ struct FRuntimeSpatialState
 	Spatial::FSpatialCoverPublicationPool CoverPool;
 	Spatial::FSpatialTerrainPublicationPool TerrainPool;
 	FProviderLedger Ledger;
+	RuntimeSupport::TUnique<FRuntimeSpatialQueryState> Queries;
 	RuntimeSupport::FBuffer<FRuntimeSpatialTile> Tiles;
 	RuntimeSupport::FBuffer<FRuntimeSpatialLink> Links;
 	RuntimeSupport::FBuffer<FRuntimeSpatialCredit> Credits;
@@ -120,10 +141,14 @@ struct FRuntimeSpatialState
 	RuntimeSupport::FBuffer<std::byte> DispatchBytes;
 	RuntimeSupport::FBuffer<FSpatialDispatchRecord> ExpectedDispatches;
 	RuntimeSupport::FBuffer<std::byte> ExpectedBytes;
+	RuntimeSupport::FBuffer<std::uint32_t> DispatchOffsets;
+	RuntimeSupport::FBuffer<std::uint32_t> ExpectedOffsets;
+	std::uint32_t DispatchBytesUsed = 0;
+	std::uint32_t ExpectedBytesUsed = 0;
 	std::array<Spatial::FSpatialCoverMaterial, Spatial::FSpatialCoverLimits::MaxMaterials> Materials{};
 	FSpatialCommandScratch Scratch;
 	std::array<std::byte, 4096> WireBytes{};
-	std::array<std::byte, 4096> ResultBytes{};
+	std::array<std::byte, SpatialQueryMaxResultBytes> ResultBytes{};
 	std::array<Spatial::FSpatialRayHit, SpatialMaxRaysPerDispatch> HitScratch{};
 	FSpatialReplaySetup Setup;
 	FSpatialServiceFrame Frame;
@@ -138,7 +163,7 @@ struct FRuntimeSpatialState
 	std::uint32_t ProjectionCursor = 0;
 	std::uint32_t RayCursor = 0;
 	std::uint32_t DispatchLinkCursor = 0;
-	std::array<bool, 8> NextRayLane{};
+	std::array<std::uint8_t, 8> NextLane{};
 	EMode Mode = EMode::Manual;
 	bool bStopped = false;
 	bool bDispatchMismatch = false;

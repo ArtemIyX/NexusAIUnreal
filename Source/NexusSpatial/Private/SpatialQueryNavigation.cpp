@@ -24,10 +24,10 @@ ESpatialStatus FSpatialQueryJobData::SearchNavigation() noexcept
 	return AcceptNavigation(Status, Results);
 }
 
-ESpatialStatus FSpatialQueryJobData::AcceptNavigation(ESpatialStatus Status, std::span<const FSpatialPathResult> Results) noexcept
+ESpatialStatus FSpatialQueryJobData::AcceptNavigation(ESpatialStatus Status, std::span<const FSpatialPathResult> Results, bool bCountSearch) noexcept
 {
 	NEXUS_SPATIAL_SCOPE(NexusSpatial_QueryNavScoring);
-	++Stats.NavSearches;
+	if (bCountSearch) { ++Stats.NavSearches; }
 	if (Status != ESpatialStatus::Ready)
 	{
 		return Status == ESpatialStatus::Pending || Status == ESpatialStatus::Empty ? ESpatialStatus::Failed : Status;

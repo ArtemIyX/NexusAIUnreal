@@ -179,50 +179,62 @@ void FSpatialQueryJobData::ConfigureOverwatch() noexcept
 	Request.Definition.SearchNodeLimit = Definition.SearchNodeLimit;
 }
 
-ESpatialStatus FSpatialQueryJobData::CollectOverwatch() noexcept
+void FSpatialQueryJobData::BuildOverwatchProjections() noexcept
 {
 	static_assert(FSpatialOverwatchDefinition::MaxCandidates <= FSpatialQueryLimits::MaxCandidates);
 	FSpatialOverwatchShortlist Terrain;
 	FSpatialOverwatchShortlist Cover;
 	Terrain.CollectTerrain(Request);
 	Cover.CollectCover(Request);
+	ProjectionCount = 0;
 	const std::array Sources{Terrain.GetCandidates(), Cover.GetCandidates()};
 	for (std::size_t Index = 0; Index < FSpatialOverwatchDefinition::MaxCandidates; ++Index)
 	{
 		bool bHasCandidate = false;
 		for (std::span<const FSpatialOverwatchCandidate> Source : Sources)
 		{
-			if (Index >= Source.size() || Stats.Generated == FSpatialOverwatchDefinition::MaxCandidates)
+			if (Index >= Source.size() || ProjectionCount == FSpatialOverwatchDefinition::MaxCandidates)
 			{
 				continue;
 			}
 			bHasCandidate = true;
-			++Stats.Generated;
 			const FSpatialOverwatchCandidate& Entry = Source[Index];
 			FSpatialQueryCandidate Candidate;
 			Candidate.Row.Key = Entry.Key;
 			Candidate.Row.Location.Position = Entry.Position;
-			const ESpatialStatus Status = ProjectOverwatch(Candidate);
-			if (Status != ESpatialStatus::Ready)
-			{
-				return Status;
-			}
+			ProjectionCandidates[ProjectionCount++] = Candidate;
 		}
 		if (!bHasCandidate)
 		{
 			break;
 		}
 	}
-	return ESpatialStatus::Ready;
 }
 
+ESpatialStatus FSpatialQueryJobData::CollectOverwatch() noexcept
+{
+	BuildOverwatchProjections();
+	for (auto Candidate : std::span{ProjectionCandidates}.first(ProjectionCount))
+	{
+		++Stats.Generated;
+		const auto Status = ProjectOverwatch(Candidate);
+		if (Status != ESpatialStatus::Ready) { return Status; }
+	}
+	return ESpatialStatus::Ready;
+}
 ESpatialStatus FSpatialQueryJobData::ProjectOverwatch(FSpatialQueryCandidate Candidate) noexcept
 {
-	const FSpatialPoint Desired = Candidate.Row.Location.Position;
 	Candidate.Diagnostic = RecordCandidate(Candidate.Row.Key, Candidate.Row.Location);
-	const double Limit = Request.Overwatch->Definition.ProjectionDistance;
+	const FSpatialProjection Projection{Candidate.Row.Location.Position, Request.Overwatch->Definition.ProjectionDistance};
+	FSpatialNavLocation Location;
 	++Stats.Projections;
-	const ESpatialStatus Status = Navigation->Project(Request.Revision, {Desired, Limit}, Candidate.Row.Location);
+	auto Status = Navigation->Project(Request.Revision, Projection, Location);
+	if (Status == ESpatialStatus::Pending) { Status = ESpatialStatus::Failed; }
+	return AcceptOverwatchProjection(Candidate, Projection, Status, Location);
+}
+ESpatialStatus FSpatialQueryJobData::AcceptOverwatchProjection(FSpatialQueryCandidate Candidate, const FSpatialProjection& Projection,
+	ESpatialStatus Status, const FSpatialNavLocation& Projected) noexcept
+{
 	if (Status == ESpatialStatus::Empty)
 	{
 		RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::ProjectionRejected);
@@ -232,13 +244,14 @@ ESpatialStatus FSpatialQueryJobData::ProjectOverwatch(FSpatialQueryCandidate Can
 	{
 		return Status == ESpatialStatus::Pending ? ESpatialStatus::Failed : Status;
 	}
+	Candidate.Row.Location = Projected;
 	const FSpatialNavLocation& Location = Candidate.Row.Location;
 	if (!IsPositionValid(Location.Position) || Location.Polygon == 0)
 	{
 		return ESpatialStatus::Failed;
 	}
 	RecordNavigation(Candidate);
-	if (Distance(Desired, Location.Position) > Limit)
+	if (Distance(Projection.Position, Location.Position) > Projection.MaxDistance)
 	{
 		RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::ProjectionRejected);
 		return ESpatialStatus::Ready;

@@ -37,7 +37,9 @@ enum class ERuntimeStatus : std::uint8_t
 	StaleSpatialTile,
 	StaleSpatialProvider,
 	StaleSpatialPin,
-	UnknownSpatialDispatch
+	UnknownSpatialDispatch,
+	SpatialQueriesDisabled,
+	StaleSpatialQuery
 };
 
 struct FRuntimeStopDiagnostics

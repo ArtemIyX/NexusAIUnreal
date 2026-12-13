@@ -64,6 +64,10 @@ public:
 	[[nodiscard]] ERuntimeStatus TryExtractAdmissionControl(FAdmissionControlRecord& Out) noexcept { return Session.TryExtractAdmissionControl(Out); }
 	[[nodiscard]] ERuntimeStatus AcquireSpatialSourcePublisher(FSpatialSourcePublisher& Out) noexcept
 	{ return Session.AcquireSpatialSourcePublisher(Out); }
+	[[nodiscard]] ERuntimeStatus AcquireSpatialExposurePublisher(FSpatialExposurePublisher& Out) noexcept
+	{ return Session.AcquireSpatialExposurePublisher(Out); }
+	[[nodiscard]] ERuntimeStatus CopySpatialExposureRevision(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialExposureKey& OutKey, std::size_t& OutWritten, std::uint32_t* OutStorageOrdinal = nullptr) const noexcept
+	{ return Session.CopySpatialExposureRevision(Index, Bytes, OutKey, OutWritten, OutStorageOrdinal); }
 	[[nodiscard]] ERuntimeStatus ReadSpatialReplaySetup(FSpatialReplaySetup& Out) const noexcept
 	{ return Session.ReadSpatialReplaySetup(Out); }
 	[[nodiscard]] ERuntimeStatus CopySpatialSourceRevision(std::uint32_t Index, std::span<std::byte> Bytes, FSpatialSourceKey& OutKey, std::size_t& OutWritten) const noexcept

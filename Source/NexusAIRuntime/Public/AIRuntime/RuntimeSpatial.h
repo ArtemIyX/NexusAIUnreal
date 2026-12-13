@@ -3,6 +3,7 @@
 #include "AIRuntime/RuntimeTypes.h"
 #include "AIRuntime/RuntimeProviders.h"
 #include "AIRuntime/RuntimeSpatialSourceCatalog.h"
+#include "AIRuntime/RuntimeSpatialQueryTypes.h"
 #include "Spatial/SpatialCoverTile.h"
 #include "Spatial/SpatialCoverLimits.h"
 #include "Spatial/SpatialTerrainTile.h"
@@ -45,6 +46,7 @@ struct FRuntimeSpatialConfig
 	std::uint32_t MaterialCount = 0;
 	FSpatialSourceCatalogConfig Sources;
 	FProviderLedgerConfig Providers;
+	FRuntimeSpatialQueryConfig Queries;
 	bool operator==(const FRuntimeSpatialConfig&) const = default;
 };
 struct FSpatialRequestProviders

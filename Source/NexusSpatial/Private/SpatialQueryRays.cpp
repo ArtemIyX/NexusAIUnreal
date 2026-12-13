@@ -127,7 +127,11 @@ void FSpatialQueryJobData::ResetPacket() noexcept
 ESpatialStatus FSpatialQueryJobData::PreparePacket() noexcept
 {
 	static_assert(FSpatialQueryLimits::MaxPacketCandidates * FSpatialQueryLimits::MaxRaysPerCandidate <= FSpatialLimits::MaxRays);
-	ResetPacket();
+	if (!bPacketBuilding)
+	{
+		ResetPacket();
+		bPacketBuilding = true;
+	}
 	while (Cursor < CandidateCount && PacketCount < Request.Definition.TopK && CouldRank(Candidates[Cursor]))
 	{
 		FSpatialQueryRayBlock& Block = Blocks[PacketCount];
@@ -148,6 +152,7 @@ ESpatialStatus FSpatialQueryJobData::PreparePacket() noexcept
 		++PacketCount;
 		++Cursor;
 	}
+	bPacketBuilding = false;
 	return ESpatialStatus::Ready;
 }
 

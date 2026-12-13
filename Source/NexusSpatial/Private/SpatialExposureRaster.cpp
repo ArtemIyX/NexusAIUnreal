@@ -168,6 +168,11 @@ FSpatialExposureRaster::FSpatialExposureRaster(FConstructionToken) noexcept
 {
 }
 
+std::size_t FSpatialExposureRaster::GetRetainedStorageBytes() const noexcept
+{
+	return RuntimeSupport::SharedAllocationSize<FSpatialExposureRaster>() + Cells.capacity() * sizeof(FSpatialExposureCell);
+}
+
 ESpatialStatus FSpatialExposureRaster::Build(const FSpatialRevision& Revision, const FSpatialExposureGrid& InGrid,
 	std::span<const FSpatialExposureCell> Input, FSpatialExposureLease& Out) noexcept
 {

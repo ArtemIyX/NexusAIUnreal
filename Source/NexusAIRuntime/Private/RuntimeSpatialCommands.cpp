@@ -38,6 +38,7 @@ ERuntimeStatus FRuntimeSpatialState::Execute(FInstanceState& State, FStageContex
 	for (std::size_t Index = 0; Index < Requests.size(); ++Index)
 	{
 		const auto& Request = Requests[Index];
+		if (Request.Schema == static_cast<std::uint32_t>(ESpatialQueryWireSchema::Command)) { ProcessQueryCommand(State, Context, Index); continue; }
 		auto& Storage = Replies[Index];
 		Storage = {};
 		auto& Reply = Storage.Value;
@@ -69,8 +70,8 @@ ERuntimeStatus FRuntimeSpatialState::Execute(FInstanceState& State, FStageContex
 		{
 			auto* Pin = FindPin(Source, Command.Pin);
 			if (!Pin) { Reply.Result.Status = ERuntimeStatus::StaleSpatialPin; continue; }
-			if (Command.Kind == ESpatialCommand::Release) { *Pin = {}; continue; }
-			const auto Bytes = Pin->Bytes();
+			if (Command.Kind == ESpatialCommand::Release) { ReleasePin(*Pin, Context.Tick()); continue; }
+			const auto Bytes = Pin->Query != NoSpatialSlot && Queries ? std::span<const std::byte>{Queries->Slots[Pin->Query].Artifact}.first(Queries->Slots[Pin->Query].ArtifactBytes) : Pin->Bytes();
 			if (Command.Offset > Bytes.size()) { Reply.Result.Status = ERuntimeStatus::InvalidConfiguration; continue; }
 			const auto Count = (std::min)({std::size_t(Command.Length), Bytes.size() - Command.Offset,
 				std::size_t(Request.ReplyCapacity) - SpatialWire::ReplyHeaderBytes});
@@ -102,11 +103,18 @@ ERuntimeStatus FRuntimeSpatialState::Execute(FInstanceState& State, FStageContex
 	Consume(Context.Tick());
 	Advance(Context.Tick());
 	AdmitCovers(Context.Tick());
+	if (Queries)
+	{
+		const auto& Budget = Queries->Config;
+		if (Queries->Work.PlanTick(Context.Tick(), {Budget.AdmissionsPerStep, Budget.NavigationSearchesPerStep, Budget.RaysPerStep, Budget.ProjectionsPerStep}) != Spatial::ESpatialStatus::Ready) { return ERuntimeStatus::SpatialFailure; }
+		Queries->Collect(Context.Tick());
+	}
 	DispatchWork(Context.Tick());
 	CountFrame(Context.Tick());
 	for (std::size_t Index = 0; Index < Requests.size(); ++Index)
 	{
 		const auto& Request = Requests[Index];
+		if (Request.Schema == static_cast<std::uint32_t>(ESpatialQueryWireSchema::Command)) { continue; }
 		auto& Reply = Replies[Index].Value;
 		if (Request.ReplyCapacity < SpatialWire::ReplyHeaderBytes)
 		{
@@ -135,6 +143,8 @@ ERuntimeStatus FRuntimeSpatialState::Execute(FInstanceState& State, FStageContex
 		const auto Completed = Context.CompleteRequest(Request.Key, static_cast<std::uint32_t>(ESpatialWireSchema::Reply), std::span{WireBytes}.first(Written));
 		if (Completed != ERuntimeStatus::Ready) { return Completed; }
 	}
+	const auto QueriesCompleted = CompleteQueryCommands(State, Context);
+	if (QueriesCompleted != ERuntimeStatus::Ready) { return QueriesCompleted; }
 	std::size_t Written = 0;
 	if (EncodeSpatialFrame(Frame, WireBytes, Written) != ERuntimeStatus::Ready) { return ERuntimeStatus::CapacityExceeded; }
 	if (bDispatchMismatch) { return ERuntimeStatus::SpatialFailure; }

@@ -1,8 +1,39 @@
 #include "Spatial/SpatialQueryDiagnostics.h"
 #include "SpatialQueryJobData.h"
+#include "Spatial/SpatialQueryDiagnosticsPublicationPool.h"
 
 namespace Nexus::Spatial
 {
+ESpatialStatus FSpatialQueryJobData::BeginPrepared(const FSpatialQueryRequest& Input, FSpatialQueryDiagnosticsPublicationPool* Pool) noexcept
+{
+	if (Stage != ESpatialQueryStage::Idle)
+	{
+		return ESpatialStatus::Capacity;
+	}
+	const auto Valid = ValidateInput(Input, false);
+	if (Valid != ESpatialStatus::Ready)
+	{
+		return Valid;
+	}
+	RuntimeSupport::TShared<FSpatialQueryDiagnostics> Capture;
+	if (Input.bCollectDiagnostics)
+	{
+		if (Pool == nullptr)
+		{
+			return ESpatialStatus::InvalidInput;
+		}
+		const auto Acquired = Pool->Acquire(Capture);
+		if (Acquired != ESpatialStatus::Ready)
+		{
+			return Acquired;
+		}
+	}
+	Initialize(Input, std::move(Capture));
+	Navigation = nullptr;
+	Physics = nullptr;
+	return ESpatialStatus::Pending;
+}
+
 std::size_t FSpatialQueryJobData::RecordCandidate(const FSpatialQueryKey& Key, const FSpatialNavLocation& Location) noexcept
 {
 	if (!Diagnostics || Diagnostics->CandidateCount == Diagnostics->Candidates.size())

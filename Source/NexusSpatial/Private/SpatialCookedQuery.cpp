@@ -1,5 +1,5 @@
 #include "Spatial/SpatialCookedQuery.h"
-#include "SpatialQueryWire.h"
+#include "Spatial/SpatialQueryDefinitionCodec.h"
 #include <algorithm>
 
 namespace Nexus::Spatial
@@ -12,13 +12,15 @@ FSpatialCookedQuery::FSpatialCookedQuery(FConstructionToken, const FSpatialQuery
 
 ESpatialStatus FSpatialCookedQuery::Cook(const FSpatialQueryDefinition& Input, FSpatialCookedQueryLease& Out) noexcept
 {
-	return Input.IsValid() ? Decode(FSpatialQueryWire::Encode(Input), Out) : ESpatialStatus::InvalidInput;
+	FSpatialQueryDefinitionValue Value;
+	const auto Status = FSpatialQueryDefinitionCodec::Cook(Input, Value);
+	return Status == ESpatialStatus::Ready ? Decode(Value.Bytes, Out) : Status;
 }
 
 ESpatialStatus FSpatialCookedQuery::Decode(std::span<const std::byte> Input, FSpatialCookedQueryLease& Out) noexcept
 {
-	FSpatialQueryDefinition Definition;
-	const ESpatialStatus Decoded = FSpatialQueryWire::Decode(Input, Definition);
+	FSpatialQueryDefinitionValue Value;
+	const ESpatialStatus Decoded = FSpatialQueryDefinitionCodec::Decode(Input, Value);
 	if (Decoded != ESpatialStatus::Ready)
 	{
 		return Decoded;
@@ -30,7 +32,7 @@ ESpatialStatus FSpatialCookedQuery::Decode(std::span<const std::byte> Input, FSp
 	FPayload Bytes;
 	std::ranges::copy(Input, Bytes.begin());
 	RuntimeSupport::TShared<FSpatialCookedQuery> Candidate =
-		RuntimeSupport::TryMakeShared<FSpatialCookedQuery>(FConstructionToken{}, Definition, Bytes, FSpatialQueryWire::ContentRevision(Bytes));
+		RuntimeSupport::TryMakeShared<FSpatialCookedQuery>(FConstructionToken{}, Value.Definition, Bytes, Value.Revision);
 	if (!Candidate)
 	{
 		return ESpatialStatus::AllocationFailure;

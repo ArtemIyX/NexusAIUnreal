@@ -25,9 +25,26 @@ public:
 		return std::span{Rays}.first(RayCount);
 	}
 	[[nodiscard]] std::size_t GetOmittedRays() const noexcept { return OmittedRays; }
+	[[nodiscard]] std::size_t GetPreparedStorageBytes() const noexcept { return sizeof(*this); }
 
 private:
 	friend class FSpatialQueryJobData;
+	friend class FSpatialQueryDiagnosticsPublicationPool;
+
+	void Reset() noexcept
+	{
+		for (auto& Candidate : Candidates)
+		{
+			Candidate = {};
+		}
+		for (auto& Ray : Rays)
+		{
+			Ray = {};
+		}
+		CandidateCount = 0;
+		RayCount = 0;
+		OmittedRays = 0;
+	}
 	std::array<FSpatialQueryCandidateDiagnostic, FSpatialQueryLimits::MaxCandidates> Candidates;
 	std::array<FSpatialQueryRayDiagnostic, MaxRecordedRays> Rays;
 	std::size_t CandidateCount = 0;

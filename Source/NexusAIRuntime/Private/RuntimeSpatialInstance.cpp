@@ -186,6 +186,15 @@ ERuntimeStatus FRuntimeInstance::BeginSpatialRecording(FRuntimeOwner Owner) noex
 		|| State->Config.Admission.TraceRecordsPerStream == 0 || Service.Config.MaxDispatchTraceRecords == 0
 		|| Service.CoverPool.HasNonUniqueAnchors() || Service.TerrainPool.HasNonUniqueAnchors()) { return ERuntimeStatus::InvalidTransition; }
 	for (const auto& Tile : Service.Tiles) { if (Tile.bUsed) { return ERuntimeStatus::InvalidTransition; } }
+	if (Service.Queries)
+	{
+		if (Service.Queries->Diagnostics.HasNonUniqueAnchors()) { return ERuntimeStatus::InvalidTransition; }
+		for (const auto& Query : Service.Queries->Slots) { if (Query.bUsed) { return ERuntimeStatus::InvalidTransition; } }
+	}
+	const auto QuerySeed = Service.Queries ? Service.Queries->NextIncarnation : State->NextSpatialQueryIncarnation;
+	if (QuerySeed == UINT64_MAX || State->NextSpatialTileIncarnation == UINT64_MAX || Service.NextPin == UINT64_MAX
+		|| Service.Setup.InitialProviderIncarnation == UINT64_MAX) { return ERuntimeStatus::GenerationExhausted; }
+	Service.Setup.InitialQueryIncarnation = QuerySeed;
 	Service.Setup.InitialTileIncarnation = State->NextSpatialTileIncarnation;
 	Service.Setup.InitialPinOrdinal = Service.NextPin;
 	Service.Setup.Config = State->Config;
@@ -199,9 +208,11 @@ ERuntimeStatus FRuntimeInstance::ReadSpatialReplaySetup(FRuntimeOwner Owner, FSp
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->Spatial) { return ERuntimeStatus::SpatialDisabled; }
 	if (Lifecycle != ERuntimeLifecycle::Stopped || State->Spatial->Mode != FRuntimeSpatialState::EMode::Recording) { return ERuntimeStatus::InvalidTransition; }
+	if (State->Spatial->bDispatchMismatch) { return ERuntimeStatus::InvalidReplay; }
 	FSpatialReplaySetup Candidate = State->Spatial->Setup;
 	Candidate.ManifestCount = State->Spatial->Catalog->PublishedCount();
 	Candidate.DispatchCount = State->Spatial->DispatchCount;
+	Candidate.ExposureManifestCount = State->Spatial->Queries ? State->Spatial->Queries->Exposures->PublishedCount() : 0;
 	Out = Candidate;
 	return ERuntimeStatus::Ready;
 }
@@ -247,7 +258,7 @@ ERuntimeStatus FRuntimeInstance::CopySpatialDispatch(FRuntimeOwner Owner, std::u
 	if (Index >= State->Spatial->DispatchCount) { return ERuntimeStatus::UnknownSpatialDispatch; }
 	const auto Record = State->Spatial->Dispatches[Index];
 	if (Bytes.size() < Record.Bytes) { return ERuntimeStatus::CapacityExceeded; }
-	std::copy_n(State->Spatial->DispatchBytes.begin() + std::size_t(Index) * 4096, Record.Bytes, Bytes.begin());
+	std::copy_n(State->Spatial->DispatchBytes.begin() + State->Spatial->DispatchOffsets[Index], Record.Bytes, Bytes.begin());
 	Out = Record; OutWritten = Record.Bytes;
 	return ERuntimeStatus::Ready;
 }

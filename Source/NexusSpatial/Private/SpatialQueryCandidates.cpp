@@ -97,62 +97,107 @@ ESpatialStatus FSpatialQueryJobData::CollectCover() noexcept
 	return ESpatialStatus::Ready;
 }
 
-ESpatialStatus FSpatialQueryJobData::CollectRing() noexcept
+void FSpatialQueryJobData::BuildRingProjections() noexcept
 {
 	constexpr double MinRadiusFraction = 0.5;
 	constexpr double MaxRadiusFraction = 0.9;
-	constexpr double ProjectionLimit = 2.0;
-	const FSpatialPoint& Origin = Request.Origin.Position;
-	for (std::size_t Index = 0; Index < FSpatialDirections::Planar.size(); ++Index)
+	const auto& Origin = Request.Origin.Position;
+	ProjectionCount = FSpatialDirections::Planar.size();
+	for (std::size_t Index = 0; Index < ProjectionCount; ++Index)
 	{
-		++Stats.Generated;
-		const FSpatialPoint& Direction = FSpatialDirections::Planar[Index];
+		const auto& Direction = FSpatialDirections::Planar[Index];
 		const double DistanceFromOrigin = (Index % 2 == 0 ? MinRadiusFraction : MaxRadiusFraction) * Request.Definition.Radius;
 		const FSpatialPoint Desired{Origin.X + Direction.X * DistanceFromOrigin,
 			Origin.Y + Direction.Y * DistanceFromOrigin, Origin.Z};
-		FSpatialQueryCandidate Candidate;
-		Candidate.Row.Key = {ESpatialQuerySource::NavRing, {0, static_cast<std::uint32_t>(Index)}};
-		Candidate.Diagnostic = RecordCandidate(Candidate.Row.Key, {Desired, 0});
+		ProjectionCandidates[Index] = {};
+		ProjectionCandidates[Index].Row.Key = {ESpatialQuerySource::NavRing, {0, static_cast<std::uint32_t>(Index)}};
+		ProjectionCandidates[Index].Row.Location.Position = Desired;
+	}
+}
+ESpatialStatus FSpatialQueryJobData::CollectRing() noexcept
+{
+	BuildRingProjections();
+	for (auto Candidate : std::span{ProjectionCandidates}.first(ProjectionCount))
+	{
+		++Stats.Generated;
+		Candidate.Diagnostic = RecordCandidate(Candidate.Row.Key, Candidate.Row.Location);
+		const FSpatialProjection Projection{Candidate.Row.Location.Position, 2.0};
 		FSpatialNavLocation Location;
 		++Stats.Projections;
-		const ESpatialStatus Status = Navigation->Project(Request.Revision, {Desired, ProjectionLimit}, Location);
-		if (Status == ESpatialStatus::Empty)
-		{
-			RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::ProjectionRejected);
-			continue;
-		}
-		if (Status != ESpatialStatus::Ready)
-		{
-			return Status == ESpatialStatus::Pending ? ESpatialStatus::Failed : Status;
-		}
-		if (Location.Polygon == 0 || !IsPositionValid(Location.Position))
-		{
-			return ESpatialStatus::Failed;
-		}
-		Candidate.Row.Location = Location;
-		RecordNavigation(Candidate);
-		if (Distance(Desired, Location.Position) > ProjectionLimit)
-		{
-			RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::ProjectionRejected);
-			continue;
-		}
-		bool bIsDuplicate = false;
-		for (const FSpatialQueryCandidate& Existing : std::span{Candidates}.first(CandidateCount))
-		{
-			bIsDuplicate |= Existing.Row.Location.Polygon == Location.Polygon && Existing.Row.Location.Position == Location.Position;
-		}
-		if (bIsDuplicate)
-		{
-			RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::DuplicatePosition);
-			continue;
-		}
-		const ESpatialStatus Added = Append(Candidate);
-		if (Added != ESpatialStatus::Ready)
-		{
-			return Added;
-		}
+		auto Status = Navigation->Project(Request.Revision, Projection, Location);
+		if (Status == ESpatialStatus::Pending) { Status = ESpatialStatus::Failed; }
+		Status = AcceptRingProjection(Candidate, Projection, Status, Location);
+		if (Status != ESpatialStatus::Ready) { return Status; }
 	}
 	return ESpatialStatus::Ready;
+}
+ESpatialStatus FSpatialQueryJobData::AcceptRingProjection(FSpatialQueryCandidate Candidate, const FSpatialProjection& Projection,
+	ESpatialStatus Status, const FSpatialNavLocation& Location) noexcept
+{
+	if (Status == ESpatialStatus::Empty)
+	{
+		RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::ProjectionRejected);
+		return ESpatialStatus::Ready;
+	}
+	if (Status != ESpatialStatus::Ready) { return Status; }
+	if (Location.Polygon == 0 || !IsPositionValid(Location.Position)) { return ESpatialStatus::Failed; }
+	Candidate.Row.Location = Location;
+	RecordNavigation(Candidate);
+	if (Distance(Projection.Position, Location.Position) > Projection.MaxDistance)
+	{
+		RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::ProjectionRejected);
+		return ESpatialStatus::Ready;
+	}
+	for (const auto& Existing : std::span{Candidates}.first(CandidateCount))
+	{
+		if (Existing.Row.Location.Polygon == Location.Polygon && Existing.Row.Location.Position == Location.Position)
+		{
+			RecordDisposition(Candidate.Diagnostic, ESpatialQueryDisposition::DuplicatePosition);
+			return ESpatialStatus::Ready;
+		}
+	}
+	return Append(Candidate);
+}
+
+ESpatialStatus FSpatialQueryJobData::BeginAsyncGenerate() noexcept
+{
+	if (Request.Overwatch) { BuildOverwatchProjections(); }
+	else if (Request.Cover) { return Generate(); }
+	else { BuildRingProjections(); }
+	ProjectionCursor = 0;
+	bProjectionPrepared = false;
+	if (ProjectionCount == 0) { return ESpatialStatus::Empty; }
+	(void)PrepareAsyncProjection();
+	return ESpatialStatus::Pending;
+}
+FSpatialProjection FSpatialQueryJobData::PrepareAsyncProjection() noexcept
+{
+	auto& Candidate = ProjectionCandidates[ProjectionCursor];
+	if (!bProjectionPrepared)
+	{
+		++Stats.Generated;
+		Candidate.Diagnostic = RecordCandidate(Candidate.Row.Key, Candidate.Row.Location);
+		bProjectionPrepared = true;
+	}
+	return {Candidate.Row.Location.Position, Request.Overwatch ? Request.Overwatch->Definition.ProjectionDistance : 2.0};
+}
+ESpatialStatus FSpatialQueryJobData::AcceptAsyncProjection(ESpatialStatus Status, const FSpatialNavLocation& Location) noexcept
+{
+	const auto Projection = PrepareAsyncProjection();
+	const auto Candidate = ProjectionCandidates[ProjectionCursor];
+	const auto Accepted = Request.Overwatch ? AcceptOverwatchProjection(Candidate, Projection, Status, Location)
+		: AcceptRingProjection(Candidate, Projection, Status, Location);
+	if (Accepted != ESpatialStatus::Ready) { return Accepted; }
+	++ProjectionCursor;
+	bProjectionPrepared = false;
+	if (ProjectionCursor != ProjectionCount)
+	{
+		(void)PrepareAsyncProjection();
+		return ESpatialStatus::Pending;
+	}
+	if (CandidateCount == 0) { return ESpatialStatus::Empty; }
+	Stage = ESpatialQueryStage::Navigation;
+	return ESpatialStatus::Pending;
 }
 
 ESpatialStatus FSpatialQueryJobData::Append(const FSpatialQueryCandidate& Candidate) noexcept

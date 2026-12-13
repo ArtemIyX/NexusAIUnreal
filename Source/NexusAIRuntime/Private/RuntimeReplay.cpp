@@ -25,7 +25,7 @@ FSnapshotConfig SnapshotConfig(const FRuntimeAdmissionConfig& Config) noexcept
 	Result.MaxReservedBytes = std::numeric_limits<std::size_t>::max();
 	return Result;
 }
-bool Equal(std::span<const std::byte> Left, std::span<const std::byte> Right) noexcept
+bool ReplayBytesEqual(std::span<const std::byte> Left, std::span<const std::byte> Right) noexcept
 {
 	return Left.size() == Right.size() && std::equal(Left.begin(), Left.end(), Right.begin());
 }
@@ -364,9 +364,9 @@ void FAdmissionReplayState::Verify(FRuntimeAdmissionState& Admission, std::uint6
 			if (Entry.bCompleted || R.TerminalOrdinal != Ordinal || R.IntakeTick != Reply.Completion.IntakeTick
 				|| R.StageAdmissionTick != Reply.Completion.StageAdmissionTick || R.CompletionTick != Reply.Completion.CompletionTick
 				|| R.Outcome != Reply.Completion.Outcome || R.ReplySchema != Reply.Completion.Schema
-				|| !Equal(Part(Index, 2), Reply.GetPayload()) || R.bReplySnapshot != Reply.Snapshot.IsValid()
+				|| !ReplayBytesEqual(Part(Index, 2), Reply.GetPayload()) || R.bReplySnapshot != Reply.Snapshot.IsValid()
 				|| (R.bReplySnapshot && (R.ReplySnapshotSchema != Reply.Snapshot.GetSchema() || R.ReplySnapshotRevision != Reply.Snapshot.GetKey().Revision
-					|| !Equal(Part(Index, 3), Reply.Snapshot.GetBytes()))))
+					|| !ReplayBytesEqual(Part(Index, 3), Reply.Snapshot.GetBytes()))))
 			{
 				++Admission.Observation.ReplayMismatches;
 			}

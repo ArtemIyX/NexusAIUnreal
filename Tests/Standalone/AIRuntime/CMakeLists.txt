@@ -21,6 +21,10 @@ add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${ru
     "${runtime}/Private/RuntimeSpatialProviderCodec.cpp" "${runtime}/Private/RuntimeSpatialProviders.cpp"
     "${runtime}/Private/RuntimeSpatialCommands.cpp" "${runtime}/Private/RuntimeSpatialInstance.cpp"
     "${runtime}/Private/RuntimeSpatialReplay.cpp" "${runtime}/Private/RuntimeSpatialSourceCatalogState.cpp"
+    "${runtime}/Private/RuntimeSpatialQueryProtocol.cpp" "${runtime}/Private/RuntimeSpatialQueryProviderCodec.cpp"
+    "${runtime}/Private/RuntimeSpatialQueryProviders.cpp" "${runtime}/Private/RuntimeSpatialQueryCommands.cpp"
+    "${runtime}/Private/RuntimeSpatialQueryState.cpp" "${runtime}/Private/RuntimeSpatialQueryInstance.cpp"
+    "${runtime}/Private/RuntimeSpatialQueryArtifact.cpp" "${runtime}/Private/RuntimeSpatialExposureCatalogState.cpp"
     "${runtime}/Private/RuntimeUtilityCommands.cpp" "${runtime}/Private/RuntimeUtilityCapture.cpp"
     "${runtime}/Private/UtilityClientSession.cpp" "${runtime}/Private/UtilityClientCommands.cpp"
     "${runtime}/Private/UtilityClientReplies.cpp" "${runtime}/Private/UtilityClientCapture.cpp"
@@ -44,6 +48,17 @@ nexus_link_runtime_support(NexusAIRuntime PUBLIC)
 nexus_compile_without_exceptions(NexusAIRuntime)
 
 if(BUILD_TESTING)
+    add_executable(RuntimeSpatialQueryTest RuntimeSpatialQueryTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeSpatialQueryTest PRIVATE NexusAIRuntime Threads::Threads)
+    nexus_link_scheduler(RuntimeSpatialQueryTest PRIVATE)
+    target_include_directories(RuntimeSpatialQueryTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeSpatialQueryTest)
+    foreach(query_case budgets faults lifetime acceptance modes replay fairness visibility closed overwatch preflight seed hot)
+        add_test(NAME RuntimeSpatialQuery_${query_case} COMMAND RuntimeSpatialQueryTest ${query_case})
+        set_tests_properties(RuntimeSpatialQuery_${query_case} PROPERTIES TIMEOUT 30)
+    endforeach()
+    include(RuntimeSpatialQueryProtocolTests.cmake)
+    include(RuntimeSpatialQueryWorkerTests.cmake)
     include(RuntimeSpatialProtocolTests.cmake)
     include(RuntimeSpatialAdmission.cmake)
     add_executable(RuntimeSpatialTest RuntimeSpatialTest.cpp ../AITransport/TransportAllocationProbe.cpp)

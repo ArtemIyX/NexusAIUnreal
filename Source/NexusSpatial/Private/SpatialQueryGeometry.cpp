@@ -60,8 +60,27 @@ ESpatialStatus FSpatialQueryJobData::AddPeek(const FSpatialQueryCandidate& Candi
 		const FSpatialPoint Desired{Base.X + Candidate.Normal.Y * Offset,
 			Base.Y - Candidate.Normal.X * Offset, Base.Z};
 		FSpatialNavLocation Destination;
-		++Stats.Projections;
-		const ESpatialStatus Status = Navigation->Project(Request.Revision, {Desired, FGeometry::PeekProjection}, Destination);
+		ESpatialStatus Status;
+		if (Navigation)
+		{
+			++Stats.Projections;
+			Status = Navigation->Project(Request.Revision, {Desired, FGeometry::PeekProjection}, Destination);
+		}
+		else
+		{
+			const std::size_t Side = Pose == ESpatialQueryPose::PeekLeft ? 0 : 1;
+			const auto& Cached = PeekResults[BuildingCandidate][Side];
+			if (!Cached.bKnown)
+			{
+				PeekCandidate = BuildingCandidate;
+				PeekSide = Side;
+				PeekProjection = {Desired, FGeometry::PeekProjection};
+				bNeedsPeek = true;
+				return ESpatialStatus::Pending;
+			}
+			Destination = Cached.Location;
+			Status = Cached.Status;
+		}
 		if (Status != ESpatialStatus::Ready)
 		{
 			return Status == ESpatialStatus::Pending ? ESpatialStatus::Failed : Status;
@@ -101,6 +120,7 @@ ESpatialStatus FSpatialQueryJobData::AddPeek(const FSpatialQueryCandidate& Candi
 ESpatialStatus FSpatialQueryJobData::BuildBlock(std::size_t CandidateIndex, FSpatialQueryRayBlock& Block) noexcept
 {
 	using FGeometry = FSpatialQueryGeometry;
+	BuildingCandidate = CandidateIndex;
 	const FSpatialQueryCandidate& Candidate = Candidates[CandidateIndex];
 	const FSpatialPoint& Base = Candidate.Row.Location.Position;
 	const bool bIsFiring = Request.Definition.Kind == ESpatialQueryKind::FindFiringPosition;

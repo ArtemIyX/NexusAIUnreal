@@ -20,14 +20,21 @@ Spatial::FSpatialCoverSettings CoverSettings(const FRuntimeSpatialConfig& Config
 	return {Config.CoverSpacing, Config.CoverStandOff, Config.CoverMergeDistance, Config.CoverCellSize, Materials};
 }
 }
-bool ValidSpatialProvider(const FProviderDescriptor& Descriptor, std::uint32_t QueueSlots, std::uint32_t Credits) noexcept
+FProviderLedgerConfig EffectiveSpatialProviderConfig(const FRuntimeSpatialConfig& Config) noexcept
 {
-	constexpr auto Capabilities = Spatial::ToMask(Spatial::ESpatialProviderCapability::Projection) | Spatial::ToMask(Spatial::ESpatialProviderCapability::SolidRays);
+	auto Result = Config.Providers;
+	if (Config.Queries.bEnabled && Config.Queries.MaxQueries != 0) { Result.MaxResultBytes = (std::max)(Result.MaxResultBytes, static_cast<std::uint32_t>(SpatialQueryMaxResultBytes)); }
+	return Result;
+}
+bool ValidSpatialProvider(const FProviderDescriptor& Descriptor, std::uint32_t QueueSlots, std::uint32_t Credits, bool bLarge) noexcept
+{
+	const auto Capabilities = Spatial::ToMask(Spatial::ESpatialProviderCapability::Projection) | Spatial::ToMask(Spatial::ESpatialProviderCapability::SolidRays)
+		| (bLarge ? Spatial::ToMask(Spatial::ESpatialProviderCapability::Reachability) : 0);
 	return QueueSlots >= Credits && Descriptor.Id != 0 && Descriptor.Mode == EProviderMode::ExternalAsync
 		&& Descriptor.Units == EProviderUnits::Metres && Descriptor.Capabilities != 0 && (Descriptor.Capabilities & ~Capabilities) == 0
 		&& Descriptor.Peer.Source != 0 && Descriptor.Peer.Generation != 0 && Descriptor.Peer.Connection != 0
-		&& Descriptor.RequestSchema == static_cast<std::uint32_t>(ESpatialWireSchema::ProviderRequest)
-		&& Descriptor.ResultSchema == static_cast<std::uint32_t>(ESpatialWireSchema::ProviderResult)
+		&& Descriptor.RequestSchema == (bLarge ? static_cast<std::uint32_t>(ESpatialQueryWireSchema::ProviderRequest) : static_cast<std::uint32_t>(ESpatialWireSchema::ProviderRequest))
+		&& Descriptor.ResultSchema == (bLarge ? static_cast<std::uint32_t>(ESpatialQueryWireSchema::ProviderResult) : static_cast<std::uint32_t>(ESpatialWireSchema::ProviderResult))
 		&& Descriptor.MaxInFlight != 0 && Descriptor.MaxInFlight <= Credits;
 }
 FRuntimeSpatialState::~FRuntimeSpatialState() noexcept
@@ -54,11 +61,14 @@ ERuntimeStatus FRuntimeSpatialState::Measure(const FRuntimeConfig& Runtime, std:
 	Spatial::FSpatialTerrainPoolPreparation Terrain;
 	FSpatialSourceCatalogCapacity Sources;
 	FProviderCapacity Providers;
+	std::uint64_t QueryBytes = 0;
+	const auto QueryReady = FRuntimeSpatialQueryState::Measure(Runtime, Budget, QueryBytes);
+	if (QueryReady != ERuntimeStatus::Ready) { return QueryReady; }
 	if (Spatial::FSpatialCoverWork::Measure(CoverSettings(Config, std::span{Materials}.first(Config.MaterialCount)), Work) != Spatial::ESpatialStatus::Ready
 		|| Spatial::FSpatialCoverPublicationPool::Measure({Config.CoverPublicationSlots, static_cast<std::size_t>(Config.MaxReservedBytes)}, Cover) != Spatial::ESpatialStatus::Ready
 		|| Spatial::FSpatialTerrainPublicationPool::Measure({Config.TerrainPublicationSlots, Config.MaxTerrainCells, static_cast<std::size_t>(Config.MaxReservedBytes)}, Terrain) != Spatial::ESpatialStatus::Ready
 		|| FSpatialSourceCatalogState::Measure(Config.Sources, Sources) != ESpatialSourcePublicationStatus::Ready
-		|| FProviderLedger::Measure(Config.Providers, Providers) != EProviderStatus::Ready) { return ERuntimeStatus::InvalidConfiguration; }
+		|| FProviderLedger::Measure(EffectiveSpatialProviderConfig(Config), Providers) != EProviderStatus::Ready) { return ERuntimeStatus::InvalidConfiguration; }
 	const auto Limit = (std::min)({Budget, Config.MaxReservedBytes, static_cast<std::uint64_t>(std::numeric_limits<std::ptrdiff_t>::max())});
 	std::uint64_t Bytes = 0;
 	const auto Add = [&](std::uint64_t Count, std::uint64_t Size) -> bool
@@ -74,8 +84,10 @@ ERuntimeStatus FRuntimeSpatialState::Measure(const FRuntimeConfig& Runtime, std:
 		|| !Add(Config.MaxProviderLinks, sizeof(FRuntimeSpatialLink))
 		|| !Add(std::uint64_t(Config.MaxProviderLinks) * Config.LogicalCreditsPerLink, sizeof(FRuntimeSpatialCredit))
 		|| !Add(Config.MaxPins, sizeof(FRuntimeSpatialPin)) || !Add(Replies, sizeof(FRuntimeSpatialReply))
-		|| !Add(Config.Sources.MaxRevisions, sizeof(FSpatialSourceVisibility))
-		|| !Add(Config.MaxDispatchTraceRecords, 2 * (sizeof(FSpatialDispatchRecord) + 4096))
+		|| !Add(std::uint64_t(Config.Sources.MaxRevisions) + (QueryBytes != 0 ? Config.Queries.Exposures.MaxPublications : 0), sizeof(FSpatialSourceVisibility))
+		|| !Add(Config.MaxDispatchTraceRecords, 2 * (sizeof(FSpatialDispatchRecord) + sizeof(std::uint32_t)))
+		|| !Add(2, QueryBytes != 0 ? Config.Queries.DispatchTraceBytes : std::uint64_t(Config.MaxDispatchTraceRecords) * 4096)
+		|| !Add(1, QueryBytes)
 		|| !Add(1, Cover.ReservedBytes - sizeof(Spatial::FSpatialCoverPublicationPool))
 		|| !Add(1, Terrain.ReservedBytes - sizeof(Spatial::FSpatialTerrainPublicationPool))
 		|| !Add(1, Sources.ReservedBytes) || !Add(1, Providers.ReservedBytes)) { return ERuntimeStatus::CapacityExceeded; }
@@ -85,14 +97,17 @@ ERuntimeStatus FRuntimeSpatialState::Measure(const FRuntimeConfig& Runtime, std:
 ERuntimeStatus FRuntimeSpatialState::Prepare(const FRuntimeConfig& Runtime, std::uint64_t ProviderSeed) noexcept
 {
 	Config = Runtime.Spatial;
+	const bool QueriesEnabled = Config.Queries.bEnabled && Config.Queries.MaxQueries != 0;
+	const auto TraceBytes = QueriesEnabled ? std::size_t(Config.Queries.DispatchTraceBytes) : std::size_t(Config.MaxDispatchTraceRecords) * 4096;
 	for (std::size_t Index = 0; Index < Config.MaterialCount; ++Index) { Materials[Index] = {Config.Materials[Index].Material, Config.Materials[Index].Protection}; }
 	const auto Settings = CoverSettings(Config, std::span{Materials}.first(Config.MaterialCount));
 	if (!Tiles.TryResize(Config.MaxTiles) || !Links.TryResize(Config.MaxProviderLinks)
 		|| !Credits.TryResize(std::size_t(Config.MaxProviderLinks) * Config.LogicalCreditsPerLink)
 		|| !Pins.TryResize(Config.MaxPins) || !Replies.TryResize(std::size_t(Runtime.Admission.MaxStreams) * Runtime.Admission.MaxPendingPerStream)
-		|| !Visibility.TryResize(Config.Sources.MaxRevisions)
-		|| !Dispatches.TryResize(Config.MaxDispatchTraceRecords) || !DispatchBytes.TryResize(std::size_t(Config.MaxDispatchTraceRecords) * 4096)
-		|| !ExpectedDispatches.TryResize(Config.MaxDispatchTraceRecords) || !ExpectedBytes.TryResize(std::size_t(Config.MaxDispatchTraceRecords) * 4096))
+		|| !Visibility.TryResize(std::size_t(Config.Sources.MaxRevisions) + (QueriesEnabled ? Config.Queries.Exposures.MaxPublications : 0))
+		|| !Dispatches.TryResize(Config.MaxDispatchTraceRecords) || !DispatchBytes.TryResize(TraceBytes)
+		|| !ExpectedDispatches.TryResize(Config.MaxDispatchTraceRecords) || !ExpectedBytes.TryResize(TraceBytes)
+		|| !DispatchOffsets.TryResize(Config.MaxDispatchTraceRecords) || !ExpectedOffsets.TryResize(Config.MaxDispatchTraceRecords))
 	{
 		return ERuntimeStatus::AllocationFailure;
 	}
@@ -105,12 +120,18 @@ ERuntimeStatus FRuntimeSpatialState::Prepare(const FRuntimeConfig& Runtime, std:
 	const auto Cover = CoverPool.Prepare({Config.CoverPublicationSlots, static_cast<std::size_t>(Config.MaxReservedBytes)});
 	const auto Terrain = TerrainPool.Prepare({Config.TerrainPublicationSlots, Config.MaxTerrainCells, static_cast<std::size_t>(Config.MaxReservedBytes)});
 	const auto Source = FSpatialSourceCatalogState::Prepare(Config.Sources, Catalog);
-	const auto Provider = Ledger.Prepare(Config.Providers, ProviderSeed);
+	const auto Provider = Ledger.Prepare(EffectiveSpatialProviderConfig(Config), ProviderSeed);
 	if (Cover != Spatial::ESpatialStatus::Ready || Terrain != Spatial::ESpatialStatus::Ready || Source != ESpatialSourcePublicationStatus::Ready || Provider != EProviderStatus::Ready)
 	{
 		return Cover == Spatial::ESpatialStatus::AllocationFailure || Terrain == Spatial::ESpatialStatus::AllocationFailure
 			|| Source == ESpatialSourcePublicationStatus::AllocationFailure || Provider == EProviderStatus::AllocationFailure
 			? ERuntimeStatus::AllocationFailure : ERuntimeStatus::InvalidConfiguration;
+	}
+	if (QueriesEnabled)
+	{
+		Queries = RuntimeSupport::TryMakeUnique<FRuntimeSpatialQueryState>();
+		if (!Queries) { return ERuntimeStatus::AllocationFailure; }
+		const auto Ready = Queries->Prepare(Runtime); if (Ready != ERuntimeStatus::Ready) { return Ready; }
 	}
 	Setup.Config = Runtime;
 	Setup.InitialProviderIncarnation = ProviderSeed;
@@ -118,7 +139,7 @@ ERuntimeStatus FRuntimeSpatialState::Prepare(const FRuntimeConfig& Runtime, std:
 }
 bool FRuntimeSpatialState::HasExternalReferences() const noexcept
 {
-	return !Catalog.IsUnique() || CoverPool.HasNonUniqueAnchors() || TerrainPool.HasNonUniqueAnchors();
+	return !Catalog.IsUnique() || CoverPool.HasNonUniqueAnchors() || TerrainPool.HasNonUniqueAnchors() || (Queries && Queries->HasExternalReferences());
 }
 std::uint32_t FRuntimeSpatialState::Find(FSpatialTileHandle Handle, const FInstanceState& State) const noexcept
 {
@@ -159,6 +180,12 @@ FSpatialServiceResult FRuntimeSpatialState::Register(FInstanceState& State, FSpa
 	}
 	if (Free == NoSpatialSlot) { return Failure(Spatial::ESpatialStatus::Capacity, EProviderStatus::Full); }
 	if (State.NextSpatialTileIncarnation == UINT64_MAX) { return {ERuntimeStatus::GenerationExhausted}; }
+	if (Queries)
+	{
+		const auto Ready = Queries->Work.CanSetTileRevision(Definition.InitialRevision.Key, &Definition.InitialRevision);
+		if (Ready != Spatial::ESpatialStatus::Ready) { return Failure(Ready); }
+		static_cast<void>(Queries->Work.SetTileRevision(Definition.InitialRevision.Key, &Definition.InitialRevision));
+	}
 	auto& Tile = Tiles[Free];
 	Tile.Observation = {};
 	Tile.bUsed = true;
@@ -186,6 +213,12 @@ FSpatialServiceResult FRuntimeSpatialState::Request(std::uint32_t Index, const S
 	{
 		return Failure(Spatial::ESpatialStatus::InvalidInput);
 	}
+	if (Queries)
+	{
+		const auto Ready = Queries->Work.CanSetTileRevision(Revision.Key, &Revision);
+		if (Ready != Spatial::ESpatialStatus::Ready) { return Failure(Ready); }
+		static_cast<void>(Queries->Work.SetTileRevision(Revision.Key, &Revision));
+	}
 	CancelTile(Index, Tick);
 	Tile.Observation.Requested = Revision;
 	Tile.Observation.Providers = Providers;
@@ -197,6 +230,7 @@ FSpatialServiceResult FRuntimeSpatialState::Request(std::uint32_t Index, const S
 void FRuntimeSpatialState::Retire(std::uint32_t Index, std::uint64_t Tick) noexcept
 {
 	auto& Tile = Tiles[Index];
+	if (Queries) { static_cast<void>(Queries->Work.SetTileRevision(Tile.Observation.Key, nullptr)); }
 	CancelTile(Index, Tick);
 	for (auto& Pin : Pins) { if (Pin.Ordinal != 0 && Pin.Tile == Tile.Observation.Key && Pin.Incarnation == Tile.Observation.Incarnation) { Pin = {}; } }
 	Tile.Cover.reset(); Tile.Terrain.reset(); Tile.WorkSource = {};
@@ -223,16 +257,16 @@ void FRuntimeSpatialState::CaptureCatalog(std::uint64_t Tick) noexcept
 	{
 		while (ReplayVisibility < VisibilityCount && Visibility[ReplayVisibility].Tick <= Tick)
 		{
-			VisiblePrefix = Visibility[ReplayVisibility++].PublishedPrefix;
+			const auto& Value = Visibility[ReplayVisibility++]; VisiblePrefix = Value.PublishedPrefix;
+			if (Queries) { Queries->VisibleExposurePrefix = Value.PublishedExposurePrefix; }
 		}
 		return;
 	}
 	const auto Published = Catalog->PublishedCount();
-	if (Published != VisiblePrefix && Mode == EMode::Recording && VisibilityCount < Visibility.size())
-	{
-		Visibility[VisibilityCount++] = {Tick, Published};
-	}
-	VisiblePrefix = Published;
+	const auto Exposures = Queries ? Queries->Exposures->PublishedCount() : 0;
+	const bool Changed = Published != VisiblePrefix || (Queries && Exposures != Queries->VisibleExposurePrefix);
+	if (Changed && Mode == EMode::Recording && VisibilityCount < Visibility.size()) { Visibility[VisibilityCount++] = {Tick, Published, Exposures}; }
+	VisiblePrefix = Published; if (Queries) { Queries->VisibleExposurePrefix = Exposures; }
 }
 void FRuntimeSpatialState::AdmitCovers(std::uint64_t Tick) noexcept
 {
@@ -320,6 +354,7 @@ void FRuntimeSpatialState::Stop(std::uint64_t Tick) noexcept
 {
 	if (bStopped) { return; }
 	if (Catalog) { Catalog->Close(); }
+	if (Queries) { Queries->Stop(Tick); }
 	if (Mode == EMode::Replay && DispatchCount != ExpectedCount) { bDispatchMismatch = true; ++Frame.DispatchFailures; }
 	for (std::uint32_t Index = 0; Index < Tiles.size(); ++Index) { if (Tiles[Index].bUsed) { Retire(Index, Tick); } }
 	Ledger.Stop();
@@ -329,7 +364,7 @@ void FRuntimeSpatialState::Stop(std::uint64_t Tick) noexcept
 		Credit = {};
 	}
 	for (auto& Pin : Pins) { Pin = {}; }
-	for (auto& Link : Links) { Link.Outbound = {}; Link.bActive = false; Link.bClosed = true; }
+	for (auto& Link : Links) { Link.Outbound = {}; Link.LargeOutbound = {}; Link.bActive = false; Link.bClosed = true; }
 	bStopped = true;
 }
 void FRuntimeSpatialState::CountFrame(std::uint64_t Tick) noexcept

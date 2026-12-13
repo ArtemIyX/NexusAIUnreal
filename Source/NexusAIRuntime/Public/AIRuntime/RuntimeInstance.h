@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AIRuntime/RuntimeApi.h"
+#include "AITransport/OwnedMessageLane.h"
 #include "AIRuntime/RuntimeConfig.h"
 #include "AIRuntime/RuntimeSpatialReplay.h"
 #include "AIRuntime/RuntimeUtilityReplay.h"
@@ -89,17 +90,28 @@ public:
 		AITransport::FProducerPort&& Outbound, FSpatialProviderHandle& Out) noexcept;
 	[[nodiscard]] FSpatialServiceResult ActivateSpatialProvider(FRuntimeOwner Owner, FSpatialProviderHandle Handle, bool bActivate, bool bReplace = false) noexcept;
 	[[nodiscard]] ERuntimeStatus AcquireSpatialSourcePublisher(FRuntimeOwner Owner, FSpatialSourcePublisher& Out) noexcept;
+	// Keep the caller-owned lane controller open until detach or Stop. Failed publication invalidates recording export.
+	[[nodiscard]] FSpatialServiceResult AttachSpatialQueryProvider(FRuntimeOwner Owner, FProviderDescriptor Descriptor,
+		AITransport::FOwnedMessageProducer&& Outbound, FSpatialProviderHandle& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus AcquireSpatialExposurePublisher(FRuntimeOwner Owner, FSpatialExposurePublisher& Out) noexcept;
+	[[nodiscard]] FSpatialServiceResult SubmitSpatialQuery(FRuntimeOwner Owner, const FSpatialRuntimeQueryRequest& Request, FSpatialQueryHandle& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus ReadSpatialQuery(FRuntimeOwner Owner, FSpatialQueryHandle Handle, FSpatialQueryObservation& Out) const noexcept;
+	[[nodiscard]] FSpatialServiceResult PollSpatialQuery(FRuntimeOwner Owner, FSpatialQueryHandle Handle, FSpatialRuntimeQueryResult& Out) const noexcept;
+	[[nodiscard]] FSpatialServiceResult CancelSpatialQuery(FRuntimeOwner Owner, FSpatialQueryHandle Handle) noexcept;
+	[[nodiscard]] FSpatialServiceResult ReleaseSpatialQuery(FRuntimeOwner Owner, FSpatialQueryHandle Handle) noexcept;
 	[[nodiscard]] ERuntimeStatus BeginSpatialRecording(FRuntimeOwner Owner) noexcept;
 	[[nodiscard]] ERuntimeStatus ReadSpatialReplaySetup(FRuntimeOwner Owner, FSpatialReplaySetup& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopySpatialSourceRevision(FRuntimeOwner Owner, std::uint32_t Index,
 		std::span<std::byte> Bytes, FSpatialSourceKey& OutKey, std::size_t& OutWritten) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopySpatialExposureRevision(FRuntimeOwner Owner, std::uint32_t Index,
+		std::span<std::byte> Bytes, FSpatialExposureKey& OutKey, std::size_t& OutWritten, std::uint32_t* OutStorageOrdinal = nullptr) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopySpatialSourceVisibility(FRuntimeOwner Owner, std::span<FSpatialSourceVisibility> Values, std::size_t& OutCount) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopySpatialDispatch(FRuntimeOwner Owner, std::uint32_t Index, std::span<std::byte> Bytes,
 		FSpatialDispatchRecord& Out, std::size_t& OutWritten) const noexcept;
 	[[nodiscard]] ERuntimeStatus PrepareSpatialReplay(FRuntimeOwner Owner, const FSpatialReplaySetup& Setup,
 		std::span<const FSpatialReplaySource> Manifest, std::span<const FSpatialSourceVisibility> Visibility,
 		std::span<const FSpatialReplayDispatch> Dispatches, std::span<const FAdmissionReplayRecord> Records,
-		std::span<const FAdmissionControlRecord> Controls = {}) noexcept;
+		std::span<const FAdmissionControlRecord> Controls = {}, std::span<const FSpatialReplayExposure> Exposures = {}) noexcept;
 
 	// Manual paused control transfer only. Caller relinquishes all raw control aliases on success.
 	// Owned transport shuts down permanently at Stop; restart requires fresh Prepare. Legacy unowned restart is unchanged.
@@ -141,6 +153,7 @@ private:
 	std::uint64_t SavedNextSpatialTileIncarnation = 1;
 	std::uint64_t SavedNextSpatialProviderIncarnation = 1;
 	std::uint64_t SavedNextSpatialPinOrdinal = 1;
+	std::uint64_t SavedNextSpatialQueryIncarnation = 1;
 	ERuntimeLifecycle Lifecycle = ERuntimeLifecycle::Unprepared;
 	std::atomic_uint64_t HostClaimEpoch{0};
 	mutable std::atomic_flag Operation = ATOMIC_FLAG_INIT;

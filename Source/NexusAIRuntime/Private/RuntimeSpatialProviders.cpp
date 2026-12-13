@@ -80,6 +80,18 @@ FSpatialServiceResult FRuntimeSpatialState::Activate(std::uint32_t Index, bool b
 	const auto Status = bActive ? (Link.bActive ? Ledger.Replace(Link.Binding, Link.Descriptor, {}, Candidate)
 		: Ledger.Bind(Link.Descriptor, {}, Candidate)) : Link.bActive ? Ledger.RemoveBinding(Link.Binding) : EProviderStatus::Ready;
 	if (Status != EProviderStatus::Ready) { return {ERuntimeStatus::SpatialFailure, Domain(Status), Status}; }
+	if (Queries)
+	{
+		for (std::uint32_t QueryIndex = 0; QueryIndex < Queries->Slots.size(); ++QueryIndex)
+		{
+			auto& Slot = Queries->Slots[QueryIndex];
+			if (Slot.bUsed && Slot.Observation.Status == Spatial::ESpatialStatus::Pending && (Slot.Providers.Projection == Link.Descriptor.Id
+				|| Slot.Providers.Navigation == Link.Descriptor.Id || Slot.Providers.Rays == Link.Descriptor.Id))
+			{
+				Queries->Cancel(QueryIndex, Tick); Slot.Observation.Status = bReplace ? Spatial::ESpatialStatus::StaleRevision : Spatial::ESpatialStatus::Unavailable;
+			}
+		}
+	}
 	Link.bActive = bActive;
 	if (bActive) { Link.Binding = Candidate; }
 	for (std::uint32_t Tile = 0; Tile < Tiles.size(); ++Tile)
@@ -100,13 +112,14 @@ void FRuntimeSpatialState::ClosePeer(FProviderPeerKey Peer, std::uint64_t Tick) 
 	{
 		if (Tiles[Index].bUsed && Tiles[Index].Owner == Peer) { Retire(Index, Tick); }
 	}
-	for (auto& Pin : Pins) { if (Pin.Ordinal != 0 && Pin.Source == Peer) { Pin = {}; } }
+	if (Queries) { Queries->ClosePeer(Peer, Tick); }
+	for (auto& Pin : Pins) { if (Pin.Ordinal != 0 && Pin.Source == Peer) { ReleasePin(Pin, Tick); } }
 	for (std::uint32_t Index = 0; Index < Links.size(); ++Index)
 	{
 		auto& Link = Links[Index];
 		if (!Link.bUsed || Link.Descriptor.Peer != Peer || Link.bClosed) { continue; }
 		static_cast<void>(Activate(Index, false, false, Tick));
-		Link.bClosed = true; Link.Outbound = {};
+		Link.bClosed = true; Link.Outbound = {}; Link.LargeOutbound = {};
 		for (auto& Credit : Credits)
 		{
 			if (!Credit.bUsed || Credit.Link != Index) { continue; }
@@ -160,6 +173,13 @@ FSpatialServiceResult FRuntimeSpatialState::Admit(FProviderPeerKey Peer, const F
 }
 void FRuntimeSpatialState::Consume(std::uint64_t Tick) noexcept
 {
+	if (Queries)
+	{
+		for (auto& Credit : Credits)
+		{
+			if (Credit.bUsed && Credit.bQuery && Credit.bTicket && !Queries->Work.IsDispatchPending(Credit.QueryToken)) { static_cast<void>(Ledger.RequestCancel(Credit.Ticket, Tick)); }
+		}
+	}
 	static_cast<void>(Ledger.Tick(Tick));
 	for (auto& Credit : Credits)
 	{
@@ -169,6 +189,12 @@ void FRuntimeSpatialState::Consume(std::uint64_t Tick) noexcept
 		if (Polled == EProviderStatus::Pending) { continue; }
 		if (Polled != EProviderStatus::Ready) { ++Frame.StaleResults; continue; }
 		Credit.bTicket = false;
+		if (Credit.bQuery)
+		{
+			ConsumeQuery(Credit, Result, Tick);
+			if (Credit.bHeld) { Credit.bTombstone = true; } else { Credit = {}; }
+			continue;
+		}
 		const bool Current = Credit.Tile < Tiles.size() && Tiles[Credit.Tile].bUsed
 			&& Tiles[Credit.Tile].Observation.Incarnation == Credit.TileIncarnation
 			&& Tiles[Credit.Tile].Observation.Requested == Credit.Revision;
@@ -208,7 +234,7 @@ bool FRuntimeSpatialState::Dispatch(std::uint32_t TileIndex, std::uint32_t LinkI
 {
 	auto& Tile = Tiles[TileIndex]; auto& Link = Links[LinkIndex];
 	if (!Link.bActive || Link.bClosed || Tile.bInFlight || !Tile.WorkSource) { return false; }
-	if (Mode != EMode::Manual && DispatchCount >= Dispatches.size()) { return false; }
+	if (Mode != EMode::Manual && DispatchCount >= Dispatches.size()) { ++Frame.DispatchFailures; return false; }
 	FRuntimeSpatialCredit* Credit = nullptr;
 	std::uint32_t Held = 0;
 	for (std::uint32_t Offset = 0; Offset < Config.LogicalCreditsPerLink; ++Offset)
@@ -230,6 +256,18 @@ bool FRuntimeSpatialState::Dispatch(std::uint32_t TileIndex, std::uint32_t LinkI
 		if (Tile.Work.GetNextRayBatch((std::min)(Budget, Config.RaysPerDispatch), Rays) != Spatial::ESpatialStatus::Ready) { return false; }
 		Elements = static_cast<std::uint32_t>(Rays.Rays.size());
 	}
+	if (Link.bLarge)
+	{
+		FSpatialLargeProviderRequest Body;
+		Body.Kind = Capability == ProjectionCapability ? ESpatialProviderWork::CoverProjection : ESpatialProviderWork::CoverRays;
+		Body.Capability = Capability; Body.Revision = Tile.Observation.Requested; Body.ExpiryTick = UINT64_MAX;
+		Body.Origin.Position = Projection.Projection.Position; Body.ProjectionDistance = Projection.Projection.MaxDistance;
+		if (Capability != ProjectionCapability) { Body.Rays = Rays.Rays; Body.ProjectionDistance = 1; }
+		if (!PublishLarge(LinkIndex, Body, Tile.WorkSource, *Credit, Tick)) { return false; }
+		Credit->WorkToken = Capability == ProjectionCapability ? Projection.Token : Rays.Token;
+		Credit->Tile = TileIndex; Credit->TileIncarnation = Tile.Observation.Incarnation; Tile.bInFlight = true;
+		OutElements = Elements; return true;
+	}
 	std::array<std::byte, 1536> Input;
 	SpatialWire::FWriter W{Input};
 	if (Capability == ProjectionCapability) { W.Point(Projection.Projection.Position); W.Real(Projection.Projection.MaxDistance); }
@@ -246,11 +284,12 @@ bool FRuntimeSpatialState::Dispatch(std::uint32_t TileIndex, std::uint32_t LinkI
 	{
 		static_cast<void>(Ledger.Abort(Reservation)); ++Frame.DispatchFailures; return false;
 	}
+	if (Mode != EMode::Manual && Written > DispatchBytes.size() - DispatchBytesUsed) { static_cast<void>(Ledger.Abort(Reservation)); ++Frame.DispatchFailures; return false; }
 	const FSpatialDispatchRecord Record{Tick, View.Key, Capability, static_cast<std::uint32_t>(Written), Elements};
 	if (Mode == EMode::Replay)
 	{
 		if (DispatchCount >= ExpectedCount || ExpectedDispatches[DispatchCount] != Record
-			|| !std::equal(WireBytes.begin(), WireBytes.begin() + Written, ExpectedBytes.begin() + std::size_t(DispatchCount) * 4096))
+			|| !std::equal(WireBytes.begin(), WireBytes.begin() + Written, ExpectedBytes.begin() + ExpectedOffsets[DispatchCount]))
 		{
 			static_cast<void>(Ledger.Abort(Reservation)); bDispatchMismatch = true; ++Frame.DispatchFailures; return false;
 		}
@@ -270,7 +309,9 @@ bool FRuntimeSpatialState::Dispatch(std::uint32_t TileIndex, std::uint32_t LinkI
 	if (Mode != EMode::Manual)
 	{
 		Dispatches[DispatchCount] = Record;
-		std::copy_n(WireBytes.begin(), Written, DispatchBytes.begin() + std::size_t(DispatchCount) * 4096);
+		DispatchOffsets[DispatchCount] = DispatchBytesUsed;
+		std::copy_n(WireBytes.begin(), Written, DispatchBytes.begin() + DispatchBytesUsed);
+		DispatchBytesUsed += static_cast<std::uint32_t>(Written);
 		++DispatchCount;
 	}
 	OutElements = Elements;
@@ -305,37 +346,50 @@ void FRuntimeSpatialState::DispatchWork(std::uint64_t Tick) noexcept
 		}
 		return false;
 	};
+	const auto Ready = [&](std::uint32_t Link, std::uint8_t Lane) -> bool
+	{
+		if (Lane >= 2)
+		{
+			if (!Queries || !Links[Link].bLarge) { return false; }
+			const auto Tag = Links[Link].Descriptor.Id;
+			if (Lane == 2) { return Queries->Work.HasReadyWork(Tag, Spatial::ESpatialQueryWorkKind::OriginProjection)
+				|| Queries->Work.HasReadyWork(Tag, Spatial::ESpatialQueryWorkKind::CandidateProjection); }
+			return Queries->Work.HasReadyWork(Tag, Lane == 3 ? Spatial::ESpatialQueryWorkKind::Reachability : Spatial::ESpatialQueryWorkKind::Rays);
+		}
+		for (const auto& Tile : Tiles)
+		{
+			if (!Tile.bUsed || !Tile.Work.IsBusy() || Tile.bInFlight) { continue; }
+			const auto Phase = Tile.Work.ReadPhase();
+			const bool Matches = Lane == 0 ? (Phase == Spatial::ESpatialCoverWorkPhase::ProjectBase || Phase == Spatial::ESpatialCoverWorkPhase::ProjectLeft
+				|| Phase == Spatial::ESpatialCoverWorkPhase::ProjectRight) : Phase == Spatial::ESpatialCoverWorkPhase::RayBatch;
+			const auto Tag = Lane == 0 ? Tile.Observation.Providers.ProjectionProvider : Tile.Observation.Providers.SolidRayProvider;
+			if (Matches && (Tag == Links[Link].Descriptor.Id || (Link == 0 && FindProvider(Tag) == NoSpatialSlot))) { return true; }
+		}
+		return false;
+	};
 	std::uint32_t Projections = Config.ProjectionDispatchesPerStep, Rays = Config.RaySegmentsPerStep;
-	while (Projections != 0 || Rays != 0)
+	while (true)
 	{
 		bool Progress = false;
 		for (std::uint32_t Attempt = 0; Attempt < Links.size(); ++Attempt)
 		{
 			const auto Link = (DispatchLinkCursor + Attempt) % static_cast<std::uint32_t>(Links.size());
-			for (unsigned Lane = 0; Lane < 2; ++Lane)
+			const auto Lanes = Queries && Links[Link].bLarge ? 5u : 2u;
+			for (unsigned Offset = 0; Offset < Lanes; ++Offset)
 			{
-				const bool Projection = Lane == 0 ? !NextRayLane[Link] : NextRayLane[Link];
-				if ((Projection ? Projections : Rays) == 0)
+				const auto Lane = static_cast<std::uint8_t>((NextLane[Link] + Offset) % Lanes);
+				const auto Configured = Lane == 0 ? Config.ProjectionDispatchesPerStep : Lane == 1 ? Config.RaySegmentsPerStep
+					: Lane == 2 ? Queries->Config.ProjectionsPerStep : Lane == 3 ? Queries->Config.NavigationSearchesPerStep : Queries->Config.RaysPerStep;
+				if (Configured == 0 || !Ready(Link, Lane)) { continue; }
+				if (Lane < 2)
 				{
-					bool Waiting = false;
-					for (const auto& Tile : Tiles)
-					{
-						if (!Tile.bUsed || !Tile.Work.IsBusy() || Tile.bInFlight) { continue; }
-						const auto Phase = Tile.Work.ReadPhase();
-						const bool Matches = Projection ? (Phase == Spatial::ESpatialCoverWorkPhase::ProjectBase
-							|| Phase == Spatial::ESpatialCoverWorkPhase::ProjectLeft || Phase == Spatial::ESpatialCoverWorkPhase::ProjectRight)
-							: Phase == Spatial::ESpatialCoverWorkPhase::RayBatch;
-						const auto Provider = Projection ? Tile.Observation.Providers.ProjectionProvider : Tile.Observation.Providers.SolidRayProvider;
-						if (Matches && Provider == Links[Link].Descriptor.Id) { Waiting = true; break; }
-					}
-					if (Waiting) { break; }
-					continue;
+					if ((Lane == 0 ? Projections : Rays) == 0) { break; }
+					std::uint32_t Elements = 0;
+					if (!Try(Link, Lane == 0, Lane == 0 ? 1 : Rays, Lane == 0 ? ProjectionCursor : RayCursor, Elements)) { break; }
+					if (Lane == 0) { --Projections; ++Frame.Projections; } else { Rays -= Elements; Frame.Rays += Elements; }
 				}
-				std::uint32_t Elements = 0;
-				if (!Try(Link, Projection, Projection ? 1 : Rays, Projection ? ProjectionCursor : RayCursor, Elements)) { continue; }
-				if (Projection) { --Projections; ++Frame.Projections; }
-				else { Rays -= Elements; Frame.Rays += Elements; }
-				NextRayLane[Link] = Projection;
+				else if (!DispatchQuery(Link, Lane, Tick)) { break; }
+				NextLane[Link] = static_cast<std::uint8_t>((Lane + 1) % Lanes);
 				DispatchLinkCursor = (Link + 1) % static_cast<std::uint32_t>(Links.size());
 				Progress = true;
 				break;
