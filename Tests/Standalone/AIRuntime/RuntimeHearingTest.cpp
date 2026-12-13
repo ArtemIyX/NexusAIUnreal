@@ -203,11 +203,15 @@ bool Reception()
 	{
 		auto C = Config();
 		C.PathPolicy = EHearingPathPolicy::RequireFacts;
+		C.Categories[0].Id = 2;
 		FRuntimeHearingState S;
 		REQUIRE(S.Prepare(C, 1, 1, 70, 1) == ERuntimeStatus::Ready);
 		auto& D = *S.Data;
 		const auto K = Register(D);
 		FSoundFixture Sound;
+		std::size_t AcousticBytes = 0;
+		REQUIRE(EncodeHearingAcousticPayload({2, 80}, Sound.Bytes, AcousticBytes) == ERuntimeStatus::Ready);
+		Sound.Event.Input.Category = 7;
 		Sound.Intake(D);
 		REQUIRE(Update(D, K, 2, Floor).Disposition == EHearingDisposition::Ready);
 		D.Process(2);
@@ -218,11 +222,29 @@ bool Reception()
 		F.ListenerIncarnation = K.Incarnation;
 		F.Sound = Sound.Key();
 		F.InitialSampleRevision = 1;
-		REQUIRE(D.Command(Owner, F, 2).Disposition == EHearingDisposition::Ready);
-		D.Process(2);
+		REQUIRE(D.Command(Owner, F, 3).Disposition == EHearingDisposition::Ready);
+		D.Process(3);
 		const auto* R = FindResult(D, 1);
 		REQUIRE(R && R->Disposition == (Floor == 0 ? EHearingDisposition::Heard : EHearingDisposition::Masked));
-		REQUIRE(R->Propagation.ReceivedDb == 80);
+		REQUIRE(R->Propagation.ReceivedDb == 80 && R->AcousticCategory == 2);
+		REQUIRE(R->ReceptionSampleUs == 28571 && R->TerminalTick == 3);
+		if (Floor == 0) { REQUIRE(R->Localization && R->Localization->SampleUs == 0); }
+		FHearingCommandReply Reply;
+		Reply.Result = *R;
+		std::array<std::byte, HearingReplyBytes> EncodedReply{};
+		std::size_t Written = 0;
+		REQUIRE(EncodeHearingReply(Reply, EncodedReply, Written) == ERuntimeStatus::Ready);
+		FHearingCommandReply DecodedReply;
+		REQUIRE(DecodeHearingReply(EncodedReply, DecodedReply) == ERuntimeStatus::Ready && DecodedReply.Result.AcousticCategory == 2 && DecodedReply.Result.ReceptionSampleUs == 28571);
+		std::array<std::byte, 4096> EncodedFrame{};
+		std::array<FAgentSourceKey, 2> FrameSources{Owner, Emitter};
+		FHearingFrameView Frame{3, {}, FrameSources, {}, {R, 1}}, DecodedFrame;
+		REQUIRE(EncodeHearingFrame(Frame, EncodedFrame, Written) == ERuntimeStatus::Ready);
+		std::array<FHearingTerminalResult, 1> ReceptionRows{};
+		std::array<FAgentSourceKey, 2> SourceRows{};
+		REQUIRE(DecodeHearingFrame(std::span{EncodedFrame}.first(Written), {SourceRows, {}, ReceptionRows}, DecodedFrame) ==
+					ERuntimeStatus::Ready &&
+				DecodedFrame.Receptions[0].AcousticCategory == 2 && DecodedFrame.Receptions[0].ReceptionSampleUs == 28571);
 	}
 	FRuntimeHearingState S;
 	REQUIRE(S.Prepare(Config(), 1, 1, 70, 1) == ERuntimeStatus::Ready);
@@ -348,6 +370,7 @@ bool Protocol()
 	FHearingCommandReply Decoded;
 	REQUIRE(DecodeHearingReply(Reply, Decoded) == ERuntimeStatus::Ready && Decoded.Result.Propagation.ReceivedDb == 0x1p-100);
 	R.Result.Ordinal = 1;
+	R.Result.AcousticCategory = 2;
 	R.Result.TerminalTick = 1;
 	R.Result.InitialSampleRevision = 1;
 	R.Result.ReceptionSampleRevision = 1;

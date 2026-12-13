@@ -90,8 +90,12 @@ enum class EHearingDisposition : std::uint8_t
 struct FHearingTerminalResult
 {
 	std::uint64_t Ordinal = 0, TerminalTick = 0, InitialSampleRevision = 0, ReceptionSampleRevision = 0;
+	// Receiver sample time remains distinct from geometry capture and terminal processing.
+	std::uint64_t ReceptionSampleUs = 0;
 	FStimulusLogicalKey Sound;
 	FHearingListenerKey Listener;
+	// Acoustic payload category; independent of the generic stimulus event category.
+	Hearing::FHearingCategoryId AcousticCategory = 0;
 	EHearingDisposition Disposition = EHearingDisposition::Invalid;
 	Hearing::FHearingPropagationResult Propagation;
 	Hearing::FHearingReceptionResult Reception;

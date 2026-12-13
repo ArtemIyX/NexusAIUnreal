@@ -72,12 +72,17 @@ public:
 	[[nodiscard]] ERuntimeStatus CopyPerceptionSceneVisibility(FRuntimeOwner Owner, std::span<FFoliageSceneVisibility> Values, std::size_t& OutCount) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyPerceptionVisionDispatch(FRuntimeOwner Owner, std::uint32_t Index, std::span<std::byte> Bytes,
 		FVisionDispatchRecord& Out, std::size_t& OutWritten) const noexcept;
+	[[nodiscard]] ERuntimeStatus AcquireBeliefNavigationPublisher(FRuntimeOwner Owner, FBeliefNavigationPublisher& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus CopyPerceptionNavigationRevision(FRuntimeOwner Owner, std::uint32_t Index, std::span<std::byte> Bytes,
+		Beliefs::FBeliefNavigationKey& OutKey, std::size_t& OutWritten) const noexcept;
+	[[nodiscard]] ERuntimeStatus CopyPerceptionNavigationVisibility(FRuntimeOwner Owner, std::span<FBeliefNavigationVisibility> Values, std::size_t& OutCount) const noexcept;
 	[[nodiscard]] ERuntimeStatus BeginPerceptionRecording(FRuntimeOwner Owner) noexcept;
 	[[nodiscard]] ERuntimeStatus ReadPerceptionReplaySetup(FRuntimeOwner Owner, FPerceptionReplaySetup& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus PreparePerceptionReplay(FRuntimeOwner Owner, const FPerceptionReplaySetup& Setup,
 		std::span<const FAdmissionReplayRecord> Records, std::span<const FAdmissionControlRecord> Controls,
 		std::span<const FPerceptionReplayScene> Scenes = {}, std::span<const FFoliageSceneVisibility> Visibility = {},
-		std::span<const FVisionReplayDispatch> Dispatches = {}) noexcept;
+		std::span<const FVisionReplayDispatch> Dispatches = {},
+		std::span<const FPerceptionReplayNavigation> Navigation = {}, std::span<const FBeliefNavigationVisibility> NavigationVisibility = {}) noexcept;
 	[[nodiscard]] ERuntimeStatus BeginUtilityRecording(FRuntimeOwner Owner) noexcept;
 	[[nodiscard]] ERuntimeStatus ReadUtilityReplaySetup(FRuntimeOwner Owner, FUtilityReplaySetup& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyUtilityCatalogVisibility(FRuntimeOwner Owner, std::span<FUtilityCatalogVisibility> Out, std::size_t& OutCount) const noexcept;
@@ -169,6 +174,7 @@ private:
 	FRuntimeStimulusSeeds SavedStimulusSeeds;
 	FRuntimeHearingSeeds SavedHearingSeeds;
 	FRuntimeVisionSeeds SavedVisionSeeds;
+	FRuntimeCognitionSeeds SavedCognitionSeeds;
 	std::uint64_t SavedNextSpatialTileIncarnation = 1;
 	std::uint64_t SavedNextSpatialProviderIncarnation = 1;
 	std::uint64_t SavedNextSpatialPinOrdinal = 1;

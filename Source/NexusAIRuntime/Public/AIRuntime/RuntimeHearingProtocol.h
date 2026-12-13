@@ -3,10 +3,10 @@
 
 namespace Nexus::AIRuntime
 {
-inline constexpr std::uint16_t HearingProtocolVersion = 1;
+inline constexpr std::uint16_t HearingProtocolVersion = 2;
 inline constexpr std::size_t HearingAcousticPayloadBytes = 16, HearingCommandBytes = 256, HearingReplyBytes = 512;
 inline constexpr std::size_t HearingFrameWireHeaderBytes = 96, HearingSourceWireBytes = 24, HearingGroupWireBytes = 29,
-							 HearingResultWireBytes = 256;
+							 HearingResultWireBytes = 265;
 // Mutations (including release/remove/cancel) apply before reception; reads observe the post-step snapshot.
 // A same-tick release wins over a read in either wire order. Await the read reply before releasing bytes that must be retained.
 // All codecs are allocation-free. Failure preserves destinations, counts and decoded outputs.

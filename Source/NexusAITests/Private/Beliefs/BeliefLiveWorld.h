@@ -16,6 +16,7 @@ public:
 	FBeliefLiveWorld& operator=(const FBeliefLiveWorld&) = delete;
 
 	[[nodiscard]] bool Build();
+	void Reset();
 	[[nodiscard]] UWorld* Get() const noexcept { return World; }
 
 private:

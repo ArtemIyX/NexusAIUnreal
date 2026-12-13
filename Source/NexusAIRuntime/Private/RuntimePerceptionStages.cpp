@@ -11,6 +11,14 @@ ERuntimeStatus FVisionAdapterStage::Execute(FStageContext& Context) noexcept
 {
 	return Context.State.Vision->Execute(Context);
 }
+ERuntimeStatus FAttentionAdapterStage::Execute(FStageContext& Context) noexcept
+{
+	return Context.State.Cognition->ExecuteAttention(Context);
+}
+ERuntimeStatus FBeliefsAdapterStage::Execute(FStageContext& Context) noexcept
+{
+	return Context.State.Cognition->ExecuteBeliefs(Context);
+}
 ERuntimeStatus FHearingAdapterStage::Execute(FStageContext& Context) noexcept
 {
 	return Context.State.Hearing->Execute(Context);

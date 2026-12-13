@@ -383,6 +383,7 @@ void FRuntimeAdmissionState::BeginTick(FInstanceState& Instance, std::uint64_t T
 	if (Instance.Utility) { Instance.Utility->CaptureCatalog(Tick); }
 	if (Instance.Spatial) { Instance.Spatial->CaptureCatalog(Tick); }
 	Instance.CaptureFoliageVisibility(Tick);
+	Instance.CaptureBeliefNavigationVisibility(Tick);
 	for (std::size_t Index = 0; Index < Streams.size(); ++Index)
 	{
 		if (Streams[Index].bAttached && !Streams[Index].bClosed) { ApplyControls(Index, Tick); }

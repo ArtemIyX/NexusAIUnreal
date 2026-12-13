@@ -64,6 +64,12 @@ public:
 	[[nodiscard]] ERuntimeStatus TryExtractAdmissionTrace(std::uint64_t Source, FAdmissionTraceBuffers Buffers, FAdmissionTraceRecord& Out) noexcept
 	{ return Session.TryExtractAdmissionTrace(Source, Buffers, Out); }
 	[[nodiscard]] ERuntimeStatus TryExtractAdmissionControl(FAdmissionControlRecord& Out) noexcept { return Session.TryExtractAdmissionControl(Out); }
+	[[nodiscard]] ERuntimeStatus AcquireBeliefNavigationPublisher(FBeliefNavigationPublisher& Out) noexcept
+	{ return Session.AcquireBeliefNavigationPublisher(Out); }
+	[[nodiscard]] ERuntimeStatus CopyPerceptionNavigationRevision(std::uint32_t Index, std::span<std::byte> Bytes, Beliefs::FBeliefNavigationKey& OutKey, std::size_t& OutWritten) const noexcept
+	{ return Session.CopyPerceptionNavigationRevision(Index, Bytes, OutKey, OutWritten); }
+	[[nodiscard]] ERuntimeStatus CopyPerceptionNavigationVisibility(std::span<FBeliefNavigationVisibility> Values, std::size_t& OutCount) const noexcept
+	{ return Session.CopyPerceptionNavigationVisibility(Values, OutCount); }
 	[[nodiscard]] ERuntimeStatus AcquireFoliagePublisher(FRuntimeFoliagePublisher& Out) noexcept
 	{ return Session.AcquireFoliagePublisher(Out); }
 	[[nodiscard]] ERuntimeStatus ReadPerceptionReplaySetup(FPerceptionReplaySetup& Out) const noexcept

@@ -14,6 +14,7 @@
 namespace Nexus::Attention
 {
 class FAttentionPrepared;
+struct FAttentionProfile;
 struct FAttentionRecoveryCache;
 struct FAttentionReleaseRequest;
 struct FAttentionResult;
@@ -25,9 +26,13 @@ class FAttentionListenerStorage
 {
 public:
 	FAttentionListenerStorage(const RuntimeSupport::TShared<const FAttentionPrepared>& InProfile,
-		const FAttentionListenerConfig& InConfig) noexcept;
+							  const FAttentionListenerConfig& InConfig) noexcept;
 
 	[[nodiscard]] bool Prepare() noexcept;
+	[[nodiscard]] static EAttentionStatus MeasurePreparation(const FAttentionProfile& Profile, const FAttentionListenerConfig& Config,
+															 std::size_t& OutBytes) noexcept;
+	[[nodiscard]] FAttentionResult ResetBinding(FAttentionListenerKey Next) noexcept;
+	[[nodiscard]] EAttentionStatus CancelCue(FAttentionBinding CurrentBinding, FAttentionCueKey Cue) noexcept;
 
 	[[nodiscard]] EAttentionStatus ValidateRebind(const FAttentionBinding& Next) const noexcept;
 	void ResetFrom(const FAttentionListenerStorage& Previous, FAttentionResult& Stats) noexcept;
@@ -42,11 +47,10 @@ private:
 	[[nodiscard]] EAttentionStatus BuildAdmissions(const FAttentionSubmitRequest& Request) noexcept;
 	[[nodiscard]] bool HasDuplicateAdmission() const noexcept;
 	[[nodiscard]] EAttentionStatus ScoreAdmission(const FAttentionScoringContext& Context, FAttentionAdmission& Entry,
-		FAttentionRecoveryCache& Recovery) const noexcept;
-	[[nodiscard]] FAttentionHabituation RecoverForScoring(
-		std::size_t Bucket, FAttentionTimeUs NowUs, FAttentionRecoveryCache& Recovery) const noexcept;
-	[[nodiscard]] bool ScheduleAdmission(
-		const FAttentionScoringContext& Context, FAttentionAdmission& Entry) const noexcept;
+												  FAttentionRecoveryCache& Recovery) const noexcept;
+	[[nodiscard]] FAttentionHabituation RecoverForScoring(std::size_t Bucket, FAttentionTimeUs NowUs,
+														  FAttentionRecoveryCache& Recovery) const noexcept;
+	[[nodiscard]] bool ScheduleAdmission(const FAttentionScoringContext& Context, FAttentionAdmission& Entry) const noexcept;
 	void ApplyHabituation(const FAttentionTimeUs NowUs) noexcept;
 	static constexpr std::size_t MaxTinyInbox = 4;
 	void Admit(const FAttentionSnapshot& Snapshot, FAttentionResult& Result) noexcept;
@@ -72,4 +76,4 @@ private:
 	FAttentionTimeUs LastSubmitUs = 0;
 	bool bHasSubmitted = false;
 };
-}
+} // namespace Nexus::Attention

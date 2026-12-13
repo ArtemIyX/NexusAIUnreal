@@ -17,12 +17,25 @@ struct FPerceptionReplayScene
 	FRuntimeFoliageKey Key;
 	std::span<const std::byte> Bytes;
 };
+struct FBeliefNavigationVisibility
+{
+	std::uint64_t Tick = 0;
+	std::uint32_t PublishedPrefix = 0;
+	bool operator==(const FBeliefNavigationVisibility&) const = default;
+};
+struct FPerceptionReplayNavigation
+{
+	Beliefs::FBeliefNavigationKey Key;
+	std::span<const std::byte> Bytes;
+};
 struct FPerceptionReplaySetup
 {
 	FRuntimeConfig Config;
 	FRuntimeStimulusSeeds Stimulus;
 	FRuntimeHearingSeeds Hearing;
 	FRuntimeVisionSeeds Vision;
+	FRuntimeCognitionSeeds Cognition;
+	std::uint32_t NavigationManifestCount = 0;
 	std::array<FVisionProviderSetup, 4> VisionProviders{};
 	std::uint32_t VisionProviderCount = 0, SceneManifestCount = 0, VisionDispatchCount = 0;
 	[[nodiscard]] NEXUSAIRUNTIME_API bool operator==(const FPerceptionReplaySetup&) const noexcept;

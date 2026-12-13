@@ -78,8 +78,9 @@ FHearingTerminalResult Reception(FAgentSourceKey Source, std::uint64_t Index)
 {
 	FHearingTerminalResult Value;
 	Value.Ordinal = Index + 1; Value.TerminalTick = 100;
-	Value.InitialSampleRevision = 1; Value.ReceptionSampleRevision = 2;
+	Value.InitialSampleRevision = 1; Value.ReceptionSampleRevision = 2; Value.ReceptionSampleUs = 101;
 	Value.Sound = {Source, 3, 4, Index + 1}; Value.Listener = {Source, 5, Index + 1};
+	Value.AcousticCategory = 2;
 	Value.Disposition = EHearingDisposition::Heard;
 	Value.Propagation.Status = Hearing::EHearingStatus::Ok;
 	Value.Propagation.TerrainUse = Hearing::EHearingTerrainUse::Flat;
@@ -283,20 +284,61 @@ FHearingFrameView HearingFrame(FStorage& S)
 }
 void HearingFrames()
 {
-	auto S = Storage(); auto Value = HearingFrame(*S); std::size_t Written = 0, Measured = 0;
-	Require(MeasureHearingFrame(Value, Measured) == ERuntimeStatus::Ready && Measured <= 65536 && EncodeHearingFrame(Value, S->Wire, Written) == ERuntimeStatus::Ready && Written == Measured, "max default hearing groups/results fit frame");
+	auto S = Storage();
+	auto Value = HearingFrame(*S);
+	std::size_t Written = 0, Measured = 0;
+	std::array<FAgentSourceKey, 64> MaxSources{};
+	for (std::size_t I = 0; I < MaxSources.size(); ++I)
+	{
+		MaxSources[I] = I < S->Sources.size() ? S->Sources[I] : FAgentSourceKey{11 + I * 10, 2, 3};
+	}
+	Value.Sources = MaxSources;
+	Require(MeasureHearingFrame(Value, Measured) == ERuntimeStatus::Ready && Measured == 65248, "exact maximum hearing version2 frame");
+	Require(MeasureHearingFrame(Value, Measured) == ERuntimeStatus::Ready && Measured <= 65536 &&
+				EncodeHearingFrame(Value, S->Wire, Written) == ERuntimeStatus::Ready && Written == Measured,
+			"max default hearing groups/results fit frame");
 	FHearingFrameView Out;
-	Require(DecodeHearingFrame(std::span{S->Wire}.first(Written), S->HearingScratch(), Out) == ERuntimeStatus::Ready && Out.Groups.size() == 1024 && Out.Receptions.size() == 128 && Out.Receptions.back().Ordinal == 128 && Out.Groups.data() == S->Scratch.Groups.data() && Out.Receptions.data() == S->Scratch.Receptions.data() && Out.Receptions.data() != S->Receptions.data(), "max hearing frame decode");
-	const FSaved Saved(Out); S->SaveScratch();
-	for (std::size_t Count = 0; Count < Written; ++Count) { Require(DecodeHearingFrame(std::span{S->Wire}.first(Count), S->HearingScratch(), Out) != ERuntimeStatus::Ready && Saved.Matches(Out) && S->SameScratch(), "every hearing frame prefix rollback all scratch/output"); }
-	Require(DecodeHearingFrame(std::span{S->Wire}.first(Written + 1), S->HearingScratch(), Out) != ERuntimeStatus::Ready && Saved.Matches(Out) && S->SameScratch(), "hearing frame extra byte rollback");
+	Require(DecodeHearingFrame(std::span{S->Wire}.first(Written), S->HearingScratch(), Out) == ERuntimeStatus::Ready &&
+				Out.Groups.size() == 1024 && Out.Receptions.size() == 128 && Out.Receptions.back().Ordinal == 128 &&
+				Out.Groups.data() == S->Scratch.Groups.data() && Out.Receptions.data() == S->Scratch.Receptions.data() &&
+				Out.Receptions.data() != S->Receptions.data(),
+			"max hearing frame decode");
+	Require(Out.Receptions[0].AcousticCategory == 2 && Out.Receptions.back().AcousticCategory == 2 && Out.Receptions[0].ReceptionSampleUs == 101,
+			"acoustic category retained through frame");
+	const FSaved Saved(Out);
+	S->SaveScratch();
+	S->Wire[4] = std::byte{1};
+	Require(DecodeHearingFrame(std::span{S->Wire}.first(Written), S->HearingScratch(), Out) != ERuntimeStatus::Ready &&
+				Saved.Matches(Out) && S->SameScratch(),
+			"version1 rejected without mutation");
+	S->Wire[4] = std::byte{2};
+	for (std::size_t Count = 0; Count < Written; ++Count)
+	{
+		Require(DecodeHearingFrame(std::span{S->Wire}.first(Count), S->HearingScratch(), Out) != ERuntimeStatus::Ready &&
+					Saved.Matches(Out) && S->SameScratch(),
+				"every hearing frame prefix rollback all scratch/output");
+	}
+	Require(DecodeHearingFrame(std::span{S->Wire}.first(Written + 1), S->HearingScratch(), Out) != ERuntimeStatus::Ready &&
+				Saved.Matches(Out) && S->SameScratch(),
+			"hearing frame extra byte rollback");
 	for (int Which = 0; Which < 3; ++Which)
 	{
 		auto Scratch = S->HearingScratch();
-		if (Which == 0) { Scratch.Sources = Scratch.Sources.first(3); }
-		if (Which == 1) { Scratch.Groups = Scratch.Groups.first(1023); }
-		if (Which == 2) { Scratch.Receptions = Scratch.Receptions.first(127); }
-		Require(DecodeHearingFrame(std::span{S->Wire}.first(Written), Scratch, Out) != ERuntimeStatus::Ready && Saved.Matches(Out) && S->SameScratch(), "each hearing scratch capacity rollback");
+		if (Which == 0)
+		{
+			Scratch.Sources = Scratch.Sources.first(3);
+		}
+		if (Which == 1)
+		{
+			Scratch.Groups = Scratch.Groups.first(1023);
+		}
+		if (Which == 2)
+		{
+			Scratch.Receptions = Scratch.Receptions.first(127);
+		}
+		Require(DecodeHearingFrame(std::span{S->Wire}.first(Written), Scratch, Out) != ERuntimeStatus::Ready && Saved.Matches(Out) &&
+					S->SameScratch(),
+				"each hearing scratch capacity rollback");
 	}
 	S->Groups.back().Disposition = EHearingDisposition::Capacity;
 	std::size_t TwinSize = 0;

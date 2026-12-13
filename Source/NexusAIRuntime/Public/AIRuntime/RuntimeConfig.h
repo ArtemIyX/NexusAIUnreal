@@ -8,6 +8,9 @@
 #include "AIRuntime/RuntimeHearing.h"
 #include "AIRuntime/RuntimeFoliage.h"
 #include "AIRuntime/RuntimeVision.h"
+#include "AIRuntime/RuntimeBeliefNavigationCatalog.h"
+#include "AIRuntime/RuntimeAttention.h"
+#include "AIRuntime/RuntimeBeliefs.h"
 
 #include <cstdint>
 
@@ -33,6 +36,9 @@ struct FRuntimeConfig
 	FRuntimeHearingConfig Hearing;
 	FRuntimeFoliageConfig Foliage;
 	FRuntimeVisionConfig Vision;
+	FRuntimeBeliefNavigationCatalogConfig BeliefNavigation;
+	FRuntimeAttentionConfig Attention;
+	FRuntimeBeliefsConfig Beliefs;
 
 	bool operator==(const FRuntimeConfig&) const = default;
 };
@@ -59,6 +65,8 @@ struct FRuntimeCapacity
 	std::uint64_t HearingBytes = 0;
 	std::uint64_t FoliageBytes = 0;
 	std::uint64_t VisionBytes = 0;
+	std::uint64_t BeliefNavigationBytes = 0;
+	std::uint64_t CognitionBytes = 0;
 
 	bool operator==(const FRuntimeCapacity&) const = default;
 };

@@ -130,6 +130,8 @@ private:
 	friend class FStimulusAdapterStage;
 	friend class FHearingAdapterStage;
 	friend class FVisionAdapterStage;
+	friend class FAttentionAdapterStage;
+	friend class FBeliefsAdapterStage;
 	FStageContext(FInstanceState& InState, std::size_t InStage, std::uint64_t InTick) noexcept
 		: State(InState), StageIndex(InStage), CurrentTick(InTick) {}
 	FInstanceState& State;

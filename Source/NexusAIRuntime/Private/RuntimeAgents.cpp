@@ -69,6 +69,7 @@ void FInstanceState::RemoveConnectionAgents(FAgentSourceKey Source, std::uint64_
 	if (Stimulus) { Stimulus->CloseSource(Source, Tick); }
 	if (Hearing) { Hearing->CloseSource(Source, Tick); }
 	if (Vision) { Vision->CloseSource(Source, Tick); }
+	if (Cognition) { Cognition->CloseSource(Source, Tick); }
 	for (std::size_t Index = 0; Index < Agents.size(); ++Index)
 	{
 		auto& Slot = Agents[Index];

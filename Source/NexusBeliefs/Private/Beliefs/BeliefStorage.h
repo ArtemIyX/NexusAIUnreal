@@ -25,6 +25,7 @@ public:
 	[[nodiscard]] bool TryPrepare(FBeliefAudienceId InAudience, const FBeliefSettings& InSettings, std::size_t Bytes,
 		const FBeliefStorage* Previous) noexcept;
 	[[nodiscard]] EBeliefStatus Update(const FBeliefUpdate& Update) noexcept;
+	[[nodiscard]] EBeliefStatus ResetForAudience(FBeliefAudienceId InAudience) noexcept;
 	[[nodiscard]] const FBeliefState& GetActive() const noexcept { return States[Active]; }
 
 private:

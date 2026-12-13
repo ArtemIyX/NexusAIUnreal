@@ -8,15 +8,15 @@
 namespace Nexus::Perception
 {
 FNexusBeliefCoveragePhase::FNexusBeliefCoveragePhase(UWorld& InWorld, const Beliefs::FBeliefTimeUs InSampleUs,
-	const std::uint64_t InNavigationRevision, const Foliage::FFoliageSnapshot* const InFoliageSnapshot) noexcept
+	Beliefs::FBeliefNavigationKey InNavigation, const Foliage::FFoliageSnapshot* const InFoliageSnapshot) noexcept
 	: World(&InWorld)
 	, SampleUs(InSampleUs)
-	, NavigationRevision(InNavigationRevision)
+	, Navigation(InNavigation)
 	, FoliageSnapshot(InFoliageSnapshot)
 {
 }
 
-Beliefs::FBeliefCoverageSample FNexusBeliefCoveragePhase::Capture(const FBeliefSearchSample& Search) noexcept
+AIRuntime::FRuntimeBeliefCoverageFact FNexusBeliefCoveragePhase::Capture(const FBeliefSearchSample& Search) noexcept
 {
 	return FNexusBeliefCoverage::CaptureInternal(Search, FoliageSnapshot, this);
 }
@@ -24,14 +24,14 @@ Beliefs::FBeliefCoverageSample FNexusBeliefCoveragePhase::Capture(const FBeliefS
 FBeliefCoverageProbe* FNexusBeliefCoveragePhase::GetSlot(
 	const FBeliefSearchSample& Search, const FVector& Origin, const FVector& End) noexcept
 {
-	if (Search.World != World || Search.SampleUs != SampleUs || Search.NavigationRevision != NavigationRevision
+	if (Search.World != World || Search.SampleUs != SampleUs || Search.Navigation != Navigation
 		|| Search.Key.Sequence == 0 || FoliageSnapshot == nullptr || Search.FoliageRevision == 0
 		|| Search.FoliageRevision != FoliageSnapshot->GetRevision())
 	{
 		return nullptr;
 	}
 	const std::uint64_t Hash = HashPosition(Origin) ^ std::rotl(HashPosition(End), 31);
-	return &Probes[(Hash ^ (Hash >> 32)) % CacheSlots];
+	return &Probes[(Hash ^ (Hash >> 32) ^ Search.Key.Sequence) % CacheSlots];
 }
 
 std::uint64_t FNexusBeliefCoveragePhase::HashPosition(const FVector& Position) noexcept

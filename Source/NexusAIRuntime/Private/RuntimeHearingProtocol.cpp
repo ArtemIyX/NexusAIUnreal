@@ -165,8 +165,10 @@ struct FHearingWire
 		UInt(Value.TerminalTick);
 		UInt(Value.InitialSampleRevision);
 		UInt(Value.ReceptionSampleRevision);
+		UInt(Value.ReceptionSampleUs);
 		Sound(Value.Sound);
 		Listener(Value.Listener);
+		UInt(Value.AcousticCategory);
 		Enum(Value.Disposition, EHearingDisposition::UnknownCategory);
 		Enum(Value.Propagation.Status, Hearing::EHearingStatus::OverlappingOutput);
 		Enum(Value.Propagation.TerrainUse, Hearing::EHearingTerrainUse::ProvisionalFallback);

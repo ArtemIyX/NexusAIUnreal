@@ -499,10 +499,12 @@ void FRuntimeHearingData::Terminal(std::size_t Index, EHearingDisposition Dispos
 	R.bTerminal = true;
 	R.Value.Disposition = Disposition;
 	R.Value.TerminalTick = Tick;
+	R.Value.AcousticCategory = W.Sound.Category;
 	R.Value.Propagation = W.Propagation;
 	if (Sample)
 	{
 		R.Value.ReceptionSampleRevision = Sample->Revision;
+		R.Value.ReceptionSampleUs = Sample->Reception.SampleTimeUs;
 		R.Value.Reception = Hearing::FHearingReception::Evaluate(W.Propagation, Sample->Reception, Config.Reception);
 		Hearing::FHearingLocalizationSample Input{W.InitialPosition, W.Sound.Source, W.InitialSampleTimeUs, W.Listener.Incarnation,
 												  W.SoundKey.Sequence};

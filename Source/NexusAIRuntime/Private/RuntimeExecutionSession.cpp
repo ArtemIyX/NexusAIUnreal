@@ -92,6 +92,18 @@ ERuntimeStatus FRuntimeExecutionSession::TryExtractAdmissionControl(FAdmissionCo
 {
 	return Instance ? Instance->TryExtractAdmissionControl(Owner, Out) : ERuntimeStatus::NotPrepared;
 }
+ERuntimeStatus FRuntimeExecutionSession::AcquireBeliefNavigationPublisher(FBeliefNavigationPublisher& Out) noexcept
+{
+	return Instance ? Instance->AcquireBeliefNavigationPublisher(Owner, Out) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::CopyPerceptionNavigationRevision(std::uint32_t Index, std::span<std::byte> Bytes, Beliefs::FBeliefNavigationKey& OutKey, std::size_t& OutWritten) const noexcept
+{
+	return Instance ? Instance->CopyPerceptionNavigationRevision(Owner, Index, Bytes, OutKey, OutWritten) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::CopyPerceptionNavigationVisibility(std::span<FBeliefNavigationVisibility> Values, std::size_t& OutCount) const noexcept
+{
+	return Instance ? Instance->CopyPerceptionNavigationVisibility(Owner, Values, OutCount) : ERuntimeStatus::NotPrepared;
+}
 ERuntimeStatus FRuntimeExecutionSession::AcquireFoliagePublisher(FRuntimeFoliagePublisher& Out) noexcept
 {
 	return Instance ? Instance->AcquireFoliagePublisher(Owner, Out) : ERuntimeStatus::NotPrepared;

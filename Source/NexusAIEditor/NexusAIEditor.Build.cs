@@ -35,6 +35,7 @@ public class NexusAIEditor : ModuleRules
                 "Slate",
                 "SlateCore",
                 "NexusFoliage",
+                "NexusAttention",
                 "MeshDescription",
                 "StaticMeshDescription"
             }

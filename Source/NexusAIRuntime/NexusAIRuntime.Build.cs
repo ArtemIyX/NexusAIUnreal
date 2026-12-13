@@ -16,5 +16,7 @@ public class NexusAIRuntime : ModuleRules
         PublicDependencyModuleNames.Add("NexusHearing");
         PublicDependencyModuleNames.Add("NexusFoliage");
         PublicDependencyModuleNames.Add("NexusVision");
+        PublicDependencyModuleNames.Add("NexusAttention");
+        PublicDependencyModuleNames.Add("NexusBeliefs");
     }
 }
