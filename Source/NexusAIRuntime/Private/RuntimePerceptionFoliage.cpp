@@ -1,5 +1,6 @@
 #include "AIRuntime/RuntimeInstance.h"
 #include "RuntimeInstanceState.h"
+#include "RuntimeReplayOutput.h"
 
 #include <algorithm>
 
@@ -55,7 +56,9 @@ ERuntimeStatus FRuntimeInstance::CopyPerceptionScene(FRuntimeOwner Owner, std::u
 	FPerceptionFoliageOperation Guard(Operation);
 	if (!Guard) { return ERuntimeStatus::Busy; }
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
-	if (!State->Foliage || !State->bPerceptionRecording || Lifecycle != ERuntimeLifecycle::Stopped) { return ERuntimeStatus::InvalidTransition; }
+	if (!State->Foliage || (!State->bPerceptionRecording && !State->bRuntimeReplay) || Lifecycle != ERuntimeLifecycle::Stopped) { return ERuntimeStatus::InvalidTransition; }
+	if (!RuntimeReplayOutput::Disjoint({Bytes, RuntimeReplayOutput::Bytes(OutKey), RuntimeReplayOutput::Bytes(OutWritten)}))
+	{ return ERuntimeStatus::InvalidConfiguration; }
 	FRuntimeFoliageCatalogEntryView Entry;
 	if (State->Foliage->ReadEntry(Index, State->Foliage->PublishedCount(), Entry) != EFoliageSceneStatus::Ready) { return ERuntimeStatus::UnknownRequest; }
 	const auto Context = Entry.Lease.GetContext();
@@ -70,7 +73,8 @@ ERuntimeStatus FRuntimeInstance::CopyPerceptionSceneVisibility(FRuntimeOwner Own
 	FPerceptionFoliageOperation Guard(Operation);
 	if (!Guard) { return ERuntimeStatus::Busy; }
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
-	if (!State->bPerceptionRecording || Lifecycle != ERuntimeLifecycle::Stopped) { return ERuntimeStatus::InvalidTransition; }
+	if ((!State->bPerceptionRecording && !State->bRuntimeReplay) || Lifecycle != ERuntimeLifecycle::Stopped) { return ERuntimeStatus::InvalidTransition; }
+	if (!RuntimeReplayOutput::Disjoint({std::as_bytes(Values), RuntimeReplayOutput::Bytes(OutCount)})) { return ERuntimeStatus::InvalidConfiguration; }
 	if (State->bFoliageVisibilityFailure) { return ERuntimeStatus::InvalidReplay; }
 	if (Values.size() < State->FoliageVisibility.size()) { return ERuntimeStatus::CapacityExceeded; }
 	std::copy(State->FoliageVisibility.begin(), State->FoliageVisibility.end(), Values.begin());

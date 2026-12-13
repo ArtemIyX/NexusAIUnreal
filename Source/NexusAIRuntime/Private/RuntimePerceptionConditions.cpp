@@ -1,6 +1,7 @@
 #include "RuntimePerceptionConditions.h"
 #include "AIRuntime/RuntimeInstance.h"
 #include "RuntimeInstanceState.h"
+#include "RuntimeReplayOutput.h"
 #include <algorithm>
 
 namespace Nexus::AIRuntime
@@ -54,7 +55,9 @@ ERuntimeStatus FRuntimeInstance::CopyConditionBundleRevision(FRuntimeOwner Owner
 	FPerceptionConditionsOperation Guard(Operation);
 	if (!Guard) { return ERuntimeStatus::Busy; }
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
-	if (!State->ConditionBundles || !State->bPerceptionRecording || Lifecycle != ERuntimeLifecycle::Stopped) { return ERuntimeStatus::InvalidTransition; }
+	if (!State->ConditionBundles || (!State->bPerceptionRecording && !State->bRuntimeReplay) || Lifecycle != ERuntimeLifecycle::Stopped) { return ERuntimeStatus::InvalidTransition; }
+	if (!RuntimeReplayOutput::Disjoint({Bytes, RuntimeReplayOutput::Bytes(OutKey), RuntimeReplayOutput::Bytes(OutWritten)}))
+	{ return ERuntimeStatus::InvalidConfiguration; }
 	FRuntimeConditionBundleCatalogEntryView Entry;
 	if (State->ConditionBundles->ReadEntry(Index, State->ConditionBundles->PublishedCount(), Entry) != EConditionBundlePublicationStatus::Ready) { return ERuntimeStatus::UnknownRequest; }
 	const auto Canonical = Entry.Lease->GetCanonicalBytes();
@@ -66,7 +69,8 @@ ERuntimeStatus FRuntimeInstance::CopyConditionBundleVisibility(FRuntimeOwner Own
 	FPerceptionConditionsOperation Guard(Operation);
 	if (!Guard) { return ERuntimeStatus::Busy; }
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
-	if (!State->bPerceptionRecording || Lifecycle != ERuntimeLifecycle::Stopped) { return ERuntimeStatus::InvalidTransition; }
+	if ((!State->bPerceptionRecording && !State->bRuntimeReplay) || Lifecycle != ERuntimeLifecycle::Stopped) { return ERuntimeStatus::InvalidTransition; }
+	if (!RuntimeReplayOutput::Disjoint({std::as_bytes(Values), RuntimeReplayOutput::Bytes(OutCount)})) { return ERuntimeStatus::InvalidConfiguration; }
 	if (State->bConditionBundleVisibilityFailure) { return ERuntimeStatus::InvalidReplay; }
 	if (Values.size() < State->ConditionBundleVisibility.size()) { return ERuntimeStatus::CapacityExceeded; }
 	std::copy(State->ConditionBundleVisibility.begin(), State->ConditionBundleVisibility.end(), Values.begin()); OutCount = State->ConditionBundleVisibility.size(); return ERuntimeStatus::Ready;

@@ -92,6 +92,18 @@ ERuntimeStatus FRuntimeExecutionSession::TryExtractAdmissionControl(FAdmissionCo
 {
 	return Instance ? Instance->TryExtractAdmissionControl(Owner, Out) : ERuntimeStatus::NotPrepared;
 }
+ERuntimeStatus FRuntimeExecutionSession::BeginRuntimeRecording() noexcept
+{
+	return Instance ? Instance->BeginRuntimeRecording(Owner) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::ReadRuntimeReplaySetup(FRuntimeReplaySetup& Out) const noexcept
+{
+	return Instance ? Instance->ReadRuntimeReplaySetup(Owner, Out) : ERuntimeStatus::NotPrepared;
+}
+ERuntimeStatus FRuntimeExecutionSession::PrepareRuntimeReplay(const FRuntimeReplaySetup& Setup, const FRuntimeReplayInputsView& Inputs) noexcept
+{
+	return Instance ? Instance->PrepareRuntimeReplay(Owner, Setup, Inputs) : ERuntimeStatus::NotPrepared;
+}
 ERuntimeStatus FRuntimeExecutionSession::AcquirePlanningProgramPublisher(FPlanningProgramPublisher& Out) noexcept
 {
 	return Instance ? Instance->AcquirePlanningProgramPublisher(Owner, Out) : ERuntimeStatus::NotPrepared;

@@ -154,6 +154,7 @@ ERuntimeStatus FRuntimeAdmissionState::Initialize(std::size_t Index, std::uint64
 	++Observation.Intake;
 	if (Config.TraceRecordsPerStream != 0 && !Replay)
 	{
+		if (RecordedReplayRecords == UINT64_MAX) { return ERuntimeStatus::GenerationExhausted; }
 		for (std::size_t Offset = 0; Offset < Config.TraceRecordsPerStream; ++Offset)
 		{
 			const std::size_t Record = Source * Config.TraceRecordsPerStream + Offset;
@@ -186,6 +187,7 @@ ERuntimeStatus FRuntimeAdmissionState::Initialize(std::size_t Index, std::uint64
 			Entry.bOccupied = true;
 			Item.Trace = Record;
 			++Observation.Recorded;
+			++RecordedReplayRecords;
 			return ERuntimeStatus::Ready;
 		}
 		return ERuntimeStatus::CapacityExceeded;

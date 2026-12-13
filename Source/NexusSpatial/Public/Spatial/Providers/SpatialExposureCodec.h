@@ -4,6 +4,14 @@
 
 namespace Nexus::Spatial
 {
+// Load's candidate heap excludes caller bytes, previous leases and allocator bookkeeping.
+struct FSpatialExposureCapacity
+{
+	FSpatialRevision Source;
+	FSpatialExposureGrid Grid;
+	std::uint32_t CellCount = 0;
+	std::size_t CanonicalBytes = 0, RetainedBytes = 0, ColdPeakBytes = 0, AllocationCount = 0;
+};
 class NEXUSSPATIAL_API FSpatialExposureCodec final
 {
 public:
@@ -15,6 +23,8 @@ public:
 	[[nodiscard]] static ESpatialStatus Write(const FSpatialExposureRaster& Raster, std::span<std::byte> Bytes, std::size_t& OutWritten) noexcept;
 	// Full framing and semantic validation without constructing or allocating a raster.
 	[[nodiscard]] static ESpatialStatus Validate(std::span<const std::byte> Bytes) noexcept;
+	// Failure preserves output; overlapping input/output is rejected.
+	[[nodiscard]] static ESpatialStatus MeasureCanonical(std::span<const std::byte> Bytes, FSpatialExposureCapacity& Out) noexcept;
 	// Cold allocation only. Rejects noncanonical cells and preserves the owned output on every failure.
 	[[nodiscard]] static ESpatialStatus Load(std::span<const std::byte> Bytes, FSpatialExposureLease& Out) noexcept;
 	[[nodiscard]] static bool Equal(const FSpatialExposureRaster& Left, const FSpatialExposureRaster& Right) noexcept;

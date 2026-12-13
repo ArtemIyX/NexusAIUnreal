@@ -118,6 +118,7 @@ struct FRuntimeAdmissionState
 	bool bCaptured = false;
 	ERuntimeStatus IntentStatus = ERuntimeStatus::Ready;
 	std::uint64_t ControlOrder = 0;
+	std::uint64_t RecordedReplayRecords = 0;
 
 private:
 	[[nodiscard]] ERuntimeStatus Initialize(std::size_t Index, std::uint64_t Tick, EAdmissionBoundary Boundary) noexcept;

@@ -1,5 +1,6 @@
 #include "AIRuntime/RuntimeInstance.h"
 #include "RuntimeInstanceState.h"
+#include "RuntimeReplayOutput.h"
 #include <algorithm>
 
 namespace Nexus::AIRuntime
@@ -53,7 +54,9 @@ ERuntimeStatus FRuntimeInstance::CopyPerceptionNavigationRevision(FRuntimeOwner 
 	FPerceptionNavigationOperation Guard(Operation);
 	if (!Guard) { return ERuntimeStatus::Busy; }
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
-	if (!State->BeliefNavigation || !State->bPerceptionRecording || Lifecycle != ERuntimeLifecycle::Stopped) { return ERuntimeStatus::InvalidTransition; }
+	if (!State->BeliefNavigation || (!State->bPerceptionRecording && !State->bRuntimeReplay) || Lifecycle != ERuntimeLifecycle::Stopped) { return ERuntimeStatus::InvalidTransition; }
+	if (!RuntimeReplayOutput::Disjoint({Bytes, RuntimeReplayOutput::Bytes(OutKey), RuntimeReplayOutput::Bytes(OutWritten)}))
+	{ return ERuntimeStatus::InvalidConfiguration; }
 	FRuntimeBeliefNavigationCatalogEntryView Entry;
 	if (State->BeliefNavigation->ReadEntry(Index, State->BeliefNavigation->PublishedCount(), Entry) != EBeliefNavigationPublicationStatus::Ready) { return ERuntimeStatus::UnknownRequest; }
 	const auto Canonical = Entry.Lease->GetCanonicalBytes();
@@ -65,7 +68,8 @@ ERuntimeStatus FRuntimeInstance::CopyPerceptionNavigationVisibility(FRuntimeOwne
 	FPerceptionNavigationOperation Guard(Operation);
 	if (!Guard) { return ERuntimeStatus::Busy; }
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
-	if (!State->bPerceptionRecording || Lifecycle != ERuntimeLifecycle::Stopped) { return ERuntimeStatus::InvalidTransition; }
+	if ((!State->bPerceptionRecording && !State->bRuntimeReplay) || Lifecycle != ERuntimeLifecycle::Stopped) { return ERuntimeStatus::InvalidTransition; }
+	if (!RuntimeReplayOutput::Disjoint({std::as_bytes(Values), RuntimeReplayOutput::Bytes(OutCount)})) { return ERuntimeStatus::InvalidConfiguration; }
 	if (State->bNavigationVisibilityFailure) { return ERuntimeStatus::InvalidReplay; }
 	if (Values.size() < State->NavigationVisibility.size()) { return ERuntimeStatus::CapacityExceeded; }
 	std::copy(State->NavigationVisibility.begin(), State->NavigationVisibility.end(), Values.begin()); OutCount = State->NavigationVisibility.size(); return ERuntimeStatus::Ready;

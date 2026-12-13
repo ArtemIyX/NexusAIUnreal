@@ -27,6 +27,9 @@ endif()
 add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${runtime}/Private/RuntimeClock.cpp"
     "${runtime}/Private/RuntimeStagePrepare.cpp" "${runtime}/Private/RuntimeStages.cpp"
     "${runtime}/Private/RuntimeAdmission.cpp" "${runtime}/Private/RuntimeReplay.cpp"
+    "${runtime}/Private/RuntimeReplayValidation.cpp" "${runtime}/Private/RuntimeReplayPrepare.cpp"
+    "${runtime}/Private/RuntimeReplayCommit.cpp" "${runtime}/Private/RuntimeReplaySpatial.cpp"
+    "${runtime}/Private/RuntimeReplayPerception.cpp"
     "${runtime}/Private/RuntimeExecutionSession.cpp" "${runtime}/Private/RuntimeHostLoop.cpp"
     "${runtime}/Private/RuntimeWorker.cpp" "${runtime}/Private/RuntimeShutdown.cpp"
     "${runtime}/Private/RuntimeAgents.cpp" "${runtime}/Private/RuntimeUtility.cpp"
@@ -109,6 +112,13 @@ else()
 endif()
 
 if(BUILD_TESTING)
+    add_executable(RuntimeCompletePipelineTest RuntimeCompletePipelineTest.cpp)
+    target_link_libraries(RuntimeCompletePipelineTest PRIVATE NexusAIRuntime Threads::Threads)
+    target_include_directories(RuntimeCompletePipelineTest PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../../Examples/Portable")
+    nexus_compile_without_exceptions(RuntimeCompletePipelineTest)
+    foreach(complete_pipeline_case required all)
+        add_test(NAME RuntimeCompletePipeline_${complete_pipeline_case} COMMAND RuntimeCompletePipelineTest ${complete_pipeline_case})
+    endforeach()
     add_executable(RuntimePlanningTest RuntimePlanningTest.cpp)
     target_link_libraries(RuntimePlanningTest PRIVATE NexusAIRuntime NexusScheduler Threads::Threads)
     target_include_directories(RuntimePlanningTest PRIVATE "${runtime}/Private")

@@ -1,3 +1,7 @@
+#include "AIRuntime/RuntimeReplay.h"
+#include "AIRuntime/RuntimeInstance.h"
+#include "RuntimeReplayCandidate.h"
+#include "RuntimeCompleteReplayPolicy.h"
 #include "RuntimeReplayState.h"
 #include "RuntimeInstanceState.h"
 
@@ -411,6 +415,197 @@ ERuntimeStatus FRuntimeAdmissionState::PrepareReplay(std::span<const FAdmissionR
 	const ERuntimeStatus Status = Candidate->Prepare(Config, Records, InControls);
 	if (Status != ERuntimeStatus::Ready) { return Status; }
 	Replay.swap(Candidate);
+	return ERuntimeStatus::Ready;
+}
+}
+
+namespace Nexus::AIRuntime
+{
+namespace RuntimeCompleteReplay
+{
+class FOperation
+{
+public:
+	explicit FOperation(std::atomic_flag& InGate) noexcept : Gate(InGate), bHeld(!Gate.test_and_set(std::memory_order_acquire)) {}
+	~FOperation() { if (bHeld) { Gate.clear(std::memory_order_release); } }
+	explicit operator bool() const noexcept { return bHeld; }
+private:
+	std::atomic_flag& Gate;
+	bool bHeld;
+};
+auto DescriptorIdentity(const FProviderDescriptor& Value) noexcept
+{
+	return std::tie(Value.Id, Value.Mode, Value.Capabilities, Value.Units, Value.Peer, Value.RequestSchema, Value.ResultSchema, Value.MaxInFlight);
+}
+bool Pristine(const FInstanceState& State) noexcept
+{
+	for (const auto& Agent : State.Agents) { if (Agent.bOccupied) { return false; } }
+	return State.Clock.Observe().Tick == 0 && (!State.Stimulus || State.Stimulus->IsPristine())
+		&& (!State.Hearing || State.Hearing->IsPristine()) && (!State.Vision || State.Vision->IsPristine())
+		&& (!State.Cognition || State.Cognition->IsPristine()) && (!State.Blackboard || State.Blackboard->IsPristine())
+		&& (!State.Actions || State.Actions->IsPristine()) && (!State.Planning || State.Planning->IsPristine());
+}
+void CaptureCounts(const FInstanceState& State, FRuntimeReplayTopology& Topology) noexcept
+{
+	Topology.UtilityRevisionCount = State.Utility ? State.Utility->Catalog->PublishedCount() : 0;
+	Topology.SpatialSourceCount = State.Spatial ? State.Spatial->Catalog->PublishedCount() : 0;
+	Topology.SpatialExposureCount = State.Spatial && State.Spatial->Queries ? State.Spatial->Queries->Exposures->PublishedCount() : 0;
+	Topology.SpatialDispatchCount = State.Spatial ? State.Spatial->DispatchCount : 0;
+	Topology.SceneCount = State.Foliage ? State.Foliage->PublishedCount() : 0;
+	Topology.NavigationCount = State.BeliefNavigation ? State.BeliefNavigation->PublishedCount() : 0;
+	Topology.ConditionBundleCount = State.ConditionBundles ? State.ConditionBundles->PublishedCount() : 0;
+	Topology.HfsmProgramCount = State.HfsmPrograms ? State.HfsmPrograms->PublishedCount() : 0;
+	Topology.PlanningProgramCount = State.PlanningPrograms ? State.PlanningPrograms->PublishedCount() : 0;
+	Topology.VisionDispatchCount = State.Vision ? State.Vision->DispatchCount() : 0;
+}
+}
+bool FRuntimeReplayTopology::operator==(const FRuntimeReplayTopology& Other) const noexcept
+{
+	if (std::tie(UtilityRevisionCount, SpatialSourceCount, SpatialExposureCount, SceneCount, NavigationCount, ConditionBundleCount,
+			HfsmProgramCount, PlanningProgramCount, SpatialDispatchCount, VisionDispatchCount, SpatialProviderCount, VisionProviderCount)
+		!= std::tie(Other.UtilityRevisionCount, Other.SpatialSourceCount, Other.SpatialExposureCount, Other.SceneCount, Other.NavigationCount,
+			Other.ConditionBundleCount, Other.HfsmProgramCount, Other.PlanningProgramCount, Other.SpatialDispatchCount,
+			Other.VisionDispatchCount, Other.SpatialProviderCount, Other.VisionProviderCount)
+		|| SpatialProviderCount > SpatialProviders.size() || VisionProviderCount > VisionProviders.size()) { return false; }
+	for (std::size_t Index = 0; Index < SpatialProviderCount; ++Index)
+	{
+		const auto& A = SpatialProviders[Index]; const auto& B = Other.SpatialProviders[Index];
+		if (RuntimeCompleteReplay::DescriptorIdentity(A.Descriptor) != RuntimeCompleteReplay::DescriptorIdentity(B.Descriptor)
+			|| A.QueueSlots != B.QueueSlots || A.bLarge != B.bLarge || A.RetainedPortBytes != B.RetainedPortBytes) { return false; }
+	}
+	for (std::size_t Index = 0; Index < VisionProviderCount; ++Index)
+	{
+		const auto& A = VisionProviders[Index]; const auto& B = Other.VisionProviders[Index];
+		if (RuntimeCompleteReplay::DescriptorIdentity(A.Descriptor) != RuntimeCompleteReplay::DescriptorIdentity(B.Descriptor)
+			|| A.QueueSlots != B.QueueSlots || A.ContextRevisionBytes != B.ContextRevisionBytes
+			|| A.ContextRevisionBytes > A.ContextRevision.size()
+			|| !std::equal(A.ContextRevision.begin(), A.ContextRevision.begin() + A.ContextRevisionBytes, B.ContextRevision.begin())) { return false; }
+	}
+	return true;
+}
+bool FRuntimeReplaySetup::operator==(const FRuntimeReplaySetup& Other) const noexcept
+{
+	return Config == Other.Config && Seeds == Other.Seeds && Topology == Other.Topology;
+}
+ERuntimeStatus FRuntimeInstance::BeginRuntimeRecording(FRuntimeOwner Owner) noexcept
+{
+	RuntimeCompleteReplay::FOperation Guard(Operation);
+	if (!Guard) { return ERuntimeStatus::Busy; }
+	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	auto& S = *State;
+	const auto Admission = S.Admission.Observe();
+	if (S.bRuntimeRecording || S.bRuntimeReplay || S.bPerceptionRecording || Admission.bReplay
+		|| !RuntimeCompleteReplay::Pristine(S) || !S.Config.Admission.TraceRecordsPerStream || !S.Config.Admission.MaxReplayRecords
+		|| Admission.Intake || Admission.Terminals || Admission.Pending || Admission.Recorded) { return ERuntimeStatus::InvalidTransition; }
+	if (S.Utility)
+	{
+		if (S.Utility->IsManaged()) { return ERuntimeStatus::InvalidTransition; }
+		if (S.Utility->Captures) { for (const auto& Slot : S.Utility->Captures->Slots) { if (Slot.bOccupied) { return ERuntimeStatus::InvalidTransition; } } }
+	}
+	if (S.Spatial)
+	{
+		const auto& Spatial = *S.Spatial;
+		if (Spatial.IsManaged() || !Spatial.Config.MaxDispatchTraceRecords || Spatial.bStopped || Spatial.bDispatchMismatch
+			|| Spatial.CoverPool.HasNonUniqueAnchors() || Spatial.TerrainPool.HasNonUniqueAnchors()) { return ERuntimeStatus::InvalidTransition; }
+		for (const auto& Tile : Spatial.Tiles) { if (Tile.bUsed) { return ERuntimeStatus::InvalidTransition; } }
+		if (Spatial.Queries)
+		{
+			if (Spatial.Queries->Diagnostics.HasNonUniqueAnchors()) { return ERuntimeStatus::InvalidTransition; }
+			for (const auto& Query : Spatial.Queries->Slots) { if (Query.bUsed) { return ERuntimeStatus::InvalidTransition; } }
+		}
+	}
+	FRuntimeReplayInitialSeeds Seeds;
+	Seeds.NextAgentOrdinal = S.NextAgentOrdinal;
+	Seeds.NextUtilityCaptureOrdinal = S.Utility && S.Utility->Captures ? S.Utility->Captures->NextOrdinal : 1;
+	Seeds.NextSpatialTileIncarnation = S.NextSpatialTileIncarnation;
+	Seeds.NextSpatialProviderIncarnation = S.Spatial ? S.Spatial->Setup.InitialProviderIncarnation : S.NextSpatialProviderIncarnation;
+	Seeds.NextSpatialPinOrdinal = S.Spatial ? S.Spatial->NextPin : S.NextSpatialPinOrdinal;
+	Seeds.NextSpatialQueryIncarnation = S.Spatial && S.Spatial->Queries ? S.Spatial->Queries->NextIncarnation : S.NextSpatialQueryIncarnation;
+	Seeds.Stimulus = S.Stimulus ? S.Stimulus->GetSeeds() : S.StimulusSeeds;
+	Seeds.Hearing = S.Hearing ? S.Hearing->GetSeeds() : S.HearingSeeds;
+	Seeds.Vision = S.VisionSeeds;
+	Seeds.Cognition = S.Cognition ? S.Cognition->GetSeeds() : S.CognitionSeeds;
+	Seeds.Blackboard = S.Blackboard ? S.Blackboard->GetSeeds() : S.BlackboardSeeds;
+	Seeds.Actions = S.Actions ? S.Actions->GetSeeds() : S.ActionsSeeds;
+	Seeds.Planning = S.Planning ? S.Planning->GetSeeds() : S.PlanningSeeds;
+	if (!RuntimeCompleteReplayPolicy::SeedsValid(Seeds, static_cast<bool>(S.Spatial))) { return ERuntimeStatus::GenerationExhausted; }
+	FRuntimeReplayTopology Topology;
+	if (S.Spatial)
+	{
+		if (S.Spatial->Setup.Providers > Topology.SpatialProviders.size()) { return ERuntimeStatus::InvalidReplay; }
+		Topology.SpatialProviderCount = S.Spatial->Setup.Providers;
+		std::copy_n(S.Spatial->Setup.Links.begin(), Topology.SpatialProviderCount, Topology.SpatialProviders.begin());
+	}
+	Topology.VisionProviderCount = S.Vision ? S.Vision->ProviderCount() : 0;
+	if (Topology.VisionProviderCount > Topology.VisionProviders.size()) { return ERuntimeStatus::InvalidReplay; }
+	for (std::uint32_t Index = 0; Index < Topology.VisionProviderCount; ++Index)
+	{
+		const auto Status = S.Vision->ReadProviderSetup(Index, Topology.VisionProviders[Index]);
+		if (Status != ERuntimeStatus::Ready) { return Status; }
+	}
+	// The journal transition is the last operation that can fail; all other feature flags publish together.
+	if (S.Vision)
+	{
+		const auto Status = S.Vision->BeginRecording();
+		if (Status != ERuntimeStatus::Ready) { return Status; }
+	}
+	S.RuntimeInitialSeeds = Seeds; S.RuntimeInitialTopology = Topology; S.RuntimeInitialBudget = S.Config.StageBudget;
+	S.StimulusSeeds = Seeds.Stimulus; S.HearingSeeds = Seeds.Hearing; S.VisionSeeds = Seeds.Vision; S.CognitionSeeds = Seeds.Cognition;
+	S.BlackboardSeeds = Seeds.Blackboard; S.ActionsSeeds = Seeds.Actions; S.PlanningSeeds = Seeds.Planning;
+	S.PerceptionInitialNextAgentOrdinal = Seeds.NextAgentOrdinal; S.PerceptionInitialBudget = S.Config.StageBudget;
+	S.VisionInitialProviders = Topology.VisionProviders; S.VisionInitialProviderCount = Topology.VisionProviderCount;
+	if (S.Utility)
+	{
+		S.Utility->Setup = {Seeds.NextAgentOrdinal, S.Config.Utility, 0, Seeds.NextUtilityCaptureOrdinal};
+		S.Utility->Mode = FRuntimeUtilityState::EMode::Recording;
+	}
+	if (S.Spatial)
+	{
+		S.Spatial->Setup.Config = S.Config; S.Spatial->Setup.InitialTileIncarnation = Seeds.NextSpatialTileIncarnation;
+		S.Spatial->Setup.InitialPinOrdinal = Seeds.NextSpatialPinOrdinal; S.Spatial->Setup.InitialQueryIncarnation = Seeds.NextSpatialQueryIncarnation;
+		S.Spatial->Mode = FRuntimeSpatialState::EMode::Recording;
+	}
+	S.bPerceptionRecording = true; S.bRuntimeRecording = true;
+	return ERuntimeStatus::Ready;
+}
+ERuntimeStatus FRuntimeInstance::ReadRuntimeReplaySetup(FRuntimeOwner Owner, FRuntimeReplaySetup& Out) const noexcept
+{
+	RuntimeCompleteReplay::FOperation Guard(Operation);
+	if (!Guard) { return ERuntimeStatus::Busy; }
+	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	const auto& S = *State;
+	if ((!S.bRuntimeRecording && !S.bRuntimeReplay) || Lifecycle != ERuntimeLifecycle::Stopped) { return ERuntimeStatus::InvalidTransition; }
+	if (S.bFoliageVisibilityFailure || S.bNavigationVisibilityFailure || S.bConditionBundleVisibilityFailure
+		|| S.bHfsmProgramVisibilityFailure || S.bPlanningProgramVisibilityFailure
+		|| (S.Spatial && S.Spatial->bDispatchMismatch) || (S.Vision && !S.Vision->DispatchReplayComplete())
+		|| S.StopDiagnostics.AdmissionStatus != ERuntimeStatus::Ready) { return ERuntimeStatus::InvalidReplay; }
+	const auto Records = S.Admission.Replay ? S.Admission.Replay->RecordCount : S.Admission.RecordedReplayRecords;
+	if (Records > S.Config.Admission.MaxReplayRecords) { return ERuntimeStatus::InvalidReplay; }
+	FRuntimeReplaySetup Candidate;
+	Candidate.Config = S.Config; Candidate.Config.StageBudget = S.RuntimeInitialBudget;
+	Candidate.Seeds = S.RuntimeInitialSeeds; Candidate.Topology = S.RuntimeInitialTopology;
+	RuntimeCompleteReplay::CaptureCounts(S, Candidate.Topology);
+	Out = Candidate;
+	return ERuntimeStatus::Ready;
+}
+ERuntimeStatus FRuntimeInstance::PrepareRuntimeReplay(FRuntimeOwner Owner, const FRuntimeReplaySetup& Setup,
+	const FRuntimeReplayInputsView& Inputs) noexcept
+{
+	RuntimeCompleteReplay::FOperation Guard(Operation);
+	if (!Guard) { return ERuntimeStatus::Busy; }
+	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
+	const auto Valid = ValidateRuntimeReplay(*State, Setup, Inputs);
+	if (Valid != ERuntimeStatus::Ready) { return Valid; }
+	FRuntimeReplayCandidate Candidate;
+	const auto Prepared = PrepareRuntimeReplayCandidate(*State, Setup, Inputs, Candidate);
+	if (Prepared != ERuntimeStatus::Ready) { return Prepared; }
+	const auto Admission = State->Admission.PrepareReplay(Inputs.AdmissionRecords, Inputs.Controls);
+	if (Admission != ERuntimeStatus::Ready) { return Admission; }
+	CommitRuntimeReplayCandidate(*State, std::move(Candidate));
+	State->RuntimeInitialSeeds = Setup.Seeds; State->RuntimeInitialTopology = Setup.Topology; State->RuntimeInitialBudget = Setup.Config.StageBudget;
+	State->bRuntimeReplay = true; State->bRuntimeRecording = false; State->bPerceptionRecording = false;
+	State->Admission.StartReplay(*State);
+	if (State->Admission.ReplayStopsAt(0)) { Lifecycle = ERuntimeLifecycle::Stopped; }
 	return ERuntimeStatus::Ready;
 }
 }

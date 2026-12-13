@@ -19,6 +19,7 @@
 #include "RuntimePlanningState.h"
 #include "RuntimePlanningProgramCatalogState.h"
 #include "AIRuntime/RuntimePerceptionReplay.h"
+#include "AIRuntime/RuntimeReplay.h"
 #include "RuntimePerceptionStages.h"
 #include "AITransport/EndpointRegistry.h"
 #include "NexusRuntimeSupport/FallibleBuffer.h"
@@ -175,6 +176,10 @@ struct FInstanceState
 	std::uint32_t VisionInitialProviderCount = 0;
 	std::uint32_t PerceptionInitialBudget = 0;
 	bool bPerceptionRecording = false;
+	FRuntimeReplayInitialSeeds RuntimeInitialSeeds;
+	FRuntimeReplayTopology RuntimeInitialTopology;
+	std::uint32_t RuntimeInitialBudget = 0;
+	bool bRuntimeRecording = false, bRuntimeReplay = false;
 #if defined(NEXUS_AI_RUNTIME_TEST_HOOKS)
 	std::atomic_uint8_t TestCutoffGate{0};
 	std::atomic_uint8_t TestSpatialCatalogGate{0};

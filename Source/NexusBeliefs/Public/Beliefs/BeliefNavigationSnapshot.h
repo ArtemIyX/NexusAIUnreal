@@ -57,6 +57,9 @@ public:
 	NEXUSBELIEFS_API ~FBeliefNavigationSnapshot() override;
 	[[nodiscard]] static NEXUSBELIEFS_API EBeliefStatus Measure(const FBeliefNavigationInput&, const FBeliefNavigationLimits&, FBeliefNavigationCapacity&) noexcept;
 	[[nodiscard]] static NEXUSBELIEFS_API EBeliefStatus Prepare(const FBeliefNavigationInput&, const FBeliefNavigationLimits&, FBeliefNavigationLease&) noexcept;
+	// Nonallocating header/count envelope; Decode also verifies every cell and canonical graph. Failure preserves output.
+	// Capacity includes Decode's input-cell allocation in addition to the preparation allocation sites.
+	[[nodiscard]] static NEXUSBELIEFS_API EBeliefStatus MeasureCanonical(std::span<const std::byte>, const FBeliefNavigationLimits&, FBeliefNavigationCapacity&) noexcept;
 	[[nodiscard]] static NEXUSBELIEFS_API EBeliefStatus Decode(std::span<const std::byte>, const FBeliefNavigationLimits&, FBeliefNavigationLease&) noexcept;
 	[[nodiscard]] FBeliefNavigationKey GetKey() const noexcept { return Key; }
 	[[nodiscard]] FBeliefNavigationStats GetStats() const noexcept { return Stats; }

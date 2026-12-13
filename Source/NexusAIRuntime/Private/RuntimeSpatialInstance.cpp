@@ -1,5 +1,6 @@
 #include "AIRuntime/RuntimeInstance.h"
 #include "RuntimeInstanceState.h"
+#include "RuntimeReplayOutput.h"
 #include "Spatial/Providers/SpatialNavSourceCodec.h"
 #include "Spatial/Providers/SpatialProviderCapabilities.h"
 
@@ -219,6 +220,7 @@ ERuntimeStatus FRuntimeInstance::ReadSpatialReplaySetup(FRuntimeOwner Owner, FSp
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->Spatial) { return ERuntimeStatus::SpatialDisabled; }
 	if (Lifecycle != ERuntimeLifecycle::Stopped || State->Spatial->Mode != FRuntimeSpatialState::EMode::Recording) { return ERuntimeStatus::InvalidTransition; }
+	if (State->bRuntimeRecording || State->bRuntimeReplay) { return ERuntimeStatus::InvalidReplay; }
 	if (State->Spatial->bDispatchMismatch) { return ERuntimeStatus::InvalidReplay; }
 	FSpatialReplaySetup Candidate = State->Spatial->Setup;
 	Candidate.ManifestCount = State->Spatial->Catalog->PublishedCount();
@@ -234,7 +236,8 @@ ERuntimeStatus FRuntimeInstance::CopySpatialSourceRevision(FRuntimeOwner Owner, 
 	if (!Lock) { return ERuntimeStatus::Busy; }
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->Spatial) { return ERuntimeStatus::SpatialDisabled; }
-	if (Lifecycle != ERuntimeLifecycle::Stopped || State->Spatial->Mode != FRuntimeSpatialState::EMode::Recording) { return ERuntimeStatus::InvalidTransition; }
+	if (Lifecycle != ERuntimeLifecycle::Stopped || (State->Spatial->Mode != FRuntimeSpatialState::EMode::Recording && !State->bRuntimeReplay)) { return ERuntimeStatus::InvalidTransition; }
+	if (!RuntimeReplayOutput::Disjoint({Bytes, RuntimeReplayOutput::Bytes(OutKey), RuntimeReplayOutput::Bytes(OutWritten)})) { return ERuntimeStatus::InvalidConfiguration; }
 	FSpatialSourceCatalogEntryView Entry;
 	if (State->Spatial->Catalog->ReadEntry(Index, State->Spatial->Catalog->PublishedCount(), Entry) != ESpatialSourcePublicationStatus::Ready)
 	{
@@ -252,7 +255,8 @@ ERuntimeStatus FRuntimeInstance::CopySpatialSourceVisibility(FRuntimeOwner Owner
 	if (!Lock) { return ERuntimeStatus::Busy; }
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->Spatial) { return ERuntimeStatus::SpatialDisabled; }
-	if (Lifecycle != ERuntimeLifecycle::Stopped || State->Spatial->Mode != FRuntimeSpatialState::EMode::Recording) { return ERuntimeStatus::InvalidTransition; }
+	if (Lifecycle != ERuntimeLifecycle::Stopped || (State->Spatial->Mode != FRuntimeSpatialState::EMode::Recording && !State->bRuntimeReplay)) { return ERuntimeStatus::InvalidTransition; }
+	if (!RuntimeReplayOutput::Disjoint({std::as_bytes(Values), RuntimeReplayOutput::Bytes(OutCount)})) { return ERuntimeStatus::InvalidConfiguration; }
 	if (Values.size() < State->Spatial->VisibilityCount) { return ERuntimeStatus::CapacityExceeded; }
 	std::copy_n(State->Spatial->Visibility.begin(), State->Spatial->VisibilityCount, Values.begin());
 	OutCount = State->Spatial->VisibilityCount;
@@ -266,6 +270,7 @@ ERuntimeStatus FRuntimeInstance::CopySpatialDispatch(FRuntimeOwner Owner, std::u
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->Spatial) { return ERuntimeStatus::SpatialDisabled; }
 	if (Lifecycle != ERuntimeLifecycle::Stopped || State->Spatial->Mode == FRuntimeSpatialState::EMode::Manual) { return ERuntimeStatus::InvalidTransition; }
+	if (!RuntimeReplayOutput::Disjoint({Bytes, RuntimeReplayOutput::Bytes(Out), RuntimeReplayOutput::Bytes(OutWritten)})) { return ERuntimeStatus::InvalidConfiguration; }
 	if (Index >= State->Spatial->DispatchCount) { return ERuntimeStatus::UnknownSpatialDispatch; }
 	const auto Record = State->Spatial->Dispatches[Index];
 	if (Bytes.size() < Record.Bytes) { return ERuntimeStatus::CapacityExceeded; }

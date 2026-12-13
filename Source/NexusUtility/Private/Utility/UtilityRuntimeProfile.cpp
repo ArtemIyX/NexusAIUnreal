@@ -1,7 +1,11 @@
 #include "Utility/UtilityRuntimeProfile.h"
 
 #include "UtilityRuntimeBindings.h"
+#include "Profile/UtilityProfileArchive.h"
+#include "Profile/UtilityProfileWire.h"
 
+#include <array>
+#include <limits>
 #include <utility>
 
 namespace Nexus::Utility
@@ -43,6 +47,63 @@ FUtilityProfileError FUtilityRuntimeProfile::Cook(FUtilityProfileDefinition Defi
 FUtilityProfileError FUtilityRuntimeProfile::Load(std::span<const std::byte> Bytes, FUtilityRuntimeProfileLease& OutProfile) noexcept
 {
 	return LoadPrepared(Bytes, OutProfile, true);
+}
+
+FUtilityProfileError FUtilityRuntimeProfile::MeasureScalarCanonical(std::span<const std::byte> Bytes,
+	FUtilityRuntimeProfileCapacity& OutCapacity) noexcept
+{
+	if (!Bytes.empty())
+	{
+		const auto Input = reinterpret_cast<std::uintptr_t>(Bytes.data());
+		const auto Output = reinterpret_cast<std::uintptr_t>(&OutCapacity);
+		if (Input <= Output ? Output - Input < Bytes.size() : Input - Output < sizeof(OutCapacity))
+		{
+			return {EUtilityProfileStatus::InvalidBytes};
+		}
+	}
+	if (Bytes.size() > FUtilityProfileLimits::MaxCookedBytes) { return {EUtilityProfileStatus::CountLimit}; }
+	FUtilityProfileArchive Reader(Bytes);
+	FUtilityProfileHeader Header;
+	if (!FUtilityProfileWire::TransferHeader(Reader, Header)) { return {EUtilityProfileStatus::InvalidHeader}; }
+	if (Header.FactCount > FUtilityProfileLimits::MaxFacts || Header.BucketCount > FUtilityProfileLimits::MaxBuckets ||
+		Header.OptionCount > FUtilityProfileLimits::MaxOptions) { return {EUtilityProfileStatus::CountLimit}; }
+	std::array<FUtilityProfileFact, FUtilityProfileLimits::MaxFacts> Facts;
+	std::array<FUtilityProfileBucket, FUtilityProfileLimits::MaxBuckets> Buckets;
+	std::array<FUtilityProfileOption, FUtilityProfileLimits::MaxOptions> Options;
+	const FUtilityProfileStorageView Storage{std::span{Facts}.first(Header.FactCount),
+		std::span{Buckets}.first(Header.BucketCount), std::span{Options}.first(Header.OptionCount)};
+	FUtilityIndex FactBytes = 0;
+	if (!FUtilityProfileWire::TransferRows(Reader, Header, Storage, FactBytes) || Reader.GetPosition() != Bytes.size())
+	{
+		return {EUtilityProfileStatus::InvalidBytes};
+	}
+	if (Header.Settings.LayoutAbi != Blackboard::FBlackboardAbi::Version || !Header.Settings.LayoutHash ||
+		Header.Settings.LayoutHash > (std::numeric_limits<Blackboard::FBlackboardLayoutHash>::max)())
+	{
+		return {EUtilityProfileStatus::InvalidLayout, Header.Settings.Id};
+	}
+	if (Header.Settings.Selection > EUtilitySelectionMode::WeightedTopN) { return {EUtilityProfileStatus::InvalidSelection, Header.Settings.Id}; }
+	for (const auto& Fact : Storage.Facts)
+	{
+		if (Fact.Unit > EUtilityFactUnit::Metres) { return {EUtilityProfileStatus::InvalidFact, Fact.Id}; }
+	}
+	FUtilityRuntimeProfileCapacity Capacity;
+	if (const auto Error = FUtilityRuntimeBindings::MeasureScalar(Storage.Facts, Storage.Options,
+		static_cast<Blackboard::FBlackboardLayoutHash>(Header.Settings.LayoutHash), Capacity)) { return Error; }
+	const auto CookedBytes = RuntimeSupport::SharedAllocationSize<FUtilityCookedProfile>() +
+		Storage.Facts.size_bytes() + Storage.Buckets.size_bytes() + Storage.Options.size_bytes() + Bytes.size();
+	const auto RuntimeBytes = RuntimeSupport::SharedAllocationSize<FUtilityRuntimeProfile>();
+	const auto Maximum = static_cast<std::size_t>((std::numeric_limits<std::ptrdiff_t>::max)());
+	if (CookedBytes > Maximum - RuntimeBytes || Capacity.ReservedBytes > Maximum - RuntimeBytes - CookedBytes)
+	{
+		return {EUtilityProfileStatus::CountLimit};
+	}
+	Capacity.ReservedBytes += CookedBytes + RuntimeBytes;
+	Capacity.ColdPeakBytes = Capacity.ReservedBytes;
+	Capacity.AllocationCount += 2 + std::size_t(!Storage.Facts.empty()) + std::size_t(!Storage.Buckets.empty()) +
+		std::size_t(!Storage.Options.empty()) + std::size_t(!Bytes.empty());
+	OutCapacity = Capacity;
+	return {};
 }
 
 FUtilityProfileError FUtilityRuntimeProfile::LoadScalar(std::span<const std::byte> Bytes, FUtilityRuntimeProfileLease& OutProfile) noexcept

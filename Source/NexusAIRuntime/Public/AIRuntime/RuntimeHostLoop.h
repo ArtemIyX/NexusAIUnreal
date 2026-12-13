@@ -67,6 +67,12 @@ public:
 	[[nodiscard]] ERuntimeStatus TryExtractAdmissionTrace(std::uint64_t Source, FAdmissionTraceBuffers Buffers, FAdmissionTraceRecord& Out) noexcept
 	{ return Session.TryExtractAdmissionTrace(Source, Buffers, Out); }
 	[[nodiscard]] ERuntimeStatus TryExtractAdmissionControl(FAdmissionControlRecord& Out) noexcept { return Session.TryExtractAdmissionControl(Out); }
+	[[nodiscard]] ERuntimeStatus BeginRuntimeRecording() noexcept
+	{ return Session.BeginRuntimeRecording(); }
+	[[nodiscard]] ERuntimeStatus ReadRuntimeReplaySetup(FRuntimeReplaySetup& Out) const noexcept
+	{ return Session.ReadRuntimeReplaySetup(Out); }
+	[[nodiscard]] ERuntimeStatus PrepareRuntimeReplay(const FRuntimeReplaySetup& Setup, const FRuntimeReplayInputsView& Inputs) noexcept
+	{ return Session.PrepareRuntimeReplay(Setup, Inputs); }
 	[[nodiscard]] ERuntimeStatus AcquirePlanningProgramPublisher(FPlanningProgramPublisher& Out) noexcept
 	{ return Session.AcquirePlanningProgramPublisher(Out); }
 	[[nodiscard]] ERuntimeStatus CopyPlanningProgramRevision(std::uint32_t Index, std::span<std::byte> Bytes, FRuntimePlanningProgramKey& OutKey, std::size_t& OutWritten) const noexcept

@@ -110,6 +110,31 @@ EFoliageSceneStatus ReadHeader(FReader& R, const FRuntimeFoliageSceneLimits& L, 
 		|| MediaCount * FoliageEnvelopeMediumBytes != R.Bytes.size() - R.Offset) { return EFoliageSceneStatus::InvalidScene; }
 	return EFoliageSceneStatus::Ready;
 }
+EFoliageSceneStatus MeasureCanonicalEnvelope(std::span<const std::byte> Bytes, const FRuntimeFoliageSceneLimits& Limits,
+	FRuntimeFoliageSceneCapacity& Out) noexcept
+{
+	if (!ValidLimits(Limits)) { return EFoliageSceneStatus::InvalidConfiguration; }
+	if (Bytes.size() > Limits.MaxCanonicalBytes) { return EFoliageSceneStatus::ByteCapacity; }
+	if (Bytes.size() < FoliageEnvelopeHeaderBytes) { return EFoliageSceneStatus::InvalidScene; }
+	FReader Reader{Bytes}; FRuntimeFoliageSceneView View; std::size_t MediaCount = 0;
+	const auto Header = ReadHeader(Reader, Limits, View, MediaCount);
+	if (Header != EFoliageSceneStatus::Ready) { return Header; }
+	FRuntimeFoliageSceneCapacity Candidate;
+	const auto Measured = MeasureFoliageScene(View, Limits, Candidate);
+	if (Measured != EFoliageSceneStatus::Ready) { return Measured; }
+	if (MediaCount > View.Grid.MaxMedia) { return EFoliageSceneStatus::ByteCapacity; }
+	std::uint64_t Previous = 0;
+	for (std::size_t Index = 0; Index < MediaCount; ++Index)
+	{
+		const auto Value = ReadMedium(Reader);
+		if (!Medium(Value) || Value.Key <= Previous) { return EFoliageSceneStatus::InvalidScene; }
+		Previous = Value.Key;
+	}
+	if (!Reader.Valid || Reader.Offset != Bytes.size()) { return EFoliageSceneStatus::InvalidScene; }
+	Candidate.CanonicalBytes = Bytes.size();
+	Out = Candidate;
+	return EFoliageSceneStatus::Ready;
+}
 EFoliageSceneStatus ValidateEnvelopeLimits(std::span<const std::byte> Bytes, const FRuntimeFoliageSceneLimits& Limits) noexcept
 {
 	if (!ValidLimits(Limits)) { return EFoliageSceneStatus::InvalidConfiguration; }

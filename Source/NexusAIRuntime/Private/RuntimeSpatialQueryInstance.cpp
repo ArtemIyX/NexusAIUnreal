@@ -1,5 +1,6 @@
 #include "AIRuntime/RuntimeInstance.h"
 #include "RuntimeInstanceState.h"
+#include "RuntimeReplayOutput.h"
 #include "Spatial/Providers/SpatialProviderCapabilities.h"
 #include "Spatial/Providers/SpatialExposureCodec.h"
 
@@ -71,7 +72,10 @@ ERuntimeStatus FRuntimeInstance::CopySpatialExposureRevision(FRuntimeOwner Owner
 	if (!Lock) { return ERuntimeStatus::Busy; }
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->Spatial || !State->Spatial->Queries) { return ERuntimeStatus::SpatialQueriesDisabled; }
-	if (Lifecycle != ERuntimeLifecycle::Stopped || State->Spatial->Mode != FRuntimeSpatialState::EMode::Recording) { return ERuntimeStatus::InvalidTransition; }
+	if (Lifecycle != ERuntimeLifecycle::Stopped || (State->Spatial->Mode != FRuntimeSpatialState::EMode::Recording && !State->bRuntimeReplay)) { return ERuntimeStatus::InvalidTransition; }
+	const auto OrdinalBytes = OutStorageOrdinal ? RuntimeReplayOutput::Bytes(*OutStorageOrdinal) : std::span<const std::byte>{};
+	if (!RuntimeReplayOutput::Disjoint({Bytes, RuntimeReplayOutput::Bytes(OutKey), RuntimeReplayOutput::Bytes(OutWritten), OrdinalBytes}))
+	{ return ERuntimeStatus::InvalidConfiguration; }
 	const auto& Catalog = State->Spatial->Queries->Exposures;
 	FSpatialExposureCatalogEntryView Entry;
 	if (Catalog->ReadEntry(Index, Catalog->PublishedCount(), Entry) != ESpatialExposurePublicationStatus::Ready) { return ERuntimeStatus::Empty; }

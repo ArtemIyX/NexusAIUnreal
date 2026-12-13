@@ -1,5 +1,6 @@
 #include "AIRuntime/RuntimeInstance.h"
 #include "RuntimeInstanceState.h"
+#include "RuntimeReplayOutput.h"
 #include "AITransport/OwnedMessageLane.h"
 
 #include <algorithm>
@@ -63,6 +64,8 @@ ERuntimeStatus FRuntimeInstance::CopyPerceptionVisionDispatch(FRuntimeOwner Owne
 	if (!Guard) { return ERuntimeStatus::Busy; }
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->Vision || Lifecycle != ERuntimeLifecycle::Stopped || (!State->bPerceptionRecording && !State->Admission.Observe().bReplay)) { return ERuntimeStatus::InvalidTransition; }
+	if (!RuntimeReplayOutput::Disjoint({Bytes, RuntimeReplayOutput::Bytes(Out), RuntimeReplayOutput::Bytes(OutWritten)}))
+	{ return ERuntimeStatus::InvalidConfiguration; }
 	FVisionDispatchRecord Record;
 	std::span<const std::byte> Canonical;
 	const auto Status = State->Vision->ReadDispatch(Index, Record, Canonical);

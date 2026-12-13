@@ -118,6 +118,37 @@ ESpatialStatus FSpatialNavSourceCodec::Write(const FSpatialNavSnapshot& Nav, std
 	OutWritten = Writer.Offset;
 	return ESpatialStatus::Ready;
 }
+ESpatialStatus FSpatialNavSourceCodec::Validate(std::span<const std::byte> Bytes) noexcept
+{
+	FSpatialRevision Revision;
+	std::uint32_t Count = 0;
+	return NavSourceValidate(Bytes, Revision, Count);
+}
+ESpatialStatus FSpatialNavSourceCodec::MeasureCanonical(std::span<const std::byte> Bytes, FSpatialNavSourceCapacity& Out) noexcept
+{
+	if (!Bytes.empty())
+	{
+		const auto Input = reinterpret_cast<std::uintptr_t>(Bytes.data());
+		const auto Output = reinterpret_cast<std::uintptr_t>(&Out);
+		if (Input <= Output ? Output - Input < Bytes.size() : Input - Output < sizeof(Out))
+		{
+			return ESpatialStatus::InvalidInput;
+		}
+	}
+	FSpatialNavSourceCapacity Candidate;
+	const auto Status = NavSourceValidate(Bytes, Candidate.Revision, Candidate.BoundaryCount);
+	if (Status != ESpatialStatus::Ready)
+	{
+		return Status;
+	}
+	const auto BoundaryStorage = std::size_t(Candidate.BoundaryCount) * sizeof(FSpatialBoundary);
+	Candidate.CanonicalBytes = Bytes.size();
+	Candidate.RetainedBytes = RuntimeSupport::SharedAllocationSize<FSpatialNavSnapshot>() + BoundaryStorage;
+	Candidate.ColdPeakBytes = Candidate.RetainedBytes + BoundaryStorage;
+	Candidate.AllocationCount = Candidate.BoundaryCount ? 3 : 1;
+	Out = Candidate;
+	return ESpatialStatus::Ready;
+}
 ESpatialStatus FSpatialNavSourceCodec::Load(std::span<const std::byte> Bytes, FSpatialNavLease& Out) noexcept
 {
 	FSpatialRevision Revision;

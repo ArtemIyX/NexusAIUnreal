@@ -128,6 +128,7 @@ ERuntimeStatus FRuntimeInstance::ReadPerceptionReplaySetup(FRuntimeOwner Owner, 
 	if (!Guard) { return ERuntimeStatus::Busy; }
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->bPerceptionRecording || Lifecycle != ERuntimeLifecycle::Stopped) { return ERuntimeStatus::InvalidTransition; }
+	if (State->bRuntimeRecording || State->bRuntimeReplay) { return ERuntimeStatus::InvalidReplay; }
 	const auto VisionStage=State->FindStage(VisionStageId);
 	if (State->bFoliageVisibilityFailure || State->bNavigationVisibilityFailure || State->bConditionBundleVisibilityFailure || State->bHfsmProgramVisibilityFailure || State->bPlanningProgramVisibilityFailure || (VisionStage!=State->StageCount
 		&& State->Stages[VisionStage].Observation.LastStopStatus==ERuntimeStatus::InvalidReplay)) { return ERuntimeStatus::InvalidReplay; }

@@ -1,5 +1,6 @@
 #include "AIRuntime/RuntimeInstance.h"
 #include "RuntimeInstanceState.h"
+#include "RuntimeReplayOutput.h"
 #include "NexusRuntimeSupport/ScopedFloatingPointEnvironment.h"
 #include "NexusRuntimeSupport/NexusDiagnostics.h"
 
@@ -698,6 +699,7 @@ ERuntimeStatus FRuntimeInstance::ReadUtilityReplaySetup(FRuntimeOwner Owner, FUt
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->Utility) { return ERuntimeStatus::UtilityDisabled; }
 	const auto& Utility = *State->Utility;
+	if (State->bRuntimeRecording || State->bRuntimeReplay) { return ERuntimeStatus::InvalidReplay; }
 	if (Lifecycle != ERuntimeLifecycle::Stopped || !Utility.Catalog->IsClosed() || Utility.Mode != FRuntimeUtilityState::EMode::Recording) { return ERuntimeStatus::InvalidTransition; }
 	Out = Utility.Setup;
 	Out.ManifestCount = Utility.Catalog->PublishedCount();
@@ -710,7 +712,8 @@ ERuntimeStatus FRuntimeInstance::CopyUtilityCatalogVisibility(FRuntimeOwner Owne
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->Utility) { return ERuntimeStatus::UtilityDisabled; }
 	const auto& Utility = *State->Utility;
-	if (Lifecycle != ERuntimeLifecycle::Stopped || Utility.Mode != FRuntimeUtilityState::EMode::Recording) { return ERuntimeStatus::InvalidTransition; }
+	if (Lifecycle != ERuntimeLifecycle::Stopped || (Utility.Mode != FRuntimeUtilityState::EMode::Recording && !State->bRuntimeReplay)) { return ERuntimeStatus::InvalidTransition; }
+	if (!RuntimeReplayOutput::Disjoint({std::as_bytes(Out), RuntimeReplayOutput::Bytes(OutCount)})) { return ERuntimeStatus::InvalidConfiguration; }
 	if (Out.size() < Utility.VisibilityCount) { return ERuntimeStatus::CapacityExceeded; }
 	if (Utility.VisibilityCount != 0) { std::copy_n(Utility.Visibility.data(), Utility.VisibilityCount, Out.data()); }
 	OutCount = Utility.VisibilityCount;
@@ -724,7 +727,8 @@ ERuntimeStatus FRuntimeInstance::CopyUtilityCatalogRevision(FRuntimeOwner Owner,
 	if (!HasHistoryOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->Utility) { return ERuntimeStatus::UtilityDisabled; }
 	const auto& Utility = *State->Utility;
-	if (Lifecycle != ERuntimeLifecycle::Stopped || Utility.Mode != FRuntimeUtilityState::EMode::Recording) { return ERuntimeStatus::InvalidTransition; }
+	if (Lifecycle != ERuntimeLifecycle::Stopped || (Utility.Mode != FRuntimeUtilityState::EMode::Recording && !State->bRuntimeReplay)) { return ERuntimeStatus::InvalidTransition; }
+	if (!RuntimeReplayOutput::Disjoint({Bytes, RuntimeReplayOutput::Bytes(OutKey), RuntimeReplayOutput::Bytes(OutWritten)})) { return ERuntimeStatus::InvalidConfiguration; }
 	FUtilityCatalogEntryView Entry;
 	const auto Read = Utility.Catalog->ReadEntry(Index, Utility.Catalog->PublishedCount(), Entry);
 	if (Read != EUtilityPublicationStatus::Ready) { return PublicationStatus(Read); }

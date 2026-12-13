@@ -4,6 +4,7 @@
 #include "AITransport/OwnedMessageLane.h"
 #include "AIRuntime/RuntimeConfig.h"
 #include "AIRuntime/RuntimePerceptionReplay.h"
+#include "AIRuntime/RuntimeReplay.h"
 #include "AIRuntime/RuntimeSpatialReplay.h"
 #include "AIRuntime/RuntimeUtilityReplay.h"
 #include "AIRuntime/RuntimeStage.h"
@@ -90,6 +91,9 @@ public:
 	[[nodiscard]] ERuntimeStatus CopyPerceptionNavigationRevision(FRuntimeOwner Owner, std::uint32_t Index, std::span<std::byte> Bytes,
 		Beliefs::FBeliefNavigationKey& OutKey, std::size_t& OutWritten) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyPerceptionNavigationVisibility(FRuntimeOwner Owner, std::span<FBeliefNavigationVisibility> Values, std::size_t& OutCount) const noexcept;
+	[[nodiscard]] ERuntimeStatus BeginRuntimeRecording(FRuntimeOwner Owner) noexcept;
+	[[nodiscard]] ERuntimeStatus ReadRuntimeReplaySetup(FRuntimeOwner Owner, FRuntimeReplaySetup& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus PrepareRuntimeReplay(FRuntimeOwner Owner, const FRuntimeReplaySetup& Setup, const FRuntimeReplayInputsView& Inputs) noexcept;
 	[[nodiscard]] ERuntimeStatus BeginPerceptionRecording(FRuntimeOwner Owner) noexcept;
 	[[nodiscard]] ERuntimeStatus ReadPerceptionReplaySetup(FRuntimeOwner Owner, FPerceptionReplaySetup& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus PreparePerceptionReplay(FRuntimeOwner Owner, const FPerceptionReplaySetup& Setup,

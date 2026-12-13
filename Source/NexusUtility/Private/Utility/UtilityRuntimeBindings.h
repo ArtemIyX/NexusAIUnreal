@@ -14,6 +14,9 @@ class FUtilityRuntimeBindings
 public:
 	FUtilityRuntimeBindings() noexcept = default;
 
+	[[nodiscard]] static FUtilityProfileError MeasureScalar(std::span<const FUtilityProfileFact> Facts,
+		std::span<const FUtilityProfileOption> Options, Blackboard::FBlackboardLayoutHash LayoutHash,
+		FUtilityRuntimeProfileCapacity& OutCapacity) noexcept;
 	[[nodiscard]] FUtilityProfileError PrepareLayout(std::span<const FUtilityProfileFact> Facts) noexcept;
 	[[nodiscard]] FUtilityProfileError Bind(const FUtilityCookedProfile& Profile) noexcept;
 
@@ -35,6 +38,8 @@ public:
 	Blackboard::FBlackboardLayout Layout;
 
 private:
+	[[nodiscard]] static FUtilityProfileError LayoutRecipe(std::span<const FUtilityProfileFact> Facts,
+		Blackboard::FBlackboardLayout* Prepared, Blackboard::FBlackboardPreparation& OutCapacity) noexcept;
 	[[nodiscard]] FUtilityProfileError SetBoardFacts(Blackboard::FBlackboardBoard& Board, const FUtilityCookedProfile& Profile,
 		const FUtilityFactSnapshot& Agent, const FUtilityFactSnapshot* Target) const noexcept;
 	[[nodiscard]] FUtilityProfileError BindGate(FUtilityIndex Index, const FUtilityCookedProfile& Profile) noexcept;

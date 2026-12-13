@@ -36,6 +36,28 @@ struct FReader
 	}
 	double Real() noexcept { return std::bit_cast<double>(Get(8)); }
 };
+bool Overlap(const void* A, std::size_t AN, const void* B, std::size_t BN) noexcept
+{
+	if (!AN || !BN) { return false; }
+	const auto AP = reinterpret_cast<std::uintptr_t>(A), BP = reinterpret_cast<std::uintptr_t>(B);
+	return AP <= BP ? BP - AP < AN : AP - BP < BN;
+}
+EBeliefStatus ReadHeader(std::span<const std::byte> Bytes, const FBeliefNavigationLimits& Limits,
+	FReader& Reader, FBeliefNavigationInput& Input, std::size_t& Count) noexcept
+{
+	if (Bytes.size() < HeaderBytes || Bytes.size() > Limits.MaxCanonicalBytes) { return EBeliefStatus::InvalidEvidence; }
+	if (Reader.Get(4) != Magic || Reader.Get(2) != BeliefNavigationFormatVersion || Reader.Get(2) != 0 || Reader.Get(4) != Bytes.size()) { return EBeliefStatus::InvalidEvidence; }
+	Input.Key.Id = Reader.Get(8); Input.Key.Revision = Reader.Get(8);
+	Input.Width = static_cast<std::uint32_t>(Reader.Get(4)); Input.Height = static_cast<std::uint32_t>(Reader.Get(4));
+	Input.OriginXM = Reader.Real(); Input.OriginYM = Reader.Real(); Input.SpacingM = Reader.Real();
+	if (Reader.Get(4) != 0 || Input.Height == 0 || Input.Width == 0 || Input.Width > Limits.MaxCells / Input.Height) { return EBeliefStatus::InvalidEvidence; }
+	Count = std::size_t(Input.Width) * Input.Height;
+	if (Count > (Bytes.size() - Reader.Offset) / CellBytes || Count * CellBytes != Bytes.size() - Reader.Offset) { return EBeliefStatus::InvalidEvidence; }
+	if (Input.Key.Id == 0 || Input.Key.Revision == 0 || !(Input.SpacingM > 0 && std::isfinite(Input.SpacingM))
+		|| !Position({Input.OriginXM, Input.OriginYM, 0})
+		|| !Position({Input.OriginXM + (Input.Width - 1) * Input.SpacingM, Input.OriginYM + (Input.Height - 1) * Input.SpacingM, 0})) { return EBeliefStatus::InvalidEvidence; }
+	return EBeliefStatus::Ok;
+}
 std::uint32_t Root(std::span<std::uint32_t> Parents, std::uint32_t Index) noexcept
 {
 	while (Parents[Index] != Index) { Parents[Index] = Parents[Parents[Index]]; Index = Parents[Index]; }
@@ -145,22 +167,32 @@ EBeliefStatus FBeliefNavigationSnapshot::Prepare(const FBeliefNavigationInput& I
 	Candidate->Stats.ReservedBytes = C.RequiredBytes + Candidate->Stats.OptionalCacheBytes;
 	Out = FBeliefNavigationLease(std::move(Candidate)); return EBeliefStatus::Ok;
 }
+EBeliefStatus FBeliefNavigationSnapshot::MeasureCanonical(std::span<const std::byte> Bytes, const FBeliefNavigationLimits& L, FBeliefNavigationCapacity& Out) noexcept
+{
+	if (BeliefNavigationSnapshotDetail::Overlap(Bytes.data(), Bytes.size(), &Out, sizeof(Out)) ||
+		BeliefNavigationSnapshotDetail::Overlap(&L, sizeof(L), &Out, sizeof(Out))) { return EBeliefStatus::InvalidEvidence; }
+	if (L.MaxCells == 0 || L.MaxCells > UINT32_MAX || L.MaxPreparedBytes > static_cast<std::size_t>((std::numeric_limits<std::ptrdiff_t>::max)())
+		|| L.MaxCanonicalBytes > UINT32_MAX || L.MaxColdPeakBytes > static_cast<std::size_t>((std::numeric_limits<std::ptrdiff_t>::max)())) { return EBeliefStatus::InvalidSettings; }
+	BeliefNavigationSnapshotDetail::FReader Reader{Bytes}; FBeliefNavigationInput Input;
+	std::size_t Count = 0;
+	const auto Header = BeliefNavigationSnapshotDetail::ReadHeader(Bytes, L, Reader, Input, Count);
+	if (Header != EBeliefStatus::Ok) { return Header; }
+	FBeliefNavigationCapacity Candidate;
+	const auto Status = MeasureCounts(Count, L, Candidate);
+	if (Status != EBeliefStatus::Ok) { return Status; }
+	++Candidate.AllocationCount;
+	Out = Candidate;
+	return EBeliefStatus::Ok;
+}
 EBeliefStatus FBeliefNavigationSnapshot::Decode(std::span<const std::byte> Bytes, const FBeliefNavigationLimits& L, FBeliefNavigationLease& Out) noexcept
 {
-	if (Bytes.size() < BeliefNavigationSnapshotDetail::HeaderBytes || Bytes.size() > L.MaxCanonicalBytes) { return EBeliefStatus::InvalidEvidence; }
 	BeliefNavigationSnapshotDetail::FReader R{Bytes}; FBeliefNavigationInput I;
-	if (R.Get(4) != BeliefNavigationSnapshotDetail::Magic || R.Get(2) != BeliefNavigationFormatVersion || R.Get(2) != 0 || R.Get(4) != Bytes.size()) { return EBeliefStatus::InvalidEvidence; }
-	I.Key.Id = R.Get(8); I.Key.Revision = R.Get(8); I.Width = static_cast<std::uint32_t>(R.Get(4)); I.Height = static_cast<std::uint32_t>(R.Get(4));
-	I.OriginXM = R.Real(); I.OriginYM = R.Real(); I.SpacingM = R.Real();
-	if (R.Get(4) != 0 || I.Height == 0 || I.Width == 0 || I.Width > L.MaxCells / I.Height) { return EBeliefStatus::InvalidEvidence; }
-	const auto Count = std::size_t(I.Width) * I.Height;
-	if (Count > (Bytes.size() - R.Offset) / BeliefNavigationSnapshotDetail::CellBytes || Count * BeliefNavigationSnapshotDetail::CellBytes != Bytes.size() - R.Offset) { return EBeliefStatus::InvalidEvidence; }
+	std::size_t Count = 0;
+	const auto Header = BeliefNavigationSnapshotDetail::ReadHeader(Bytes, L, R, I, Count);
+	if (Header != EBeliefStatus::Ok) { return Header; }
 	FBeliefNavigationCapacity Capacity;
 	const auto Measured = MeasureCounts(Count, L, Capacity);
 	if (Measured != EBeliefStatus::Ok) { return Measured; }
-	if (I.Key.Id == 0 || I.Key.Revision == 0 || !(I.SpacingM > 0 && std::isfinite(I.SpacingM))
-		|| !BeliefNavigationSnapshotDetail::Position({I.OriginXM, I.OriginYM, 0})
-		|| !BeliefNavigationSnapshotDetail::Position({I.OriginXM + (I.Width - 1) * I.SpacingM, I.OriginYM + (I.Height - 1) * I.SpacingM, 0})) { return EBeliefStatus::InvalidEvidence; }
 	RuntimeSupport::FBuffer<FBeliefNavigationCell> Cells;
 	if (!Cells.TryResize(Count)) { return EBeliefStatus::AllocationFailure; }
 	for (auto& V : Cells)

@@ -143,6 +143,31 @@ ESpatialStatus FSpatialExposureCodec::Validate(std::span<const std::byte> Bytes)
 	std::uint32_t Count = 0;
 	return ExposureCodecValidateBytes(Bytes, Revision, Grid, Count);
 }
+ESpatialStatus FSpatialExposureCodec::MeasureCanonical(std::span<const std::byte> Bytes, FSpatialExposureCapacity& Out) noexcept
+{
+	if (!Bytes.empty())
+	{
+		const auto Input = reinterpret_cast<std::uintptr_t>(Bytes.data());
+		const auto Output = reinterpret_cast<std::uintptr_t>(&Out);
+		if (Input <= Output ? Output - Input < Bytes.size() : Input - Output < sizeof(Out))
+		{
+			return ESpatialStatus::InvalidInput;
+		}
+	}
+	FSpatialExposureCapacity Candidate;
+	const auto Status = ExposureCodecValidateBytes(Bytes, Candidate.Source, Candidate.Grid, Candidate.CellCount);
+	if (Status != ESpatialStatus::Ready)
+	{
+		return Status;
+	}
+	const auto CellStorage = std::size_t(Candidate.CellCount) * sizeof(FSpatialExposureCell);
+	Candidate.CanonicalBytes = Bytes.size();
+	Candidate.RetainedBytes = RuntimeSupport::SharedAllocationSize<FSpatialExposureRaster>() + CellStorage;
+	Candidate.ColdPeakBytes = Candidate.RetainedBytes + CellStorage;
+	Candidate.AllocationCount = 3;
+	Out = Candidate;
+	return ESpatialStatus::Ready;
+}
 ESpatialStatus FSpatialExposureCodec::Load(std::span<const std::byte> Bytes, FSpatialExposureLease& Out) noexcept
 {
 	FSpatialRevision Revision;

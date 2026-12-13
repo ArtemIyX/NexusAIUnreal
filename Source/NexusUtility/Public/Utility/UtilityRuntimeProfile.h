@@ -4,12 +4,18 @@
 #include "Utility/UtilityFactSample.h"
 #include "Utility/UtilityFactSnapshot.h"
 
+#include <cstddef>
+
 namespace Nexus::Utility
 {
 class FUtilityPreparedProfile;
 class FUtilityRuntimeBindings;
 class FUtilityRuntimeProfile;
 using FUtilityRuntimeProfileLease = RuntimeSupport::TShared<const FUtilityRuntimeProfile>;
+struct FUtilityRuntimeProfileCapacity
+{
+	std::size_t ReservedBytes = 0, ColdPeakBytes = 0, AllocationCount = 0;
+};
 
 class NEXUSUTILITY_API FUtilityRuntimeProfile
 {
@@ -24,11 +30,18 @@ public:
 	explicit FUtilityRuntimeProfile(FConstructionToken) noexcept;
 	~FUtilityRuntimeProfile();
 
-	// Every route prepares sealed Blackboard and Condition VM programs before publishing the lease.
+	// Cook and load routes prepare sealed Blackboard and Condition VM programs before publishing the lease.
 	[[nodiscard]] static FUtilityProfileError Cook(
 		FUtilityProfileDefinition Definition, FUtilityRuntimeProfileLease& OutProfile) noexcept;
 	[[nodiscard]] static FUtilityProfileError Load(
 		std::span<const std::byte> Bytes, FUtilityRuntimeProfileLease& OutProfile) noexcept;
+
+	// Allocation-free wire/count envelope for LoadScalar, including shared controls and all scalar child capacities.
+	// ColdPeakBytes bounds candidate heap only; caller bytes, previous leases and allocator metadata are excluded.
+	// Success is not semantic validation: LoadScalar verifies profile rules, layout identity and gates before publication.
+	// Failure, including output overlap with Bytes, preserves OutCapacity.
+	[[nodiscard]] static FUtilityProfileError MeasureScalarCanonical(
+		std::span<const std::byte> Bytes, FUtilityRuntimeProfileCapacity& OutCapacity) noexcept;
 
 	// Omits the optional scorer, preserving canonical bytes and decisions with minimum retained storage.
 	[[nodiscard]] static FUtilityProfileError LoadScalar(

@@ -5,6 +5,52 @@
 
 namespace Nexus::Utility
 {
+FUtilityProfileError FUtilityRuntimeBindings::MeasureScalar(std::span<const FUtilityProfileFact> Facts,
+	std::span<const FUtilityProfileOption> Options, Blackboard::FBlackboardLayoutHash LayoutHash,
+	FUtilityRuntimeProfileCapacity& OutCapacity) noexcept
+{
+	if (Options.size() > FUtilityProfileLimits::MaxOptions) { return {EUtilityProfileStatus::CountLimit}; }
+	Blackboard::FBlackboardPreparation LayoutCapacity;
+	if (const auto Error = LayoutRecipe(Facts, nullptr, LayoutCapacity)) { return Error; }
+	FUtilityRuntimeProfileCapacity Capacity;
+	Capacity.ReservedBytes = sizeof(FUtilityRuntimeBindings) + LayoutCapacity.ReservedBytes - sizeof(Blackboard::FBlackboardLayout);
+	Capacity.AllocationCount = 1 + LayoutCapacity.AllocationCount;
+	for (const auto& Option : Options)
+	{
+		if (Option.Gate > EUtilityGateMode::Any || Option.Target > EUtilityTargetBinding::SanitizedTarget ||
+			Option.ClauseCount > FUtilityProfileLimits::MaxGateClauses || Option.ConsiderationCount > FUtilityProfileLimits::MaxConsiderations)
+		{
+			return {EUtilityProfileStatus::InvalidOption, Option.Id};
+		}
+		FUtilityConditionCode Code;
+		if (Option.Gate == EUtilityGateMode::Always) { Code.LiteralBool(true); }
+		for (FUtilityIndex Index = 0; Index < Option.ClauseCount; ++Index)
+		{
+			const auto& Clause = Option.Clauses[Index];
+			const FUtilityProfileFact* Fact = nullptr;
+			for (const auto& Candidate : Facts) { if (Candidate.Id == Clause.FactId) { Fact = &Candidate; break; } }
+			if (!Fact || Clause.Comparison > EUtilityGateComparison::GreaterEqual) { return {EUtilityProfileStatus::InvalidGate, Option.Id}; }
+			// Stream storage depends on opcode widths, not layout offsets or literal values.
+			auto Shape = Clause; Shape.Operand = 0.0;
+			Code.AddClause(FUtilityBoundFact{}, Fact->Type, Shape);
+			if (Index > 0) { Code.Opcode(Option.Gate == EUtilityGateMode::All ? ConditionVM::EConditionOpcode::And : ConditionVM::EConditionOpcode::Or); }
+		}
+		Code.Opcode(ConditionVM::EConditionOpcode::Return);
+		ConditionVM::FConditionPreparation ProgramCapacity;
+		const ConditionVM::FConditionProgramDefinition Definition{ConditionVM::FConditionAbi::Version,
+			ConditionVM::EConditionResultKind::Bool, Code.GetBytes(), LayoutHash};
+		if (ConditionVM::FConditionProgram::MeasurePreparation(Definition, ProgramCapacity).Error != ConditionVM::EConditionPrepareError::None)
+		{
+			return {EUtilityProfileStatus::InvalidGate, Option.Id};
+		}
+		Capacity.ReservedBytes += ProgramCapacity.ReservedBytes - sizeof(ConditionVM::FConditionProgram);
+		Capacity.AllocationCount += ProgramCapacity.AllocationCount;
+	}
+	Capacity.ColdPeakBytes = Capacity.ReservedBytes;
+	OutCapacity = Capacity;
+	return {};
+}
+
 std::size_t FUtilityRuntimeBindings::GetPreparedStorageBytes() const noexcept
 {
 	std::size_t Bytes = sizeof(*this) + Layout.GetPreparedStorageBytes() - sizeof(Layout)
@@ -17,6 +63,13 @@ std::size_t FUtilityRuntimeBindings::GetPreparedStorageBytes() const noexcept
 }
 
 FUtilityProfileError FUtilityRuntimeBindings::PrepareLayout(std::span<const FUtilityProfileFact> Facts) noexcept
+{
+	Blackboard::FBlackboardPreparation Capacity;
+	return LayoutRecipe(Facts, &Layout, Capacity);
+}
+
+FUtilityProfileError FUtilityRuntimeBindings::LayoutRecipe(std::span<const FUtilityProfileFact> Facts,
+	Blackboard::FBlackboardLayout* Prepared, Blackboard::FBlackboardPreparation& OutCapacity) noexcept
 {
 	using namespace Blackboard;
 	if (Facts.size() > FUtilityProfileLimits::MaxFacts)
@@ -45,7 +98,8 @@ FUtilityProfileError FUtilityRuntimeBindings::PrepareLayout(std::span<const FUti
 		++Count;
 	}
 	const FBlackboardLayoutDefinition Definition{EBlackboardKind::Agent, std::span{Definitions}.first(Count)};
-	const EBlackboardLayoutError Error = Layout.Prepare(Definition).Error;
+	const EBlackboardLayoutError Error = Prepared ? Prepared->Prepare(Definition).Error
+		: FBlackboardLayout::MeasurePreparation(Definition, OutCapacity).Error;
 	if (Error != EBlackboardLayoutError::None)
 	{
 		return {Error == EBlackboardLayoutError::AllocationFailure ? EUtilityProfileStatus::AllocationFailure

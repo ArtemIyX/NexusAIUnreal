@@ -257,6 +257,35 @@ ERuntimeStatus FRuntimeWorker::TryExtractAdmissionControl(FAdmissionControlRecor
 	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
 	return Current->Loop.TryExtractAdmissionControl(Out);
 }
+ERuntimeStatus FRuntimeWorker::BeginRuntimeRecording() noexcept
+{
+	const FGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	const FGate Loop(Current->LoopGate);
+	if (!Loop.Held()) { return ERuntimeStatus::Busy; }
+	return Current->Loop.BeginRuntimeRecording();
+}
+ERuntimeStatus FRuntimeWorker::ReadRuntimeReplaySetup(FRuntimeReplaySetup& Out) const noexcept
+{
+	const FGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	if (!Current->bJoined) { return ERuntimeStatus::InvalidTransition; }
+	return Current->Loop.ReadRuntimeReplaySetup(Out);
+}
+ERuntimeStatus FRuntimeWorker::PrepareRuntimeReplay(const FRuntimeReplaySetup& Setup, const FRuntimeReplayInputsView& Inputs) noexcept
+{
+	const FGate Control(ControllerGate);
+	if (!Control.Held()) { return ERuntimeStatus::Busy; }
+	auto Current = PinState();
+	if (!Current) { return ERuntimeStatus::NotPrepared; }
+	const FGate Loop(Current->LoopGate);
+	if (!Loop.Held()) { return ERuntimeStatus::Busy; }
+	return Current->Loop.PrepareRuntimeReplay(Setup, Inputs);
+}
 ERuntimeStatus FRuntimeWorker::AcquirePlanningProgramPublisher(FPlanningProgramPublisher& Out) noexcept
 {
 	const FGate Control(ControllerGate);
