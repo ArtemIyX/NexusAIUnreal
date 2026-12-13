@@ -9,6 +9,14 @@ get_filename_component(runtime "${CMAKE_CURRENT_LIST_DIR}/../../../Source/NexusA
 nexus_add_airuntime()
 
 if(BUILD_TESTING)
+    add_executable(RuntimeCompleteStressTest RuntimeCompleteStressTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeCompleteStressTest PRIVATE NexusAIRuntime Threads::Threads)
+    target_include_directories(RuntimeCompleteStressTest PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../../Examples/Portable")
+    nexus_compile_without_exceptions(RuntimeCompleteStressTest)
+    foreach(complete_stress_case instances faults hot)
+        add_test(NAME RuntimeCompleteStress_${complete_stress_case} COMMAND RuntimeCompleteStressTest ${complete_stress_case})
+        set_tests_properties(RuntimeCompleteStress_${complete_stress_case} PROPERTIES LABELS "runtime-stress-composition" TIMEOUT 180)
+    endforeach()
     add_executable(RuntimeCompletePipelineTest RuntimeCompletePipelineTest.cpp)
     target_link_libraries(RuntimeCompletePipelineTest PRIVATE NexusAIRuntime Threads::Threads)
     target_include_directories(RuntimeCompletePipelineTest PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../../Examples/Portable")
@@ -414,4 +422,12 @@ if(BUILD_TESTING)
     add_test(NAME RuntimeStageOwnership COMMAND RuntimeStageTest ownership)
     add_test(NAME RuntimeStageTieOrdering COMMAND RuntimeStageTest ties)
     add_test(NAME RuntimeStageClaimRollback COMMAND RuntimeStageTest claims)
+
+    # Compose the existing focused pressure/lifetime cases without a second scenario implementation.
+    set_property(TEST
+        RuntimeAdmission_failure RuntimeAdmission_reconnect RuntimeAdmission_sameendpoint
+        RuntimeAdmission_retainedcontrols RuntimeAdmission_extractedcontrol
+        RuntimeShutdown_owned RuntimeShutdown_history RuntimeShutdown_cycles
+        RuntimeSpatialQueryWorker_silent RuntimeProviderAdmission_pressure RuntimeProviderAdmission_credits
+        APPEND PROPERTY LABELS "runtime-stress-components")
 endif()
