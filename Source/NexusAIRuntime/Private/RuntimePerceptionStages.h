@@ -1,0 +1,23 @@
+#pragma once
+
+#include "AIRuntime/RuntimeStage.h"
+
+namespace Nexus::AIRuntime
+{
+struct FRuntimeStimulusState;
+struct FRuntimeHearingState;
+class FStimulusAdapterStage final : public IRuntimeStage
+{
+public:
+	std::uint64_t RetainedBytes() const noexcept override { return sizeof(*this); }
+	void ResetForInstance() noexcept override {}
+	ERuntimeStatus Execute(FStageContext& Context) noexcept override;
+};
+class FHearingAdapterStage final : public IRuntimeStage
+{
+public:
+	std::uint64_t RetainedBytes() const noexcept override { return sizeof(*this); }
+	void ResetForInstance() noexcept override {}
+	ERuntimeStatus Execute(FStageContext& Context) noexcept override;
+};
+}

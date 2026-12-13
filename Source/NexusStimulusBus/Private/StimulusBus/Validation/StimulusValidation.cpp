@@ -3,12 +3,27 @@
 #include "StimulusBus/Data/Enums/EStimulusFlag.h"
 #include "StimulusBus/Data/Structs/StimulusCategory.h"
 #include "StimulusBus/Data/Structs/StimulusInput.h"
+#include "StimulusBus/Data/Structs/AmbientMessage.h"
+#include <algorithm>
 
 #include <cmath>
 #include <limits>
 
 namespace Nexus::StimulusBus
 {
+bool FStimulusValidation::IsAmbientValid(const FAmbientMessage& Message, FStimulusTime PublicationTimeUs,
+	std::span<const FStimulusCategory> Categories) noexcept
+{
+	const auto& Key = Message.Key;
+	if (Key.Source.Index == FStimulusSource::AbsentIndex || Key.Emitter == 0 || Key.SimTimeUs > PublicationTimeUs
+		|| std::none_of(Categories.begin(), Categories.end(), [&](const auto& Category) { return Category.Id == Key.Category; }))
+	{
+		return false;
+	}
+	if (Message.Operation == EAmbientOperation::Stop) { return true; }
+	return Message.Operation == EAmbientOperation::Start && IsVectorFinite(Message.Position)
+		&& std::isfinite(Message.Strength) && std::isfinite(Message.Radius) && Message.Radius >= 0.0F;
+}
 FStimulusFlags FStimulusValidation::GetKnownFlags() noexcept
 {
 	return static_cast<FStimulusFlags>(EStimulusFlag::Impulsive) | static_cast<FStimulusFlags>(EStimulusFlag::Moving)

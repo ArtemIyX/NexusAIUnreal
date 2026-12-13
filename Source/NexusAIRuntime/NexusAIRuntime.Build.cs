@@ -12,5 +12,7 @@ public class NexusAIRuntime : ModuleRules
         PublicDependencyModuleNames.Add("NexusAITransport");
         PublicDependencyModuleNames.Add("NexusUtility");
         PublicDependencyModuleNames.Add("NexusSpatial");
+        PublicDependencyModuleNames.Add("NexusStimulusBus");
+        PublicDependencyModuleNames.Add("NexusHearing");
     }
 }

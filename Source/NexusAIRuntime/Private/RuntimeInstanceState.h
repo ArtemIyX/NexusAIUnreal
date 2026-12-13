@@ -5,6 +5,9 @@
 #include "RuntimeAdmissionState.h"
 #include "RuntimeUtilityState.h"
 #include "RuntimeSpatialState.h"
+#include "RuntimeStimulusState.h"
+#include "RuntimeHearingState.h"
+#include "RuntimePerceptionStages.h"
 #include "AITransport/EndpointRegistry.h"
 #include "NexusRuntimeSupport/FallibleBuffer.h"
 #include "Scheduler/Scheduler.h"
@@ -17,6 +20,16 @@
 
 namespace Nexus::AIRuntime
 {
+inline std::uint32_t EnabledBuiltinStageCount(const FRuntimeConfig& Config) noexcept
+{
+	return (Config.Utility.bEnabled ? 1u : 0u) + (Config.Spatial.bEnabled ? 1u : 0u)
+		+ (Config.Stimulus.bEnabled ? 1u : 0u) + (Config.Hearing.bEnabled ? 1u : 0u);
+}
+inline bool IsEnabledBuiltinStage(const FRuntimeConfig& Config, std::uint64_t Id) noexcept
+{
+	return (Config.Utility.bEnabled && Id == UtilityStageId) || (Config.Spatial.bEnabled && Id == SpatialStageId)
+		|| (Config.Stimulus.bEnabled && Id == StimulusStageId) || (Config.Hearing.bEnabled && Id == HearingStageId);
+}
 struct FInstanceAgentSlot
 {
 	FAgentLogicalKey Key;
@@ -63,7 +76,7 @@ struct FInstanceState
 	[[nodiscard]] ERuntimeStatus FindAgentSlot(FAgentRegistration Registration, std::size_t& Out) const noexcept;
 	void CommitAgent(std::size_t Index, FAgentRegistration Registration, bool bUtility, FAgentRegistrationResult& Out) noexcept;
 	void RemoveAgentAt(std::size_t Index) noexcept;
-	void RemoveConnectionAgents(FAgentSourceKey Source) noexcept;
+	void RemoveConnectionAgents(FAgentSourceKey Source, std::uint64_t Tick) noexcept;
 	[[nodiscard]] ERuntimeStatus FindUtility(FAgentHandle Handle, std::size_t& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus RemoveAgent(FAgentHandle Handle) noexcept;
 
@@ -92,10 +105,16 @@ struct FInstanceState
 	std::uint64_t NextAgentOrdinal = 1;
 	RuntimeSupport::TUnique<FRuntimeUtilityState> Utility;
 	RuntimeSupport::TUnique<FRuntimeSpatialState> Spatial;
+	RuntimeSupport::TUnique<FRuntimeStimulusState> Stimulus;
+	RuntimeSupport::TUnique<FRuntimeHearingState> Hearing;
 	std::uint64_t NextSpatialTileIncarnation = 1;
 	std::uint64_t NextSpatialProviderIncarnation = 1;
 	std::uint64_t NextSpatialPinOrdinal = 1;
 	std::uint64_t NextSpatialQueryIncarnation = 1;
+	FRuntimeStimulusSeeds StimulusSeeds;
+	FRuntimeHearingSeeds HearingSeeds;
+	std::uint32_t PerceptionInitialBudget = 0;
+	bool bPerceptionRecording = false;
 #if defined(NEXUS_AI_RUNTIME_TEST_HOOKS)
 	std::atomic_uint8_t TestCutoffGate{0};
 	std::atomic_uint8_t TestSpatialCatalogGate{0};

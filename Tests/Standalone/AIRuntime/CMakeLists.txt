@@ -10,6 +10,8 @@ include(../Scheduler/NexusScheduler.cmake)
 include(../AITransport/NexusAITransport.cmake)
 include(../Utility/NexusUtility.cmake)
 include(../Spatial/NexusSpatial.cmake)
+include(../StimulusBus/NexusStimulusBus.cmake)
+include(../Hearing/NexusHearing.cmake)
 add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${runtime}/Private/RuntimeClock.cpp"
     "${runtime}/Private/RuntimeStagePrepare.cpp" "${runtime}/Private/RuntimeStages.cpp"
     "${runtime}/Private/RuntimeAdmission.cpp" "${runtime}/Private/RuntimeReplay.cpp"
@@ -31,7 +33,12 @@ add_library(NexusAIRuntime STATIC "${runtime}/Private/RuntimeInstance.cpp" "${ru
     "${runtime}/Private/RuntimeProviderData.cpp" "${runtime}/Private/RuntimeProviders.cpp"
     "${runtime}/Private/SpatialClientSession.cpp" "${runtime}/Private/SpatialClientCommands.cpp"
     "${runtime}/Private/SpatialClientReplies.cpp" "${runtime}/Private/SpatialClientReadback.cpp"
-    "${runtime}/Private/SpatialClientArtifact.cpp")
+    "${runtime}/Private/SpatialClientArtifact.cpp"
+    "${runtime}/Private/RuntimeSimulationTime.cpp" "${runtime}/Private/RuntimePerceptionStages.cpp"
+    "${runtime}/Private/RuntimePerceptionReplay.cpp"
+    "${runtime}/Private/RuntimeStimulusProtocol.cpp" "${runtime}/Private/RuntimeStimulusFrameCodec.cpp"
+    "${runtime}/Private/RuntimeStimulusState.cpp" "${runtime}/Private/RuntimeStimulusAdmission.cpp" "${runtime}/Private/RuntimeStimulusAmbient.cpp"
+    "${runtime}/Private/RuntimeHearingState.cpp" "${runtime}/Private/RuntimeHearingProtocol.cpp" "${runtime}/Private/RuntimeHearingExecution.cpp")
 if(WIN32)
     target_sources(NexusAIRuntime PRIVATE "${runtime}/Private/RuntimeWorkerPlatformWindows.cpp")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -45,12 +52,48 @@ nexus_link_scheduler(NexusAIRuntime PRIVATE)
 nexus_link_ai_transport(NexusAIRuntime PUBLIC)
 nexus_link_utility(NexusAIRuntime PUBLIC)
 nexus_link_spatial(NexusAIRuntime PUBLIC)
+nexus_link_stimulus_bus(NexusAIRuntime PUBLIC)
+nexus_link_hearing(NexusAIRuntime PUBLIC)
 target_compile_features(NexusAIRuntime PUBLIC cxx_std_20)
 target_include_directories(NexusAIRuntime PUBLIC "${runtime}/Public")
 nexus_link_runtime_support(NexusAIRuntime PUBLIC)
 nexus_compile_without_exceptions(NexusAIRuntime)
 
 if(BUILD_TESTING)
+    add_executable(RuntimePerceptionTest RuntimePerceptionTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimePerceptionTest PRIVATE NexusAIRuntime Threads::Threads)
+    nexus_compile_without_exceptions(RuntimePerceptionTest)
+    foreach(perception_case config faults pipeline replay hot lifecycle pressure phase)
+        add_test(NAME RuntimePerception_${perception_case} COMMAND RuntimePerceptionTest ${perception_case})
+        set_tests_properties(RuntimePerception_${perception_case} PROPERTIES TIMEOUT 30)
+    endforeach()
+    add_executable(RuntimePerceptionCodecTest RuntimePerceptionCodecTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimePerceptionCodecTest PRIVATE NexusAIRuntime)
+    nexus_compile_without_exceptions(RuntimePerceptionCodecTest)
+    foreach(perception_codec_case stimulus_commands stimulus_frames hearing_commands hearing_frames acoustic allocations)
+        add_test(NAME RuntimePerceptionCodec_${perception_codec_case} COMMAND RuntimePerceptionCodecTest ${perception_codec_case})
+        set_tests_properties(RuntimePerceptionCodec_${perception_codec_case} PROPERTIES TIMEOUT 30)
+    endforeach()
+    add_executable(RuntimeHearingTest RuntimeHearingTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeHearingTest PRIVATE NexusAIRuntime Threads::Threads)
+    target_include_directories(RuntimeHearingTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeHearingTest)
+    foreach(hearing_case preparation history reception cancellation pressure protocol shutdown hot)
+        add_test(NAME RuntimeHearing_${hearing_case} COMMAND RuntimeHearingTest ${hearing_case})
+        set_tests_properties(RuntimeHearing_${hearing_case} PROPERTIES TIMEOUT 30)
+    endforeach()
+    add_executable(RuntimeStimulusTest RuntimeStimulusTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeStimulusTest PRIVATE NexusAIRuntime Threads::Threads)
+    target_include_directories(RuntimeStimulusTest PRIVATE "${runtime}/Private")
+    nexus_compile_without_exceptions(RuntimeStimulusTest)
+    foreach(stimulus_case codec events identity ambient frames lifecycle faults allocations replay)
+        add_test(NAME RuntimeStimulus_${stimulus_case} COMMAND RuntimeStimulusTest ${stimulus_case})
+        set_tests_properties(RuntimeStimulus_${stimulus_case} PROPERTIES TIMEOUT 30)
+    endforeach()
+    add_executable(RuntimeSimulationTimeTest RuntimeSimulationTimeTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    target_link_libraries(RuntimeSimulationTimeTest PRIVATE NexusAIRuntime)
+    nexus_compile_without_exceptions(RuntimeSimulationTimeTest)
+    add_test(NAME RuntimeSimulationTime COMMAND RuntimeSimulationTimeTest)
     add_library(RuntimeBootstrapPurity OBJECT
         "../../../Source/NexusAI/Private/Runtime/UnrealRuntimeBootstrap.cpp"
         "../../../Source/NexusAI/Private/Runtime/UnrealRuntimeBootstrapPrepare.cpp")

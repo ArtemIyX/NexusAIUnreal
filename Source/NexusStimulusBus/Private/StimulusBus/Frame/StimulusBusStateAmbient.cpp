@@ -10,18 +10,7 @@ namespace Nexus::StimulusBus
 {
 bool FStimulusBusState::IsAmbientValid(const FAmbientMessage& Message) const noexcept
 {
-	const FStimulusKey& Key = Message.Key;
-	if (Key.Source.Index == FStimulusSource::AbsentIndex || Key.Emitter == 0
-		|| Key.SimTimeUs > Sealed.Frame.PublicationTimeUs || FindCategory(Key.Category) == nullptr)
-	{
-		return false;
-	}
-	if (Message.Operation == EAmbientOperation::Stop)
-	{
-		return true;
-	}
-	return Message.Operation == EAmbientOperation::Start && FStimulusValidation::IsVectorFinite(Message.Position)
-		&& std::isfinite(Message.Strength) && std::isfinite(Message.Radius) && Message.Radius >= 0.0F;
+	return FStimulusValidation::IsAmbientValid(Message, Sealed.Frame.PublicationTimeUs, Categories);
 }
 
 EStimulusStatus FStimulusBusState::ReserveAmbient(const FStimulusCount Count) noexcept

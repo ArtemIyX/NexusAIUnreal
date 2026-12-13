@@ -4,29 +4,24 @@ project(NexusStimulusBusStandalone LANGUAGES CXX)
 include(CTest)
 find_package(Threads REQUIRED)
 set(CMAKE_CXX_EXTENSIONS OFF)
-include("${CMAKE_CURRENT_LIST_DIR}/../NexusRuntimeCompile.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/NexusStimulusBus.cmake")
 
 get_filename_component(NEXUS_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 set(NEXUS_MODULE "${NEXUS_ROOT}/Source/NexusStimulusBus")
-file(GLOB_RECURSE NEXUS_SOURCES CONFIGURE_DEPENDS "${NEXUS_MODULE}/Private/StimulusBus/*.cpp")
-
-add_library(NexusStimulusBus STATIC ${NEXUS_SOURCES})
-nexus_compile_without_exceptions(NexusStimulusBus)
-nexus_link_runtime_support(NexusStimulusBus PUBLIC)
-target_compile_features(NexusStimulusBus PUBLIC cxx_std_20)
-target_include_directories(NexusStimulusBus
-    PUBLIC "${NEXUS_MODULE}/Public"
-    PRIVATE "${NEXUS_MODULE}/Private")
-target_link_libraries(NexusStimulusBus PRIVATE Threads::Threads)
 
 function(add_stimulus_executable target)
     add_executable(${target} "../${target}.cpp")
     target_include_directories(${target} PRIVATE "${NEXUS_MODULE}/Private")
-    target_link_libraries(${target} PRIVATE NexusStimulusBus Threads::Threads)
+    nexus_link_stimulus_bus(${target} PRIVATE)
+    target_link_libraries(${target} PRIVATE Threads::Threads)
 endfunction()
 
 add_stimulus_executable(StimulusBusBenchmark)
 if(BUILD_TESTING)
+    add_executable(StimulusPreparationTest StimulusPreparationTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+    nexus_link_stimulus_bus(StimulusPreparationTest PRIVATE)
+    nexus_compile_without_exceptions(StimulusPreparationTest)
+    add_test(NAME StimulusPreparationTest COMMAND StimulusPreparationTest)
     foreach(target IN ITEMS StimulusBusReferenceTest StimulusBusTransportTest StimulusBusLifecycleTest
             StimulusBusConcurrentTest StimulusBusAllocationTest)
         add_stimulus_executable(${target})

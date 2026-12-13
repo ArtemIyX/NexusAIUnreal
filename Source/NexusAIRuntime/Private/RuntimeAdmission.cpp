@@ -399,7 +399,7 @@ void FRuntimeAdmissionState::BeginTick(FInstanceState& Instance, std::uint64_t T
 				if (Recorded != ERuntimeStatus::Ready) { ++Observation.TransportFailures; }
 			}
 			if (Stream.Writer.DrainAndClose(ERequestOutcome::Disconnected, Tick) != ETransportStatus::Success) { ++Observation.TransportFailures; }
-			Instance.RemoveConnectionAgents({Stream.Binding.Requester.Id, Stream.Binding.Requester.Generation, Stream.Binding.Pair.Generation});
+			Instance.RemoveConnectionAgents({Stream.Binding.Requester.Id, Stream.Binding.Requester.Generation, Stream.Binding.Pair.Generation}, Tick);
 			Stream.bClosed = true;
 			Stream.Reader = {};
 			Stream.Writer = {};
@@ -534,7 +534,7 @@ ERuntimeStatus FRuntimeAdmissionState::DrainForStop(FInstanceState& Instance, st
 		ApplyControls(Index, Tick);
 		Intake(nullptr, Index, Tick, true, ERequestOutcome::Stopped, EAdmissionBoundary::AfterTickStop);
 		if (Stream.Writer.DrainAndClose(ERequestOutcome::Stopped, Tick) != ETransportStatus::Success) { ++Observation.TransportFailures; }
-		Instance.RemoveConnectionAgents({Stream.Binding.Requester.Id, Stream.Binding.Requester.Generation, Stream.Binding.Pair.Generation});
+		Instance.RemoveConnectionAgents({Stream.Binding.Requester.Id, Stream.Binding.Requester.Generation, Stream.Binding.Pair.Generation}, Tick);
 		Stream.bClosed = true;
 		Stream.Reader = {};
 		Stream.Writer = {};
@@ -558,7 +558,7 @@ ERuntimeStatus FRuntimeAdmissionState::Detach(FInstanceState& Instance, std::uin
 			ApplyControls(Index, Tick);
 			Intake(nullptr, Index, Tick, true, ERequestOutcome::Disconnected, EAdmissionBoundary::AfterTickClose);
 			static_cast<void>(Stream.Writer.DrainAndClose(ERequestOutcome::Disconnected, Tick));
-			Instance.RemoveConnectionAgents({Stream.Binding.Requester.Id, Stream.Binding.Requester.Generation, Stream.Binding.Pair.Generation});
+			Instance.RemoveConnectionAgents({Stream.Binding.Requester.Id, Stream.Binding.Requester.Generation, Stream.Binding.Pair.Generation}, Tick);
 			Stream.bClosed = true;
 			Stream.Reader = {};
 			Stream.Writer = {};

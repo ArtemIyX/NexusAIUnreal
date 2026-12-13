@@ -13,6 +13,8 @@ struct FPreparedGraph
 	std::array<std::size_t, FInstanceState::MaxStages> Order{};
 	FStageRegistration Builtin;
 	FStageRegistration SpatialBuiltin;
+	FStageRegistration StimulusBuiltin;
+	FStageRegistration HearingBuiltin;
 	std::size_t Count = 0;
 };
 
@@ -32,21 +34,22 @@ struct FPreparedGraph
 	std::span<const FStageEdge> Edges, FPreparedGraph& Out) noexcept
 {
 	if (Registrations.size() > FInstanceState::MaxStages) { return ERuntimeStatus::CapacityExceeded; }
-	const std::uint32_t Builtins = (Config.Utility.bEnabled ? 1u : 0u) + (Config.Spatial.bEnabled ? 1u : 0u);
+	if (Config.Hearing.bEnabled && !Config.Stimulus.bEnabled) { return ERuntimeStatus::InvalidConfiguration; }
+	const std::uint32_t Builtins = EnabledBuiltinStageCount(Config);
+	const std::size_t BuiltinEdges = Config.Hearing.bEnabled ? 1 : 0;
 	if (Config.StageBudget > UINT32_MAX - Builtins) { return ERuntimeStatus::CapacityExceeded; }
 	const std::size_t Count = Registrations.size() + Builtins;
 	Out.Count = Count;
 	if (Config.MaxStages == 0 || Config.MaxStages > FInstanceState::MaxStages
 		|| Config.MaxStageDependencies > FInstanceState::MaxStages * FInstanceState::MaxStages
-		|| Count > Config.MaxStages || Edges.size() > Config.MaxStageDependencies)
+		|| Count > Config.MaxStages || Edges.size() + BuiltinEdges > Config.MaxStageDependencies)
 	{
 		return Config.MaxStages == 0 ? ERuntimeStatus::InvalidConfiguration : ERuntimeStatus::CapacityExceeded;
 	}
 	for (std::size_t Index = 0; Index < Registrations.size(); ++Index)
 	{
 		const FStageRegistration& Entry = Registrations[Index];
-		if (!Entry.Stage || (Config.Utility.bEnabled && Entry.Definition.Id == UtilityStageId)
-			|| (Config.Spatial.bEnabled && Entry.Definition.Id == SpatialStageId) || Entry.Definition.Id == 0 || Entry.Definition.PeriodTicks == 0 || Entry.Definition.Cost == 0
+		if (!Entry.Stage || IsEnabledBuiltinStage(Config, Entry.Definition.Id) || Entry.Definition.Id == 0 || Entry.Definition.PeriodTicks == 0 || Entry.Definition.Cost == 0
 			|| Entry.Definition.WorkClass > EStageWorkClass::Background)
 		{
 			return ERuntimeStatus::InvalidConfiguration;
@@ -70,6 +73,17 @@ struct FPreparedGraph
 		Out.SpatialBuiltin.Definition = {SpatialStageId, 0, 1, 1, std::numeric_limits<std::int32_t>::max(), EStageWorkClass::Emergency};
 		Out.Sorted[Registrations.size() + (Config.Utility.bEnabled ? 1 : 0)] = &Out.SpatialBuiltin;
 	}
+	std::size_t NextBuiltin = Registrations.size() + (Config.Utility.bEnabled ? 1 : 0) + (Config.Spatial.bEnabled ? 1 : 0);
+	if (Config.Stimulus.bEnabled)
+	{
+		Out.StimulusBuiltin.Definition = {StimulusStageId, 0, 1, 1, std::numeric_limits<std::int32_t>::max(), EStageWorkClass::Emergency};
+		Out.Sorted[NextBuiltin++] = &Out.StimulusBuiltin;
+	}
+	if (Config.Hearing.bEnabled)
+	{
+		Out.HearingBuiltin.Definition = {HearingStageId, 0, 1, 1, std::numeric_limits<std::int32_t>::max(), EStageWorkClass::Emergency};
+		Out.Sorted[NextBuiltin] = &Out.HearingBuiltin;
+	}
 	std::sort(Out.Sorted.begin(), Out.Sorted.begin() + Count, [](const auto* Left, const auto* Right)
 	{
 		return Left->Definition.Id < Right->Definition.Id;
@@ -85,8 +99,10 @@ struct FPreparedGraph
 	std::array<std::uint64_t, MatrixBits / 64> Seen{};
 	std::array<std::uint32_t, FInstanceState::MaxStages> Degrees{};
 	const std::span<const FStageRegistration* const> Sorted{Out.Sorted.data(), Count};
-	for (const FStageEdge& Edge : Edges)
+	for (std::size_t EdgeIndex = 0; EdgeIndex < Edges.size() + BuiltinEdges; ++EdgeIndex)
 	{
+		const FStageEdge Edge = EdgeIndex < Edges.size() ? Edges[EdgeIndex]
+			: FStageEdge{StimulusStageId, HearingStageId, EStageVisibility::SameTick};
 		const std::size_t Producer = Find(Sorted, Edge.Producer);
 		const std::size_t Consumer = Find(Sorted, Edge.Consumer);
 		if (Producer == Sorted.size() || Consumer == Sorted.size() || Edge.Visibility > EStageVisibility::PriorTickFeedback)
@@ -123,8 +139,10 @@ struct FPreparedGraph
 		}
 		Placed[Chosen] = true;
 		Out.Order[Position] = Chosen;
-		for (const FStageEdge& Edge : Edges)
+		for (std::size_t EdgeIndex = 0; EdgeIndex < Edges.size() + BuiltinEdges; ++EdgeIndex)
 		{
+			const FStageEdge Edge = EdgeIndex < Edges.size() ? Edges[EdgeIndex]
+				: FStageEdge{StimulusStageId, HearingStageId, EStageVisibility::SameTick};
 			if (Edge.Producer == Sorted[Chosen]->Definition.Id && Edge.Visibility == EStageVisibility::SameTick)
 			{
 				--Degrees[Find(Sorted, Edge.Consumer)];
@@ -140,7 +158,8 @@ void SchedulerView(const FPreparedGraph& Graph, std::size_t Count,
 	for (std::size_t Index = 0; Index < Count; ++Index)
 	{
 		Policies[Index] = {true, Graph.Sorted[Index]->Definition.PeriodTicks};
-		Slices[Index] = {static_cast<std::uint32_t>(Index + 1), Policies[Index].PeriodTicks, Graph.Sorted[Index] == &Graph.Builtin || Graph.Sorted[Index] == &Graph.SpatialBuiltin, Policies.subspan(Index, 1)};
+		Slices[Index] = {static_cast<std::uint32_t>(Index + 1), Policies[Index].PeriodTicks, Graph.Sorted[Index] == &Graph.Builtin || Graph.Sorted[Index] == &Graph.SpatialBuiltin
+			|| Graph.Sorted[Index] == &Graph.StimulusBuiltin || Graph.Sorted[Index] == &Graph.HearingBuiltin, Policies.subspan(Index, 1)};
 	}
 }
 
@@ -171,6 +190,12 @@ ERuntimeStatus FInstanceState::Measure(const FRuntimeConfig& Config, FRuntimeCap
 	{
 		return Valid;
 	}
+	if ((Config.Stimulus.bEnabled && Config.MaxStageOutputBytes < Config.Stimulus.MaxFrameBytes)
+		|| (Config.Hearing.bEnabled && (Config.MaxStageOutputBytes < Config.Hearing.MaxFrameBytes
+			|| Config.Stimulus.MaxOutputEvents > Config.Hearing.MaxInputEvents
+			|| Config.Stimulus.MaxFrameAmbientControls > Config.Hearing.MaxInputAmbientControls
+			|| Config.Hearing.MaxSampleAgeTicks < Config.Stimulus.MaxInputAgeTicks
+			|| Config.Hearing.MaxSources < Config.Stimulus.MaxSources))) { return ERuntimeStatus::InvalidConfiguration; }
 	constexpr std::uint64_t MaxBytes = std::numeric_limits<std::ptrdiff_t>::max();
 	if (Config.MaxAgents > std::numeric_limits<std::uint32_t>::max())
 	{
@@ -229,6 +254,22 @@ ERuntimeStatus FInstanceState::Measure(const FRuntimeConfig& Config, FRuntimeCap
 	const auto SpatialReady = FRuntimeSpatialState::Measure(Config, Budget - Total, Candidate.SpatialBytes);
 	if (SpatialReady != ERuntimeStatus::Ready) { return SpatialReady; }
 	Total += Candidate.SpatialBytes;
+	if (Config.Stimulus.bEnabled)
+	{
+		if (!Add(1, RuntimeSupport::SharedAllocationSize<FStimulusAdapterStage>(), Candidate.RetainedStageBytes)) { return ERuntimeStatus::CapacityExceeded; }
+		const auto Ready = FRuntimeStimulusState::Measure(Config.Stimulus, Candidate.StimulusBytes);
+		if (Ready != ERuntimeStatus::Ready) { return Ready; }
+		if (Candidate.StimulusBytes > Budget - Total) { return ERuntimeStatus::CapacityExceeded; }
+		Total += Candidate.StimulusBytes;
+	}
+	if (Config.Hearing.bEnabled)
+	{
+		if (!Add(1, RuntimeSupport::SharedAllocationSize<FHearingAdapterStage>(), Candidate.RetainedStageBytes)) { return ERuntimeStatus::CapacityExceeded; }
+		const auto Ready = FRuntimeHearingState::Measure(Config.Hearing, Candidate.HearingBytes);
+		if (Ready != ERuntimeStatus::Ready) { return Ready; }
+		if (Candidate.HearingBytes > Budget - Total) { return ERuntimeStatus::CapacityExceeded; }
+		Total += Candidate.HearingBytes;
+	}
 	SchedulerView(Prepared, Prepared.Count, Policies, Slices);
 	const Scheduler::FSchedulerConfigView View{.Slices = std::span{Slices}.first(Prepared.Count),
 		.MaxRequests = static_cast<std::uint32_t>(Config.MaxStages), .Backend = Scheduler::ESchedulerBackend::ScalarFast,
@@ -289,12 +330,35 @@ ERuntimeStatus FInstanceState::PrepareStages(std::span<const FStageRegistration>
 		Spatial->NextPin = NextSpatialPinOrdinal;
 		if (Spatial->Queries) { Spatial->Queries->NextIncarnation = NextSpatialQueryIncarnation; }
 	}
+	RuntimeSupport::TShared<IRuntimeStage> StimulusAdapter, HearingAdapter;
+	if (Config.Stimulus.bEnabled)
+	{
+		Stimulus = RuntimeSupport::TryMakeUnique<FRuntimeStimulusState>();
+		StimulusAdapter = RuntimeSupport::TryMakeShared<FStimulusAdapterStage>();
+		if (!Stimulus || !StimulusAdapter) { return ERuntimeStatus::AllocationFailure; }
+		const auto Ready = Stimulus->Prepare(Config.Stimulus, OwnerIdentity, DirectoryEpoch, Config.RateNumerator, Config.RateDenominator);
+		if (Ready != ERuntimeStatus::Ready) { return Ready; }
+		const auto Seeded = Stimulus->SetSeeds(StimulusSeeds);
+		if (Seeded != ERuntimeStatus::Ready) { return Seeded; }
+	}
+	if (Config.Hearing.bEnabled)
+	{
+		Hearing = RuntimeSupport::TryMakeUnique<FRuntimeHearingState>();
+		HearingAdapter = RuntimeSupport::TryMakeShared<FHearingAdapterStage>();
+		if (!Hearing || !HearingAdapter) { return ERuntimeStatus::AllocationFailure; }
+		const auto Ready = Hearing->Prepare(Config.Hearing, OwnerIdentity, DirectoryEpoch, Config.RateNumerator, Config.RateDenominator);
+		if (Ready != ERuntimeStatus::Ready) { return Ready; }
+		const auto Seeded = Hearing->SetSeeds(HearingSeeds);
+		if (Seeded != ERuntimeStatus::Ready) { return Seeded; }
+	}
 	StageCount = Prepared.Count;
 	for (std::size_t Index = 0; Index < StageCount; ++Index)
 	{
 		Stages[Index].Definition = Prepared.Sorted[Index]->Definition;
 		Stages[Index].Stage = Prepared.Sorted[Index] == &Prepared.Builtin ? Adapter
-			: Prepared.Sorted[Index] == &Prepared.SpatialBuiltin ? SpatialAdapter : Prepared.Sorted[Index]->Stage;
+			: Prepared.Sorted[Index] == &Prepared.SpatialBuiltin ? SpatialAdapter
+			: Prepared.Sorted[Index] == &Prepared.StimulusBuiltin ? StimulusAdapter
+			: Prepared.Sorted[Index] == &Prepared.HearingBuiltin ? HearingAdapter : Prepared.Sorted[Index]->Stage;
 		Stages[Index].Observation.Id = Stages[Index].Definition.Id;
 		Order[Index] = Prepared.Order[Index];
 	}
@@ -302,6 +366,11 @@ ERuntimeStatus FInstanceState::PrepareStages(std::span<const FStageRegistration>
 	{
 		Edges.resize(Dependencies.size());
 		std::copy(Dependencies.begin(), Dependencies.end(), Edges.begin());
+	}
+	if (Config.Hearing.bEnabled)
+	{
+		Edges.resize(Dependencies.size() + 1);
+		Edges[Dependencies.size()] = {StimulusStageId, HearingStageId, EStageVisibility::SameTick};
 	}
 	std::array<Scheduler::FSchedulerOptionalPolicy, MaxStages> Policies;
 	std::array<Scheduler::FSchedulerSliceView, MaxStages> Slices;

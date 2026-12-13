@@ -21,6 +21,8 @@ ERuntimeStatus FInstanceState::StopInstance(std::uint64_t Tick, bool bRecordCont
 		if (Utility->Captures) { Utility->Captures->Clear(); }
 	}
 	if (Spatial) { Spatial->Stop(Tick); }
+	if (Stimulus) { Stimulus->Shutdown(); }
+	if (Hearing) { Hearing->Shutdown(); }
 	if (OwnedRegistry) { OwnedRegistry->Shutdown(); bOwnedRegistryStopped = true; }
 	// Prepared topological order is deterministic; hooks may not borrow another stage's state or depend on its stop order.
 	for (std::size_t Position = 0; Position < StageCount; ++Position)

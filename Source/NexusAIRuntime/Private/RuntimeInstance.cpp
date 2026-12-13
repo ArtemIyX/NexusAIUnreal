@@ -91,6 +91,9 @@ ERuntimeStatus FRuntimeInstance::Prepare(const FRuntimeConfig& Config, std::span
 	Candidate->Config = Config;
 	Candidate->Capacity = Capacity;
 	Candidate->DirectoryEpoch = DirectoryEpoch + 1;
+	Candidate->OwnerIdentity = Identity;
+	Candidate->StimulusSeeds = State && State->Stimulus ? State->Stimulus->GetSeeds() : State ? State->StimulusSeeds : SavedStimulusSeeds;
+	Candidate->HearingSeeds = State && State->Hearing ? State->Hearing->GetSeeds() : State ? State->HearingSeeds : SavedHearingSeeds;
 	Candidate->NextAgentOrdinal = State ? State->NextAgentOrdinal : SavedNextAgentOrdinal;
 	Candidate->NextSpatialTileIncarnation = State ? State->NextSpatialTileIncarnation : SavedNextSpatialTileIncarnation;
 	Candidate->NextSpatialProviderIncarnation = State && State->Spatial ? State->Spatial->Ledger.ReadNextIncarnation()
@@ -334,7 +337,7 @@ ERuntimeStatus FRuntimeInstance::SetStageBudget(FRuntimeOwner Owner, std::uint32
 	{
 		return ERuntimeStatus::StaleOwner;
 	}
-	const auto Builtins = (State->Config.Utility.bEnabled ? 1u : 0u) + (State->Config.Spatial.bEnabled ? 1u : 0u);
+	const auto Builtins = EnabledBuiltinStageCount(State->Config);
 	if (Budget > UINT32_MAX - Builtins) { return ERuntimeStatus::CapacityExceeded; }
 	const ERuntimeStatus Recorded = State->Admission.RecordBudget(Budget, State->Clock.Observe().Tick);
 	if (Recorded != ERuntimeStatus::Ready) { return Recorded; }
@@ -631,6 +634,7 @@ ERuntimeStatus FRuntimeInstance::BeginUtilityRecording(FRuntimeOwner Owner) noex
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->Utility) { return ERuntimeStatus::UtilityDisabled; }
+	if (State->Config.Stimulus.bEnabled || State->Config.Hearing.bEnabled) { return ERuntimeStatus::InvalidReplay; }
 	auto& Utility = *State->Utility;
 	if (Utility.IsManaged() || State->Clock.Observe().Tick != 0 || State->Config.Admission.TraceRecordsPerStream == 0) { return ERuntimeStatus::InvalidTransition; }
 	for (std::size_t Index = 0; Index < State->Agents.size(); ++Index)
@@ -693,6 +697,7 @@ ERuntimeStatus FRuntimeInstance::PrepareUtilityReplay(FRuntimeOwner Owner, const
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->Utility) { return ERuntimeStatus::UtilityDisabled; }
+	if (State->Config.Stimulus.bEnabled || State->Config.Hearing.bEnabled) { return ERuntimeStatus::InvalidReplay; }
 	auto& Utility = *State->Utility;
 	if (State->Clock.Observe().Tick != 0 || Utility.IsManaged() || State->Admission.Observe().bReplay
 		|| !Utility.Catalog.IsUnique()) { return ERuntimeStatus::InvalidTransition; }
@@ -836,7 +841,7 @@ ERuntimeStatus FRuntimeInstance::PrepareAdmissionReplay(FRuntimeOwner Owner, std
 	if (!Guard.IsAcquired()) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (State->Clock.Observe().Tick != 0) { return ERuntimeStatus::InvalidTransition; }
-	if (State->Config.Utility.bEnabled) { return ERuntimeStatus::InvalidReplay; }
+	if (State->Config.Utility.bEnabled || State->Config.Stimulus.bEnabled || State->Config.Hearing.bEnabled) { return ERuntimeStatus::InvalidReplay; }
 	const ERuntimeStatus Status = State->Admission.PrepareReplay(Records, Controls);
 	if (Status != ERuntimeStatus::Ready) { return Status; }
 	State->Admission.StartReplay(*State);
@@ -901,6 +906,8 @@ ERuntimeStatus FRuntimeInstance::Reset() noexcept
 	if (State)
 	{
 		SavedNextAgentOrdinal = State->NextAgentOrdinal;
+		SavedStimulusSeeds = State->Stimulus ? State->Stimulus->GetSeeds() : State->StimulusSeeds;
+		SavedHearingSeeds = State->Hearing ? State->Hearing->GetSeeds() : State->HearingSeeds;
 		SavedNextSpatialTileIncarnation = State->NextSpatialTileIncarnation;
 		SavedNextSpatialProviderIncarnation = State->Spatial ? State->Spatial->Ledger.ReadNextIncarnation() : State->NextSpatialProviderIncarnation;
 		SavedNextSpatialPinOrdinal = State->Spatial ? State->Spatial->NextPin : State->NextSpatialPinOrdinal;

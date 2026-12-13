@@ -4,6 +4,8 @@
 #include "AIRuntime/RuntimeAdmission.h"
 #include "AIRuntime/RuntimeUtility.h"
 #include "AIRuntime/RuntimeSpatial.h"
+#include "AIRuntime/RuntimeStimulus.h"
+#include "AIRuntime/RuntimeHearing.h"
 
 #include <cstdint>
 
@@ -25,12 +27,14 @@ struct FRuntimeConfig
 	// Disabled allocates no Utility service buffers. Enabled storage uses MaxAgents and the explicit byte budget.
 	FRuntimeUtilityConfig Utility;
 	FRuntimeSpatialConfig Spatial;
+	FRuntimeStimulusConfig Stimulus;
+	FRuntimeHearingConfig Hearing;
 
 	bool operator==(const FRuntimeConfig&) const = default;
 };
 
 // Payload reservations include state, prepared buffers, scheduler and stage-reported storage.
-// Core allocator/shared-control metadata and the caller-owned instance are excluded.
+// Heap allocator bookkeeping and the caller-owned instance are excluded.
 // UtilityBytes includes service storage, catalog metadata and its full configured retained-profile byte reservation.
 // An adopted registry includes its full reported Transport reservation plus its wrapper object.
 struct FRuntimeCapacity
@@ -47,6 +51,8 @@ struct FRuntimeCapacity
 	std::uint64_t OwnedRegistryBytes = 0;
 	std::uint64_t UtilityBytes = 0;
 	std::uint64_t SpatialBytes = 0;
+	std::uint64_t StimulusBytes = 0;
+	std::uint64_t HearingBytes = 0;
 
 	bool operator==(const FRuntimeCapacity&) const = default;
 };

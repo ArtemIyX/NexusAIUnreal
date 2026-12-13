@@ -3,11 +3,13 @@
 #include "StimulusBus/Data/StimulusIds.h"
 
 #include <cstddef>
+#include <span>
 
 namespace Nexus::StimulusBus
 {
 enum class EStimulusKind : std::uint8_t;
 struct FStimulusCategory;
+struct FAmbientMessage;
 struct FStimulusInput;
 struct FStimulusSource;
 struct FStimulusVector;
@@ -15,6 +17,8 @@ struct FStimulusVector;
 class FStimulusValidation
 {
 public:
+	[[nodiscard]] static bool IsAmbientValid(const FAmbientMessage& Message, FStimulusTime PublicationTimeUs,
+		std::span<const FStimulusCategory> Categories) noexcept;
 	[[nodiscard]] static bool IsCategoryValid(const FStimulusCategory& Category) noexcept;
 	[[nodiscard]] static bool IsCategoryBefore(const FStimulusCategory& Left, const FStimulusCategory& Right) noexcept;
 	[[nodiscard]] static bool IsCategoryBeforeId(const FStimulusCategory& Left, FStimulusCategoryId Right) noexcept;

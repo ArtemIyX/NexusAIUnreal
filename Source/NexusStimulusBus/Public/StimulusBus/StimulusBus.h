@@ -19,6 +19,12 @@ class FStimulusBusState;
 class FStimulusConsumer;
 class FStimulusLease;
 
+// New preparation graph only, excluding this facade and allocator overhead. Transactional replacement also retains the old graph.
+struct FStimulusPreparationCapacity
+{
+	std::uint64_t RetainedBytes = 0, PeakBytes = 0, AllocationCount = 0;
+};
+
 // Initialize and destroy with producers and consumer quiescent. Reinitialization
 // requires no pending frame, batches, or leases, and resets frame history.
 // Ownership transfer and reinitialization must synchronize with previous users.
@@ -32,6 +38,13 @@ public:
 	FStimulusBus(const FStimulusBus&) = delete;
 	FStimulusBus& operator=(const FStimulusBus&) = delete;
 
+	[[nodiscard]] static EStimulusStatus MeasurePreparation(const FStimulusBusConfig& Config,
+		std::span<const FStimulusCategory> Categories, FStimulusPreparationCapacity& Out) noexcept;
+	[[nodiscard]] std::uint64_t GetPreparedStorageBytes() const noexcept;
+	[[nodiscard]] static EStimulusStatus ValidateInput(const FStimulusInput& Input, FStimulusTime PublicationTimeUs,
+		std::span<const FStimulusCategory> Categories) noexcept;
+	[[nodiscard]] static bool ValidateAmbient(const FAmbientMessage& Message, FStimulusTime PublicationTimeUs,
+		std::span<const FStimulusCategory> Categories) noexcept;
 	[[nodiscard]] EStimulusStatus Initialize(
 		const FStimulusBusConfig& Config, std::span<const FStimulusCategory> Categories) noexcept;
 	[[nodiscard]] EStimulusStatus BeginFrame(FStimulusFrameId Id, FStimulusTime PublicationTimeUs) noexcept;

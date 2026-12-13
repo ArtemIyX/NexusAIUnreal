@@ -3,6 +3,7 @@
 #include "AIRuntime/RuntimeApi.h"
 #include "AITransport/OwnedMessageLane.h"
 #include "AIRuntime/RuntimeConfig.h"
+#include "AIRuntime/RuntimePerceptionReplay.h"
 #include "AIRuntime/RuntimeSpatialReplay.h"
 #include "AIRuntime/RuntimeUtilityReplay.h"
 #include "AIRuntime/RuntimeStage.h"
@@ -63,6 +64,10 @@ public:
 	[[nodiscard]] ERuntimeStatus CopyUtilityHistory(FRuntimeOwner Owner, FAgentHandle Handle, std::span<FUtilityDecisionRecord> Records, std::size_t& OutCount) const noexcept;
 
 	[[nodiscard]] ERuntimeStatus AcquireUtilityPublisher(FRuntimeOwner Owner, FUtilityRevisionPublisher& Out) noexcept;
+	[[nodiscard]] ERuntimeStatus BeginPerceptionRecording(FRuntimeOwner Owner) noexcept;
+	[[nodiscard]] ERuntimeStatus ReadPerceptionReplaySetup(FRuntimeOwner Owner, FPerceptionReplaySetup& Out) const noexcept;
+	[[nodiscard]] ERuntimeStatus PreparePerceptionReplay(FRuntimeOwner Owner, const FPerceptionReplaySetup& Setup,
+		std::span<const FAdmissionReplayRecord> Records, std::span<const FAdmissionControlRecord> Controls) noexcept;
 	[[nodiscard]] ERuntimeStatus BeginUtilityRecording(FRuntimeOwner Owner) noexcept;
 	[[nodiscard]] ERuntimeStatus ReadUtilityReplaySetup(FRuntimeOwner Owner, FUtilityReplaySetup& Out) const noexcept;
 	[[nodiscard]] ERuntimeStatus CopyUtilityCatalogVisibility(FRuntimeOwner Owner, std::span<FUtilityCatalogVisibility> Out, std::size_t& OutCount) const noexcept;
@@ -151,6 +156,8 @@ private:
 	std::uint64_t Epoch = 0;
 	std::uint64_t DirectoryEpoch = 0;
 	std::uint64_t SavedNextAgentOrdinal = 1;
+	FRuntimeStimulusSeeds SavedStimulusSeeds;
+	FRuntimeHearingSeeds SavedHearingSeeds;
 	std::uint64_t SavedNextSpatialTileIncarnation = 1;
 	std::uint64_t SavedNextSpatialProviderIncarnation = 1;
 	std::uint64_t SavedNextSpatialPinOrdinal = 1;

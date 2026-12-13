@@ -145,10 +145,10 @@ void FInstanceState::RunTicks(FRuntimeAdvanceResult& Result) noexcept
 			Requests[Index] = {Definition.Id, Definition.OwnerKey, static_cast<std::uint32_t>(Index + 1), WorkClass(Definition.WorkClass),
 				Definition.Priority, Definition.Cost, Definition.Cost, Slot.Observation.bWakePending
 				? Scheduler::ESchedulerDispatchKind::ExplicitEvent : Scheduler::ESchedulerDispatchKind::Periodic, Slot.FirstEligible};
-			Budgets[Index] = {static_cast<std::uint32_t>(Index + 1), (Config.Utility.bEnabled && Definition.Id == UtilityStageId) || (Config.Spatial.bEnabled && Definition.Id == SpatialStageId) ? 1u : Config.StageBudget};
+			Budgets[Index] = {static_cast<std::uint32_t>(Index + 1), IsEnabledBuiltinStage(Config, Definition.Id) ? 1u : Config.StageBudget};
 		}
 		const Scheduler::FSchedulerTickInput Input{.Tick = Tick, .Requests = {Requests.data(), StageCount},
-			.Budget = {Config.StageBudget + (Config.Utility.bEnabled ? 1u : 0u) + (Config.Spatial.bEnabled ? 1u : 0u), {Budgets.data(), StageCount}}};
+			.Budget = {Config.StageBudget + EnabledBuiltinStageCount(Config), {Budgets.data(), StageCount}}};
 		const Scheduler::FSchedulerTickOutput Output{{Decisions.data(), StageCount}, {Summaries.data(), StageCount}};
 		const Scheduler::FSchedulerTickResult Plan = Planner.PlanTick(Input, Output);
 		if (Plan.Status != Scheduler::ESchedulerStatus::Success)
@@ -191,7 +191,7 @@ void FInstanceState::RunTicks(FRuntimeAdvanceResult& Result) noexcept
 				}
 				continue;
 			}
-			if (((Utility && Slot.Definition.Id == UtilityStageId) || (Spatial && Slot.Definition.Id == SpatialStageId))
+			if (IsEnabledBuiltinStage(Config, Slot.Definition.Id)
 				&& (Observation.ExecutionCount == UINT64_MAX || Observation.Publication.Revision == UINT64_MAX))
 			{
 				Observation.LastStatus = ERuntimeStatus::CounterOverflow;

@@ -24,6 +24,7 @@ ERuntimeStatus FRuntimeInstance::PrepareSpatialReplay(FRuntimeOwner Owner, const
 	if (!Guard.bHeld) { return ERuntimeStatus::Busy; }
 	if (!HasOwner(Owner)) { return ERuntimeStatus::StaleOwner; }
 	if (!State->Spatial) { return ERuntimeStatus::SpatialDisabled; }
+	if (State->Config.Stimulus.bEnabled || State->Config.Hearing.bEnabled) { return ERuntimeStatus::InvalidReplay; }
 	auto& Previous = *State->Spatial;
 	if (State->Clock.Observe().Tick != 0 || Previous.IsManaged() || State->Admission.Observe().bReplay
 		|| Previous.HasExternalReferences() || Previous.Setup.Providers != 0) { return ERuntimeStatus::InvalidTransition; }
@@ -39,7 +40,7 @@ ERuntimeStatus FRuntimeInstance::PrepareSpatialReplay(FRuntimeOwner Owner, const
 		|| Setup.InitialQueryIncarnation == 0 || Setup.InitialQueryIncarnation == UINT64_MAX
 		|| Setup.InitialQueryIncarnation < (Previous.Queries ? Previous.Queries->NextIncarnation : State->NextSpatialQueryIncarnation)
 		|| (Previous.Queries ? Exposures.size() > Previous.Queries->Config.Exposures.MaxPublications : !Exposures.empty())) { return ERuntimeStatus::InvalidReplay; }
-	const auto Builtins = (State->Config.Utility.bEnabled ? 1u : 0u) + 1;
+	const auto Builtins = EnabledBuiltinStageCount(State->Config);
 	if (Setup.Config.StageBudget > UINT32_MAX - Builtins) { return ERuntimeStatus::InvalidReplay; }
 	std::uint64_t StopTick = UINT64_MAX;
 	for (const auto& Control : Controls)

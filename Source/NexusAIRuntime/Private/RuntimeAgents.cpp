@@ -62,10 +62,12 @@ void FInstanceState::CommitAgent(std::size_t Index, FAgentRegistration Registrat
 	Out = {FAgentHandle(OwnerIdentity, DirectoryEpoch, static_cast<std::uint32_t>(Index), Slot.Generation), Slot.Key};
 }
 
-void FInstanceState::RemoveConnectionAgents(FAgentSourceKey Source) noexcept
+void FInstanceState::RemoveConnectionAgents(FAgentSourceKey Source, std::uint64_t Tick) noexcept
 {
 	if (Utility && Utility->Captures) { Utility->Captures->RemoveSource(Source); }
-	if (Spatial) { Spatial->ClosePeer({Source.Id, Source.Generation, Source.Connection}, Clock.Observe().Tick); }
+	if (Spatial) { Spatial->ClosePeer({Source.Id, Source.Generation, Source.Connection}, Tick); }
+	if (Stimulus) { Stimulus->CloseSource(Source, Tick); }
+	if (Hearing) { Hearing->CloseSource(Source, Tick); }
 	for (std::size_t Index = 0; Index < Agents.size(); ++Index)
 	{
 		auto& Slot = Agents[Index];
