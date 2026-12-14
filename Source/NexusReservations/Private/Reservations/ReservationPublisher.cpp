@@ -11,7 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cassert>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 
 namespace Nexus::Reservations
 {
@@ -59,7 +59,7 @@ FReservationChangeResult FReservationPublisher::Apply(FReservationStorage& Stora
 FReservationResourceIndex FReservationPublisher::Stage(
 	FReservationStorage& Storage, const FReservationRecordRead& Input, FReservationWorkerArena& Arena) noexcept
 {
-	assert(Arena.UsedRecords <= Arena.UsedSlots);
+	NEXUS_CHECKF(Arena.UsedRecords <= Arena.UsedSlots, "Reservation arena holds more records than slots");
 	const FReservationResourceIndex Index = Arena.FirstRecord + Arena.UsedRecords;
 	FReservationRecord& Candidate = Storage.Records[Index];
 	Candidate = Input.Record;
@@ -96,7 +96,8 @@ void FReservationPublisher::ReconcileRecord(FReservationStorage& Storage, const 
 {
 	const FReservationRecordRead Latest = Storage.Read(Published);
 	const FReservationRecordEdit Stable = Storage.Edit(Resource);
-	assert(Latest.Record.Capacity == Stable.Record.Capacity);
+	NEXUS_CHECKF(
+		Latest.Record.Capacity == Stable.Record.Capacity, "Published reservation layouts have different capacities");
 	// Only the latest published value matters to the private wheel after the join.
 	for (FReservationSlotIndex Local = 0; Local < Stable.Slots.size(); ++Local)
 	{

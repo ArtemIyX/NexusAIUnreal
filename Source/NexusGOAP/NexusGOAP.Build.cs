@@ -7,6 +7,7 @@ public class NexusGOAP : ModuleRules
         PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
         CppStandard = CppStandardVersion.Cpp20;
         PrivateDependencyModuleNames.Add("Core");
+        PrivateDependencyModuleNames.Add("NexusRuntimeSupport");
 
         // Use -NoUBTMakefiles when changing this setting so UBT reevaluates the module rules.
         string RequestedInsightsLevel = System.Environment.GetEnvironmentVariable("NEXUSGOAP_INSIGHTS") ?? "0";

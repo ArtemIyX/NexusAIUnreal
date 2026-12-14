@@ -1,7 +1,7 @@
 #include "ConditionAvx2Ops.h"
 
 #if NEXUSCONDITIONVM_HAS_AVX2
-#include <cassert>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 
 namespace Nexus::ConditionVM
 {
@@ -31,7 +31,7 @@ NEXUSCONDITIONVM_AVX2_TARGET __m256i FConditionAvx2Ops::CompareInteger(
 		case EConditionOpcode::CompareNotEqual:
 			return Not(_mm256_cmpeq_epi32(Left, Right));
 		default:
-			assert(false);
+			NEXUS_CHECKF(false, "Unexpected condition bytecode operation");
 			return _mm256_setzero_si256();
 	}
 }
@@ -54,7 +54,7 @@ NEXUSCONDITIONVM_AVX2_TARGET __m256i FConditionAvx2Ops::CompareFloat(
 		case EConditionOpcode::CompareNotEqual:
 			return _mm256_castps_si256(_mm256_cmp_ps(Left, Right, _CMP_NEQ_OQ));
 		default:
-			assert(false);
+			NEXUS_CHECKF(false, "Unexpected condition bytecode operation");
 			return _mm256_setzero_si256();
 	}
 }
@@ -142,7 +142,7 @@ NEXUSCONDITIONVM_AVX2_TARGET __m256 FConditionAvx2Ops::ComputeFloatBinary(
 		case EConditionOpcode::Max:
 			return _mm256_blendv_ps(Left, Right, _mm256_cmp_ps(Left, Right, _CMP_LT_OQ));
 		default:
-			assert(false);
+			NEXUS_CHECKF(false, "Unexpected condition bytecode operation");
 			return Left;
 	}
 }
@@ -155,7 +155,7 @@ NEXUSCONDITIONVM_AVX2_TARGET __m256i FConditionAvx2Ops::ApplyFloatUnary(
 		constexpr int MagnitudeBits = 0x7FFFFFFF;
 		return _mm256_and_si256(Bits, _mm256_set1_epi32(MagnitudeBits));
 	}
-	assert(Opcode == EConditionOpcode::Clamp01);
+	NEXUS_CHECKF(Opcode == EConditionOpcode::Clamp01, "Unexpected unary condition opcode");
 	const __m256 Value = _mm256_castsi256_ps(Bits);
 	const __m256 Zero = _mm256_setzero_ps();
 	const __m256 One = _mm256_set1_ps(1.0F);

@@ -52,7 +52,7 @@ bool FConditionInterpreter::Compare(const EConditionOpcode Opcode, const T Left,
 		case EConditionOpcode::CompareNotEqual:
 			return Left != Right;
 		default:
-			assert(false);
+			NEXUS_CHECKF(false, "Unexpected condition bytecode operation");
 			return false;
 	}
 }

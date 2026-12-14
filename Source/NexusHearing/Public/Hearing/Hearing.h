@@ -3,8 +3,8 @@
 #include "Hearing/Data/Enums/HearingStatus.h"
 #include "Hearing/Data/HearingTypes.h"
 #include "Hearing/HearingApi.h"
+#include "NexusRuntimeSupport/FallibleOwner.h"
 
-#include <memory>
 #include <span>
 
 namespace Nexus::Hearing
@@ -61,7 +61,7 @@ private:
 	[[nodiscard]] EHearingStatus ValidateReference(
 		const FHearingCategoryRef& Category, FHearingCategoryId Id) const noexcept;
 
-	std::unique_ptr<FHearingPrepared> Prepared;
+	RuntimeSupport::TUnique<FHearingPrepared> Prepared;
 	FHearingGeneration Generation = 0;
 };
 }

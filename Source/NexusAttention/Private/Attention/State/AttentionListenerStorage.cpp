@@ -6,26 +6,30 @@
 
 namespace Nexus::Attention
 {
-FAttentionListenerStorage::FAttentionListenerStorage(
-	const std::shared_ptr<const FAttentionPrepared>& InProfile, const FAttentionListenerConfig& InConfig)
+FAttentionListenerStorage::FAttentionListenerStorage(const RuntimeSupport::TShared<const FAttentionPrepared>& InProfile,
+	const FAttentionListenerConfig& InConfig) noexcept
 	: Profile(InProfile)
 	, Config(InConfig)
 	, Binding{Config.Listener, Profile->GetProfile().Revision}
-	, Buckets(Profile->GetProfile().Categories.size() * FAttentionRules::QuadrantCount)
-	, PendingHabituation(Buckets.size())
 {
-	TouchedBuckets.reserve(Config.InputCapacity);
-	Admissions.reserve(Config.InputCapacity);
-	Reflex.reserve(Config.ReflexCapacity);
-	Cognitive.reserve(Config.CognitiveCapacity);
-	if (Config.ReflexCapacity >= FAttentionDelayQueue::MinIndexedCapacity)
+}
+
+bool FAttentionListenerStorage::Prepare() noexcept
+{
+	const std::size_t BucketCount = Profile->GetProfile().Categories.size() * FAttentionRules::QuadrantCount;
+	if (!Buckets.TryResize(BucketCount) || !PendingHabituation.TryResize(BucketCount)
+		|| !TouchedBuckets.TryReserve(Config.InputCapacity) || !Admissions.TryReserve(Config.InputCapacity)
+		|| !Reflex.TryReserve(Config.ReflexCapacity) || !Cognitive.TryReserve(Config.CognitiveCapacity))
 	{
-		ReflexIndex.reserve(Config.ReflexCapacity);
+		return false;
 	}
-	if (Config.CognitiveCapacity >= FAttentionDelayQueue::MinIndexedCapacity)
+	if (Config.ReflexCapacity >= FAttentionDelayQueue::MinIndexedCapacity
+		&& !ReflexIndex.TryReserve(Config.ReflexCapacity))
 	{
-		CognitiveIndex.reserve(Config.CognitiveCapacity);
+		return false;
 	}
+	return Config.CognitiveCapacity < FAttentionDelayQueue::MinIndexedCapacity
+		|| CognitiveIndex.TryReserve(Config.CognitiveCapacity);
 }
 
 bool FAttentionListenerStorage::IsValidConfig(const FAttentionListenerConfig& Candidate) noexcept

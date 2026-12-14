@@ -4,10 +4,10 @@
 #include "StimulusBus/Data/Enums/EStimulusStatus.h"
 #include "StimulusBus/Data/Structs/StimulusBurstCategory.h"
 #include "StimulusBus/Data/Structs/StimulusBurstConfig.h"
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 #include <cstddef>
 #include <span>
-#include <vector>
 
 namespace Nexus::StimulusBus
 {
@@ -17,7 +17,7 @@ public:
 	[[nodiscard]] static bool IsConfigValid(
 		const FStimulusBurstConfig& Config, std::span<const FStimulusBurstCategory> Categories) noexcept;
 	[[nodiscard]] EStimulusStatus Prepare(
-		const FStimulusBurstConfig& Config, std::span<const FStimulusBurstCategory> Categories);
+		const FStimulusBurstConfig& Config, std::span<const FStimulusBurstCategory> Categories) noexcept;
 	[[nodiscard]] EStimulusStatus Submit(const FStimulusInput& Input) noexcept;
 	[[nodiscard]] EStimulusStatus Flush(FStimulusTime WatermarkUs) noexcept;
 	[[nodiscard]] EStimulusStatus Finish() noexcept;
@@ -41,9 +41,9 @@ private:
 	void Merge(FStimulusBurstGroup& Group, const FStimulusInput& Input) const noexcept;
 
 	FStimulusBurstConfig Config;
-	std::vector<FStimulusBurstGroup> Groups;
-	std::vector<FStimulusInput> Pending;
-	std::vector<FStimulusBurstCategory> Categories;
+	RuntimeSupport::FBuffer<FStimulusBurstGroup> Groups;
+	RuntimeSupport::FBuffer<FStimulusInput> Pending;
+	RuntimeSupport::FBuffer<FStimulusBurstCategory> Categories;
 	FStimulusKey LastKey;
 	FStimulusTime Watermark = 0;
 	std::uint64_t CountSplits = 0;

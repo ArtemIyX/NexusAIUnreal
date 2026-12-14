@@ -76,7 +76,10 @@ bool FVisionStorage::PollBatch(
 	}
 	const std::span<const FVisionRayRequest> BatchRequests(
 		Requests.data() + Slot * Profile.Limits.MaxRaysPerFrame, Batch.Count);
-	ApplyBatch(BatchRequests, Results.first(PollResult.Count), NowUs);
+	{
+		NEXUS_VISION_SCOPE(NexusVision_EvidenceApplication);
+		ApplyBatch(BatchRequests, Results.first(PollResult.Count), NowUs);
+	}
 	return true;
 }
 
@@ -105,7 +108,7 @@ void FVisionStorage::ApplyBatch(const std::span<const FVisionRayRequest> BatchRe
 		const FVisionRayResult Result = Results[Next++];
 		if (Next == Results.size() || Results[Next].Sequence != Request.Sequence)
 		{
-			ApplyResult(Request, Result.Outcome, NowUs);
+			ApplyResult(Request, Result, NowUs);
 			continue;
 		}
 		++Counters.FailedResults;
@@ -119,14 +122,17 @@ void FVisionStorage::ApplyBatch(const std::span<const FVisionRayRequest> BatchRe
 }
 
 void FVisionStorage::ApplyResult(
-	const FVisionRayRequest& Request, const EVisionRayOutcome Outcome, const FVisionTimeUs NowUs) noexcept
+	const FVisionRayRequest& Request, const FVisionRayResult& Result, const FVisionTimeUs NowUs) noexcept
 {
+	const EVisionRayOutcome Outcome = Result.Outcome;
 	if (Outcome == EVisionRayOutcome::Cancelled)
 	{
 		++Counters.CancelledResults;
 		return;
 	}
-	if (Outcome != EVisionRayOutcome::Clear && Outcome != EVisionRayOutcome::Blocked)
+	if ((Outcome != EVisionRayOutcome::Clear && Outcome != EVisionRayOutcome::Blocked)
+		|| (Outcome == EVisionRayOutcome::Clear
+			&& !(Result.MediaTransmittance >= 0.0 && Result.MediaTransmittance <= 1.0)))
 	{
 		++Counters.FailedResults;
 		return;
@@ -145,8 +151,8 @@ void FVisionStorage::ApplyResult(
 	Counters.OldestAppliedResultAgeUs = std::max(Counters.OldestAppliedResultAgeUs, NowUs - Request.SampleUs);
 	Evidence.SampleUs = Request.SampleUs;
 	Evidence.ExpiresUs = ExpiresUs;
-	Evidence.bIsClear = Outcome == EVisionRayOutcome::Clear;
-	if (Evidence.bIsClear)
+	Evidence.Transmittance = Outcome == EVisionRayOutcome::Clear ? Result.MediaTransmittance : 0.0;
+	if (Evidence.Transmittance > 0.0)
 	{
 		Pair.LastVisibleUs = std::max(Pair.LastVisibleUs, Request.SampleUs);
 	}

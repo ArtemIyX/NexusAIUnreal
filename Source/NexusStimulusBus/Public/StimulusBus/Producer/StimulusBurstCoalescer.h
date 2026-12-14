@@ -3,8 +3,8 @@
 #include "StimulusBus/Data/Enums/EStimulusStatus.h"
 #include "StimulusBus/Data/StimulusIds.h"
 #include "StimulusBus/StimulusBusApi.h"
+#include "NexusRuntimeSupport/FallibleOwner.h"
 
-#include <memory>
 #include <span>
 
 namespace Nexus::StimulusBus
@@ -46,6 +46,6 @@ public:
 	[[nodiscard]] std::uint64_t GetCountSplits() const noexcept;
 
 private:
-	std::unique_ptr<FStimulusBurstState> State;
+	RuntimeSupport::TUnique<FStimulusBurstState> State;
 };
 } // namespace Nexus::StimulusBus

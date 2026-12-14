@@ -42,34 +42,35 @@ bool FHearingPrepared::IsCategoryBeforeId(const FHearingCategory& Left, const FH
 	return Left.Id < Id;
 }
 
-bool FHearingPrepared::Prepare(const FHearingConfig& InConfig, const std::span<const FHearingCategory> InCategories)
+EHearingStatus FHearingPrepared::Prepare(
+	const FHearingConfig& InConfig, const std::span<const FHearingCategory> InCategories) noexcept
 {
 	for (const FHearingCategory& Category : InCategories)
 	{
 		if (!IsValidCategory(Category, InConfig))
 		{
-			return false;
+			return EHearingStatus::InvalidConfig;
 		}
 	}
 	Config = InConfig;
-	if (!InCategories.empty())
+	if (!Categories.TryAssign(InCategories.begin(), InCategories.end()))
 	{
-		Categories.assign(InCategories.begin(), InCategories.end());
+		return EHearingStatus::AllocationFailure;
 	}
 	std::sort(Categories.begin(), Categories.end(), IsCategoryBefore);
 	for (std::size_t Index = 1; Index < Categories.size(); ++Index)
 	{
 		if (Categories[Index - 1].Id == Categories[Index].Id)
 		{
-			return false;
+			return EHearingStatus::InvalidConfig;
 		}
 	}
-	return true;
+	return EHearingStatus::Ok;
 }
 
 FHearingCount FHearingPrepared::FindCategory(const FHearingCategoryId Id) const noexcept
 {
-	const std::vector<FHearingCategory>::const_iterator Found =
+	const RuntimeSupport::FBuffer<FHearingCategory>::const_iterator Found =
 		std::lower_bound(Categories.begin(), Categories.end(), Id, IsCategoryBeforeId);
 	if (Found == Categories.end() || Found->Id != Id)
 	{

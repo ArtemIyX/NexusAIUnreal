@@ -3,7 +3,7 @@
 #include "VisionMath.h"
 
 #include <algorithm>
-#include <cassert>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 #include <cmath>
 
 #include "VisionTrace.h"
@@ -45,9 +45,9 @@ double FVisionStorage::ComputeVisibility(const FVisPair& Pair, const double AtUs
 	{
 		const FPointEvidence& Evidence = Pair.Points[Point];
 		const double Expiry = static_cast<double>(Evidence.ExpiresUs);
-		if (Evidence.bIsClear && AtUs < Expiry && Profile.PointWeights[Point] != 0.0)
+		if (Evidence.Transmittance > 0.0 && AtUs < Expiry && Profile.PointWeights[Point] != 0.0)
 		{
-			Visibility += Profile.PointWeights[Point];
+			Visibility += Profile.PointWeights[Point] * Evidence.Transmittance;
 			NextExpiry = std::min(NextExpiry, Expiry);
 		}
 	}
@@ -95,7 +95,8 @@ void FVisionStorage::SetStage(
 			Pair.MissedPeriods = 0;
 		}
 	}
-	assert(Transitions.size() < Transitions.capacity());
+	NEXUS_CHECKF(Transitions.size() < Transitions.capacity(),
+		"The prepared transition buffer must fit this frame's pair transitions.");
 	Transitions.push_back({MakeObservation(Pair, AtUs), Previous, static_cast<FVisionTimeUs>(std::llround(AtUs))});
 }
 

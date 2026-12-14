@@ -19,7 +19,11 @@ public class NexusAIEditor : ModuleRules
                 "CoreUObject",
                 "Engine",
                 "Slate",
-                "SlateCore"
+                "SlateCore",
+                "NexusFoliage",
+                "NexusRuntimeSupport",
+                "MeshDescription",
+                "StaticMeshDescription"
             }
         );
     }

@@ -1,11 +1,11 @@
 #pragma once
 
 #include "StimulusBus/Frame/StimulusBatch.h"
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 #include "StimulusBus/Data/Enums/EStimulusStatus.h"
 
 #include <atomic>
-#include <memory>
-#ifndef NDEBUG
+#if NEXUS_CHECKS_ENABLED
 #include <thread>
 #endif
 
@@ -22,7 +22,7 @@ public:
 	~FStimulusRing();
 
 	// InitialCursor is a private-module seam for wraparound tests.
-	[[nodiscard]] EStimulusStatus Prepare(const FStimulusBusConfig& Config, FCursor InitialCursor = 0);
+	[[nodiscard]] EStimulusStatus Prepare(const FStimulusBusConfig& Config, FCursor InitialCursor = 0) noexcept;
 	[[nodiscard]] bool IsQuiescentAndEmpty() const noexcept;
 	[[nodiscard]] EStimulusStatus TryPublish(FStimulusBatch& Batch) noexcept;
 	[[nodiscard]] EStimulusStatus TryAcquireNext(FStimulusLease& Lease) noexcept;
@@ -31,14 +31,14 @@ public:
 private:
 	static constexpr std::size_t CursorAlignment = 64;
 
-	std::unique_ptr<FStimulusBatch[]> Slots;
+	RuntimeSupport::FBuffer<FStimulusBatch> Slots;
 	FCursor Capacity = 0;
 	FCursor SlotMask = 0;
 	alignas(CursorAlignment) std::atomic<FCursor> WriteCursor{0};
 	alignas(CursorAlignment) std::atomic<FCursor> ReadCursor{0};
 	// Consumer-thread state. Other threads may inspect only when quiescent.
 	bool bHasLease = false;
-#ifndef NDEBUG
+#if NEXUS_CHECKS_ENABLED
 	std::thread::id LeaseThread;
 #endif
 };

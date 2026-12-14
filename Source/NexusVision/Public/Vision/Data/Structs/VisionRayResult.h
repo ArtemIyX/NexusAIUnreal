@@ -9,5 +9,6 @@ struct FVisionRayResult
 {
 	FVisionSequence Sequence = 0;
 	EVisionRayOutcome Outcome = EVisionRayOutcome::Failed;
+	double MediaTransmittance = 1.0;
 };
 }

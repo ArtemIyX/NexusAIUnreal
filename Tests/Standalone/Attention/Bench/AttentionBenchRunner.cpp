@@ -52,10 +52,11 @@ bool FAttentionBenchRunner::Prepare(const FAttentionBenchCase& Case)
 	Released.resize(Count);
 	ReflexOutputs.resize(Count);
 	CognitiveOutputs.resize(Count);
-	IsolatedReflex.reserve(MaxLaneCapacity);
-	IsolatedCognitive.reserve(MaxLaneCapacity);
-	IsolatedReflexIndex.reserve(MaxLaneCapacity);
-	IsolatedCognitiveIndex.reserve(MaxLaneCapacity);
+	if (!IsolatedReflex.TryReserve(MaxLaneCapacity) || !IsolatedCognitive.TryReserve(MaxLaneCapacity)
+		|| !IsolatedReflexIndex.TryReserve(MaxLaneCapacity) || !IsolatedCognitiveIndex.TryReserve(MaxLaneCapacity))
+	{
+		return false;
+	}
 	for (std::size_t Index = 0; Index < Count; ++Index)
 	{
 		const bool bIsNear = Index < Case.NearCount;

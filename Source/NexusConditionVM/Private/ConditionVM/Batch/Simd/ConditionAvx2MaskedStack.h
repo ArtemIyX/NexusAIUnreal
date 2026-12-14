@@ -7,7 +7,7 @@
 #include "ConditionVM/Batch/ConditionBatchPacket.h"
 #include "ConditionVM/ConditionAbi.h"
 
-#include <cassert>
+#include "NexusRuntimeSupport/NexusDiagnostics.h"
 #include <immintrin.h>
 
 namespace Nexus::ConditionVM
@@ -26,13 +26,13 @@ public:
 
 	[[nodiscard]] NEXUSCONDITIONVM_AVX2_INLINE __m256i GetTop() const noexcept
 	{
-		assert(Depth != 0);
+		NEXUS_CHECKF(Depth != 0, "Condition stack underflow");
 		return Read(Depth - 1);
 	}
 
 	[[nodiscard]] NEXUSCONDITIONVM_AVX2_INLINE __m256i GetSecond() const noexcept
 	{
-		assert(Depth >= PairDepth);
+		NEXUS_CHECKF(Depth >= PairDepth, "Condition operation requires two stack values");
 		return Read(Depth - PairDepth);
 	}
 
@@ -45,20 +45,20 @@ public:
 
 	NEXUSCONDITIONVM_AVX2_INLINE void Push(const __m256i Value) noexcept
 	{
-		assert(Depth < FConditionAbi::MaxStackSlots);
+		NEXUS_CHECKF(Depth < FConditionAbi::MaxStackSlots, "Condition stack overflow");
 		Write(Depth, Value);
 		++Depth;
 	}
 
 	NEXUSCONDITIONVM_AVX2_INLINE void ReplaceTop(const __m256i Value) noexcept
 	{
-		assert(Depth != 0);
+		NEXUS_CHECKF(Depth != 0, "Condition stack underflow");
 		Write(Depth - 1, Value);
 	}
 
 	NEXUSCONDITIONVM_AVX2_INLINE void MergeTopTwo(const __m256i Value) noexcept
 	{
-		assert(Depth >= PairDepth);
+		NEXUS_CHECKF(Depth >= PairDepth, "Condition operation requires two stack values");
 		--Depth;
 		ReplaceTop(Value);
 	}

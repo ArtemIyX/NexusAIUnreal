@@ -30,7 +30,7 @@ FConditionTraceResult FConditionInterpreter::Run(const std::span<const FConditio
 	for (;;)
 	{
 		// Verification guarantees strictly increasing successors and a unique terminal return.
-		assert(Index < Instructions.size());
+		NEXUS_CHECKF(Index < Instructions.size(), "Condition instruction index is out of bounds");
 		const FConditionInstruction& Instruction = Instructions[Index];
 		FConditionInstructionIndex Next = Index + 1;
 		FConditionEvalDiagnostic Diagnostic = Step(Instruction, Next);
@@ -56,7 +56,7 @@ FConditionTraceResult FConditionInterpreter::Run(const std::span<const FConditio
 		}
 		if (Instruction.Opcode == EConditionOpcode::Return)
 		{
-			assert(Depth == 1);
+			NEXUS_CHECKF(Depth == 1, "Condition return requires one stack value");
 			OutValue = Stack[0];
 			return Result;
 		}

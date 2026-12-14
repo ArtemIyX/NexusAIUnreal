@@ -29,7 +29,7 @@ $reservationHarness = @(
 )
 $reservationBench = Join-Path $env:TEMP 'NexusReservationsBenchmark.exe'
 clang++ -std=c++20 -O3 -DNDEBUG -Wall -Wextra -Wpedantic -Werror -fuse-ld=lld `
-    -ISource/NexusReservations/Public -ISource/NexusReservations/Private `
+    -ISource/NexusReservations/Public -ISource/NexusReservations/Private -ISource/NexusRuntimeSupport/Public `
     @reservationSources @reservationHarness -o $reservationBench
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $reservationBench | Set-Content -Encoding utf8 'NexusReservationsBenchmark.csv'
