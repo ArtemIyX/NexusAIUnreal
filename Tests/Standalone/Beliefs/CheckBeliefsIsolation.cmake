@@ -1,0 +1,15 @@
+set(module "${NEXUS_ROOT}/Source/NexusBeliefs")
+file(GLOB_RECURSE portable
+    "${module}/Public/Beliefs/*.h" "${module}/Private/Beliefs/*.h" "${module}/Private/Beliefs/*.cpp")
+foreach(path IN LISTS portable)
+    file(STRINGS "${path}" includes REGEX "^[ \t]*#[ \t]*include")
+    string(TOLOWER "${includes}" includes)
+    if(includes MATCHES "(engine|gameframework|vision|hearing|attention|foliage|stimulusbus|navigation|navmesh|modules)[/\\\\]|coreminimal|uobject|actor[.]h|world[.]h|worldsnapshot")
+        message(FATAL_ERROR "Portable Beliefs imports world truth or engine types: ${path}")
+    endif()
+endforeach()
+
+file(READ "${module}/NexusBeliefs.Build.cs" rules)
+if(rules MATCHES "\"Nexus(AI|Vision|Hearing|Attention|Foliage|StimulusBus)\"|\"NavigationSystem\"")
+    message(FATAL_ERROR "NexusBeliefs may not link perception, Unreal navigation, or world ownership modules")
+endif()

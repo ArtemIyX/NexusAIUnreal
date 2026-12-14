@@ -26,6 +26,11 @@ public class NexusAI : ModuleRules
 			new string[]
 			{
 				"Core",
+				"NexusBeliefs",
+				"NexusVision",
+				"NexusAttention",
+				"NexusFoliage",
+				"NexusRuntimeSupport",
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);
@@ -38,13 +43,18 @@ public class NexusAI : ModuleRules
 				"Engine",
 				"Slate",
 				"SlateCore",
-				"NexusFoliage",
-				"NexusRuntimeSupport",
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);
 		
 		
+		PrivateDependencyModuleNames.Add("NexusHearing");
+		PrivateDependencyModuleNames.Add("NavigationSystem");
+
+		bool EnableBeliefInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
+			&& System.Environment.GetEnvironmentVariable("NEXUSBELIEFS_INSIGHTS") == "1";
+		PrivateDefinitions.Add("NEXUSBELIEFS_INSIGHTS=" + (EnableBeliefInsights ? "1" : "0"));
+
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]
 			{
