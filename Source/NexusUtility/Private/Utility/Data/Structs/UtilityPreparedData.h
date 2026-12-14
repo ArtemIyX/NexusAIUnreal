@@ -4,16 +4,16 @@
 #include "UtilityPreparedCandidate.h"
 #include "UtilityPreparedConsideration.h"
 
-#include <vector>
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 namespace Nexus::Utility
 {
 struct FUtilityPreparedData
 {
-	std::vector<FUtilityPreparedBucket> Buckets;
-	std::vector<FUtilityPreparedCandidate> Candidates;
-	std::vector<FUtilityIndex> BucketOrder;
-	std::vector<FUtilityPreparedConsideration> Considerations;
-	std::vector<FUtilityValue> CurveSamples;
+	RuntimeSupport::FBuffer<FUtilityPreparedBucket> Buckets;
+	RuntimeSupport::FBuffer<FUtilityPreparedCandidate> Candidates;
+	RuntimeSupport::FBuffer<FUtilityIndex> BucketOrder;
+	RuntimeSupport::FBuffer<FUtilityPreparedConsideration> Considerations;
+	RuntimeSupport::FBuffer<FUtilityValue> CurveSamples;
 };
 }

@@ -6,7 +6,12 @@
 #include "Utility/Data/Structs/UtilityPreparedInput.h"
 #include "Utility/Data/Structs/UtilityCandidateDiagnostic.h"
 
+#if !defined(NEXUSUTILITY_STANDALONE)
 #include "Math/VectorRegister.h"
+#elif !defined(NEXUSUTILITY_DISABLE_SIMD) && (defined(_M_X64) || defined(__x86_64__))
+#include <emmintrin.h>
+#define NEXUSUTILITY_PORTABLE_SSE2 1
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -117,6 +122,7 @@ void FUtilityPreparedScorer::Accumulate(
 		return;
 	}
 
+#if !defined(NEXUSUTILITY_STANDALONE)
 	const VectorRegister4Double Minimum = VectorLoadDouble1(&Consideration.Minimum);
 	const VectorRegister4Double Factor = VectorLoadDouble1(&Consideration.RangeFactor);
 	const VectorRegister4Double Zero = MakeVectorRegisterDouble(0.0, 0.0, 0.0, 0.0);
@@ -141,6 +147,46 @@ void FUtilityPreparedScorer::Accumulate(
 	}
 
 	VectorStore(VectorMultiply(VectorLoad(Work.Product.data()), Factors), Work.Product.data());
+#elif defined(NEXUSUTILITY_PORTABLE_SSE2)
+	constexpr FUtilityIndex PairSize = 2;
+	static_assert(FUtilityPreparedWork::LaneCount % PairSize == 0);
+	const __m128d Minimum = _mm_set1_pd(Consideration.Minimum);
+	const __m128d Factor = _mm_set1_pd(Consideration.RangeFactor);
+	for (FUtilityIndex LaneIndex = 0; LaneIndex < FUtilityPreparedWork::LaneCount; LaneIndex += PairSize)
+	{
+		const __m128d Delta = _mm_sub_pd(_mm_loadu_pd(Values.data() + LaneIndex), Minimum);
+		const __m128d RangeValue =
+			Consideration.bUsesExactReciprocal ? _mm_mul_pd(Delta, Factor) : _mm_div_pd(Delta, Factor);
+		const __m128d Normalized = _mm_min_pd(_mm_set1_pd(1.0), _mm_max_pd(_mm_setzero_pd(), RangeValue));
+		_mm_storeu_pd(Values.data() + LaneIndex, Normalized);
+	}
+	if (Consideration.SampleCount != 0)
+	{
+		for (FUtilityIndex LaneIndex = 0; LaneIndex < FUtilityPreparedWork::LaneCount; ++LaneIndex)
+		{
+			if (Work.Active[LaneIndex])
+			{
+				Values[LaneIndex] = Sample(Data, Consideration, Values[LaneIndex]);
+			}
+		}
+	}
+	for (FUtilityIndex LaneIndex = 0; LaneIndex < FUtilityPreparedWork::LaneCount; LaneIndex += PairSize)
+	{
+		FUtilityScore* const Products = Work.Product.data() + LaneIndex;
+		_mm_storeu_pd(Products, _mm_mul_pd(_mm_loadu_pd(Products), _mm_loadu_pd(Values.data() + LaneIndex)));
+	}
+#else
+	for (FUtilityIndex LaneIndex = 0; LaneIndex < FUtilityPreparedWork::LaneCount; ++LaneIndex)
+	{
+		if (Work.Active[LaneIndex])
+		{
+			const FUtilityScore Delta = Values[LaneIndex] - Consideration.Minimum;
+			const FUtilityScore RangeValue =
+				Consideration.bUsesExactReciprocal ? Delta * Consideration.RangeFactor : Delta / Consideration.RangeFactor;
+			Work.Product[LaneIndex] *= Sample(Data, Consideration, std::clamp(RangeValue, 0.0, 1.0));
+		}
+	}
+#endif
 	for (FUtilityIndex LaneIndex = 0; LaneIndex < FUtilityPreparedWork::LaneCount; ++LaneIndex)
 	{
 		Work.Active[LaneIndex] = Work.Active[LaneIndex] && Work.Product[LaneIndex] > 0.0;

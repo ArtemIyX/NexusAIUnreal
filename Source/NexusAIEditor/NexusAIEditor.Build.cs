@@ -10,14 +10,21 @@ public class NexusAIEditor : ModuleRules
             new string[]
             {
                 "Core",
+                "CoreUObject",
+                "Engine",
+                "NexusAI",
+                "NexusUtility",
             }
         );
 
         PrivateDependencyModuleNames.AddRange(
             new string[]
             {
-                "CoreUObject",
-                "Engine",
+                "AssetRegistry",
+                "UnrealEd",
+                "AssetDefinition",
+                "PropertyEditor",
+                "InputCore",
                 "Slate",
                 "SlateCore",
                 "NexusFoliage",

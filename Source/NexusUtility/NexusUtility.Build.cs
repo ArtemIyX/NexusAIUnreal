@@ -6,6 +6,6 @@ public class NexusUtility : ModuleRules
     {
         PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-        PublicDependencyModuleNames.Add("Core");
+        PublicDependencyModuleNames.AddRange(new[] { "Core", "NexusRuntimeSupport" });
     }
 }
