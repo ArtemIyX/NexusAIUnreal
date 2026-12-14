@@ -35,6 +35,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "NexusSpatial",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "NexusUtility",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"

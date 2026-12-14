@@ -29,6 +29,7 @@ public class NexusAI : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"NexusUtility",
+				"NexusSpatial",
 				"NexusBeliefs",
 				"NexusVision",
 				"NexusAttention",
@@ -63,6 +64,10 @@ public class NexusAI : ModuleRules
 		bool EnableUtilityInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
 			&& System.Environment.GetEnvironmentVariable("NEXUSUTILITY_INSIGHTS") == "1";
 		PrivateDefinitions.Add("NEXUSUTILITY_INSIGHTS=" + (EnableUtilityInsights ? "1" : "0"));
+
+		bool EnableSpatialInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
+			&& System.Environment.GetEnvironmentVariable("NEXUSSPATIAL_INSIGHTS") == "1";
+		PrivateDefinitions.Add("NEXUSSPATIAL_INSIGHTS=" + (EnableSpatialInsights ? "1" : "0"));
 
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]
