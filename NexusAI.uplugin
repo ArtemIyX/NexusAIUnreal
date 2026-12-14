@@ -78,6 +78,11 @@
 			"Name": "NexusHearing",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NexusAttention",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	]
 }
