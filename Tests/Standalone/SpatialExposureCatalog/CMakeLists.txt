@@ -1,0 +1,33 @@
+cmake_minimum_required(VERSION 3.20)
+project(NexusSpatialExposureCatalog LANGUAGES CXX)
+include(CTest)
+include(../NexusRuntimeCompile.cmake)
+get_filename_component(runtime "../../../Source/NexusAIRuntime" ABSOLUTE)
+get_filename_component(spatial "../../../Source/NexusSpatial" ABSOLUTE)
+add_library(NexusSpatialExposureCatalog STATIC
+    "${runtime}/Private/RuntimeSpatialExposureCatalogState.cpp"
+    "${spatial}/Private/SpatialExposureRaster.cpp"
+    "${spatial}/Private/SpatialExposureCodec.cpp"
+    "${spatial}/Private/SpatialProviderRevision.cpp"
+    "${spatial}/Private/SpatialGridAxis.cpp")
+target_compile_features(NexusSpatialExposureCatalog PUBLIC cxx_std_20)
+target_include_directories(NexusSpatialExposureCatalog PUBLIC "${runtime}/Public" "${spatial}/Public")
+target_compile_definitions(NexusSpatialExposureCatalog PUBLIC NEXUSSPATIAL_API= NEXUSAIRUNTIME_API=)
+nexus_link_runtime_support(NexusSpatialExposureCatalog PUBLIC)
+nexus_compile_without_exceptions(NexusSpatialExposureCatalog)
+find_package(Threads REQUIRED)
+add_executable(SpatialExposureCatalogTest SpatialExposureCatalogTest.cpp ../AITransport/TransportAllocationProbe.cpp)
+target_link_libraries(SpatialExposureCatalogTest PRIVATE NexusSpatialExposureCatalog Threads::Threads)
+target_include_directories(SpatialExposureCatalogTest PRIVATE "${runtime}/Private")
+nexus_compile_without_exceptions(SpatialExposureCatalogTest)
+if(MSVC)
+    target_compile_options(NexusSpatialExposureCatalog PRIVATE /W4)
+    target_compile_options(SpatialExposureCatalogTest PRIVATE /W4)
+else()
+    target_compile_options(NexusSpatialExposureCatalog PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(SpatialExposureCatalogTest PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+foreach(exposure_case codec corrupt publish accounting faults close lifetime hot)
+    add_test(NAME SpatialExposure_${exposure_case} COMMAND SpatialExposureCatalogTest ${exposure_case})
+    set_tests_properties(SpatialExposure_${exposure_case} PROPERTIES TIMEOUT 30)
+endforeach()

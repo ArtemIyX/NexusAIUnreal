@@ -1,0 +1,7 @@
+add_executable(RuntimeProviderAdmissionTest RuntimeProviderAdmissionTest.cpp)
+target_link_libraries(RuntimeProviderAdmissionTest PRIVATE NexusAIRuntime Threads::Threads)
+nexus_compile_without_exceptions(RuntimeProviderAdmissionTest)
+foreach(provider_admission_case replay pressure credits gate)
+    add_test(NAME RuntimeProviderAdmission_${provider_admission_case} COMMAND RuntimeProviderAdmissionTest ${provider_admission_case})
+    set_tests_properties(RuntimeProviderAdmission_${provider_admission_case} PROPERTIES TIMEOUT 30)
+endforeach()

@@ -1,0 +1,53 @@
+cmake_minimum_required(VERSION 3.20)
+project(NexusHearingStandalone LANGUAGES CXX)
+
+include(CTest)
+find_package(Threads REQUIRED)
+set(CMAKE_CXX_EXTENSIONS OFF)
+include("${CMAKE_CURRENT_LIST_DIR}/../NexusRuntimeCompile.cmake")
+
+include("${CMAKE_CURRENT_LIST_DIR}/NexusHearing.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/../StimulusBus/NexusStimulusBus.cmake")
+file(GLOB HEARING_FIXTURES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/Fixtures/*.cpp")
+add_library(HearingFixtures STATIC ${HEARING_FIXTURES})
+nexus_link_hearing(HearingFixtures PUBLIC)
+nexus_link_stimulus_bus(HearingFixtures PRIVATE)
+function(hearing_precise target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /fp:strict)
+    else()
+        target_compile_options(${target} PRIVATE -fno-fast-math -ffp-contract=off)
+    endif()
+endfunction()
+target_include_directories(HearingFixtures PUBLIC Fixtures)
+hearing_precise(HearingFixtures)
+
+add_executable(HearingBenchmark
+    HearingBenchmark.cpp HearingBenchmarkClock.cpp HearingBenchmarkHistory.cpp
+    HearingBenchmarkReception.cpp HearingBenchmarkReceptionCounts.cpp HearingBenchmarkReport.cpp
+    HearingBenchmarkVariant.cpp HearingBenchmarkVariantReception.cpp)
+target_link_libraries(HearingBenchmark PRIVATE HearingFixtures)
+hearing_precise(HearingBenchmark)
+
+if(BUILD_TESTING)
+    add_executable(HearingPreparationTest HearingPreparationTest.cpp)
+    target_link_libraries(HearingPreparationTest PRIVATE NexusHearing)
+    nexus_compile_without_exceptions(HearingPreparationTest)
+    hearing_precise(HearingPreparationTest)
+    add_test(NAME HearingPreparationTest COMMAND HearingPreparationTest)
+    foreach(target IN ITEMS HearingKernelTest HearingReceptionTest HearingRangeBatchTest HearingAllocationTest
+        HearingLocalizationTest)
+        add_executable(${target} "${target}.cpp")
+        target_link_libraries(${target} PRIVATE NexusHearing)
+        add_test(NAME ${target} COMMAND ${target})
+        hearing_precise(${target})
+    endforeach()
+    foreach(target IN ITEMS HearingTerrainTest HearingIntegrationTest)
+        add_executable(${target} "${target}.cpp")
+        target_link_libraries(${target} PRIVATE HearingFixtures NexusStimulusBus Threads::Threads)
+        hearing_precise(${target})
+        add_test(NAME ${target} COMMAND ${target})
+    endforeach()
+    add_test(NAME HearingTruthIsolation
+        COMMAND "${CMAKE_COMMAND}" "-DNEXUS_ROOT=${NEXUS_ROOT}" -P "${CMAKE_CURRENT_LIST_DIR}/CheckTruthIsolation.cmake")
+endif()
