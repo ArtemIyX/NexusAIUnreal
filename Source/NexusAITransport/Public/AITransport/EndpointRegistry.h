@@ -1,8 +1,8 @@
 #pragma once
 
 #include "AITransport/EndpointTypes.h"
-#include "AITransport/SnapshotStore.h"
 #include "AITransport/RequestPorts.h"
+#include "AITransport/SnapshotStore.h"
 #include "AITransport/TransportApi.h"
 #include "NexusRuntimeSupport/FallibleOwner.h"
 
@@ -10,63 +10,58 @@
 
 namespace Nexus::AITransport
 {
+namespace Tests
+{
+struct FEndpointTestAccess;
+}
 struct FPairState;
+struct FPairEntry;
 struct FEndpointRegistryState;
-namespace Tests { struct FEndpointTestAccess; }
 class FEndpointRegistry;
+using PairRef = RuntimeSupport::TShared<FPairState>;
 
 struct FProducerPortDescription
 {
 	FPairHandle Pair;
 	FEndpointHandle Source;
 	FEndpointHandle Destination;
-	std::size_t PayloadLimit = 0;
+	Size PayloadLimit = 0;
 	bool bSnapshotsEnabled = false;
 	FSnapshotConfig Snapshots;
-	std::uint32_t QueueSlots = 0;
+	U32 QueueSlots = 0;
 };
 
-// Each port owns one execution role. Moves/destruction require that role's operations to have returned.
-// A port retains portable pair storage independently of registry lifetime; Close alone is not a reclamation proof.
-// Snapshot acquire methods permit concurrent readers of a stable port; queue roles and snapshot publication remain single-owner.
-class NEXUSAITRANSPORT_API FProducerPort
+// Each port owns one execution role. Moves and destruction require that role's operations to have returned.
+// A port retains pair storage independently of the registry. Closing alone does not permit reclamation.
+// Concurrent readers may acquire snapshots through a stable port. Queue operations and publishing remain single-owner.
+class NEXUSAITRANSPORT_API FProducerPort : private Detail::MoveOnly
 {
-public:
-	FProducerPort() noexcept = default;
-	FProducerPort(FProducerPort&&) noexcept = default;
-	FProducerPort& operator=(FProducerPort&&) noexcept = default;
-	FProducerPort(const FProducerPort&) = delete;
-	FProducerPort& operator=(const FProducerPort&) = delete;
-	// Immutable identity/capacity only; succeeds for retained closed ports and does not imply fresh queues.
-	[[nodiscard]] ETransportStatus Describe(FProducerPortDescription& Out) const noexcept;
-	[[nodiscard]] ETransportStatus TrySend(std::uint32_t Schema, std::span<const std::byte> Payload) noexcept;
-	[[nodiscard]] ETransportStatus TryPublishSnapshot(std::uint32_t Schema, std::uint64_t Revision, std::span<const std::byte> Bytes) noexcept;
-	[[nodiscard]] ETransportStatus TryAcquirePublishedSnapshot(FSnapshotLease& Out) const noexcept;
-
-private:
 	friend class FEndpointRegistry;
 	friend struct Tests::FChannelTestAccess;
-	FProducerPort(RuntimeSupport::TShared<FPairState> InState, bool bInForward) noexcept;
-	RuntimeSupport::TShared<FPairState> State;
+	PairRef State;
 	bool bForward = true;
+	FProducerPort(PairRef InState, bool bInForward) noexcept;
+
+public:
+	FProducerPort() noexcept = default;
+	// Succeeds for retained closed ports and reports only immutable identity and capacity.
+	[[nodiscard]] Status Describe(FProducerPortDescription& Out) const noexcept;
+	[[nodiscard]] Status TrySend(U32 Schema, ByteView Payload) noexcept;
+	[[nodiscard]] Status TryPublishSnapshot(U32 Schema, U64 Revision, ByteView Bytes) noexcept;
+	[[nodiscard]] Status TryAcquirePublishedSnapshot(FSnapshotLease& Out) const noexcept;
 };
 
-class NEXUSAITRANSPORT_API FConsumerPort
+class NEXUSAITRANSPORT_API FConsumerPort : private Detail::MoveOnly
 {
+	friend class FEndpointRegistry;
+	PairRef State;
+	bool bForward = true;
+	FConsumerPort(PairRef InState, bool bInForward) noexcept;
+
 public:
 	FConsumerPort() noexcept = default;
-	FConsumerPort(FConsumerPort&&) noexcept = default;
-	FConsumerPort& operator=(FConsumerPort&&) noexcept = default;
-	FConsumerPort(const FConsumerPort&) = delete;
-	FConsumerPort& operator=(const FConsumerPort&) = delete;
-	[[nodiscard]] ETransportStatus TryReceive(FWireMessage& Out) noexcept;
-	[[nodiscard]] ETransportStatus TryAcquireSnapshot(FSnapshotLease& Out) const noexcept;
-
-private:
-	friend class FEndpointRegistry;
-	FConsumerPort(RuntimeSupport::TShared<FPairState> InState, bool bInForward) noexcept;
-	RuntimeSupport::TShared<FPairState> State;
-	bool bForward = true;
+	[[nodiscard]] Status TryReceive(FWireMessage& Out) noexcept;
+	[[nodiscard]] Status TryAcquireSnapshot(FSnapshotLease& Out) const noexcept;
 };
 
 struct FDuplexPort
@@ -77,49 +72,46 @@ struct FDuplexPort
 
 struct FEndpointRegistryDescription
 {
-	std::uint64_t Identity = 0;
+	U64 Identity = 0;
 	FEndpointRegistryConfig Config;
 	FChannelCapacity Capacity;
 	bool bShutdown = false;
 };
 
-// Controls are serialized by their caller, without thread-ID binding. Port calls may run concurrently.
-// No new references can appear after an anchor becomes unique: only this control owner mints ports and no weak/raw handles escape.
-// Acquire uniqueness observes completed role writes after acq_rel final release, permitting allocation-free slot reuse.
-// Prepare/reclamation require all old ports and child snapshot leases released. The temporary preparation peak
-// contains both prior and candidate pools; disabled snapshots add fixed metadata but no snapshot state/byte allocations.
-// Zero endpoint/pair capacities are valid. Successful preparation replaces configuration and invalidates prior handles.
+// The caller serializes control operations. Port operations may run concurrently.
+// Reuse requires all old ports and child snapshot leases to be released. Once the registry's anchor is unique,
+// no new references can appear, and the final release makes completed role writes visible to the control owner.
+// Prepare holds the old and candidate pools until it succeeds. Success invalidates prior handles.
 class NEXUSAITRANSPORT_API FEndpointRegistry final
 {
+	friend struct Tests::FEndpointTestAccess;
+	RuntimeSupport::TUnique<FEndpointRegistryState> State;
+	const U64 Identity;
+	U64 EndpointEpoch = 0;
+	U64 PairEpoch = 0;
+	[[nodiscard]] bool IsCurrent(FEndpointHandle Handle) const noexcept;
+	FPairEntry* Find(FPairHandle Handle) noexcept;
+	Status Ready() const noexcept;
+
 public:
 	FEndpointRegistry() noexcept;
 	~FEndpointRegistry() noexcept;
 	FEndpointRegistry(const FEndpointRegistry&) = delete;
 	FEndpointRegistry& operator=(const FEndpointRegistry&) = delete;
-	FEndpointRegistry(FEndpointRegistry&&) = delete;
-	FEndpointRegistry& operator=(FEndpointRegistry&&) = delete;
-
-	[[nodiscard]] static ETransportStatus Measure(const FEndpointRegistryConfig& Config, FChannelCapacity& Out) noexcept;
-	[[nodiscard]] ETransportStatus Prepare(const FEndpointRegistryConfig& Config) noexcept;
-	// Describe succeeds after shutdown and reports bShutdown; unprepared failure preserves Out.
-	[[nodiscard]] ETransportStatus Describe(FEndpointRegistryDescription& Out) const noexcept;
-	[[nodiscard]] ETransportStatus ValidateOwnedRequestBindings(std::span<const FRequestBinding> ServerBindings) const noexcept;
-	[[nodiscard]] ETransportStatus RegisterEndpoint(std::uint64_t StableId, FEndpointHandle& Out) noexcept;
-	[[nodiscard]] ETransportStatus Connect(FEndpointHandle A, FEndpointHandle B, FPairHandle& OutPair,
+	[[nodiscard]] static Status Measure(const FEndpointRegistryConfig& Config, FChannelCapacity& Out) noexcept;
+	// Zero endpoint and pair capacities are valid. Failure preserves the current registry.
+	[[nodiscard]] Status Prepare(const FEndpointRegistryConfig& Config) noexcept;
+	// Succeeds after shutdown. Failure on an unprepared registry leaves Out unchanged.
+	[[nodiscard]] Status Describe(FEndpointRegistryDescription& Out) const noexcept;
+	[[nodiscard]] Status ValidateOwnedRequestBindings(std::span<const FRequestBinding> ServerBindings) const noexcept;
+	[[nodiscard]] Status RegisterEndpoint(U64 Id, FEndpointHandle& Out) noexcept;
+	[[nodiscard]] Status Connect(FEndpointHandle EndpointA, FEndpointHandle EndpointB, FPairHandle& OutPair,
 		FDuplexPort& OutA, FDuplexPort& OutB) noexcept;
-	[[nodiscard]] ETransportStatus OpenRequestRoles(FPairHandle Pair, FEndpointHandle Requester,
-		FRequestProducer& OutProducer, FReplyConsumer& OutReplies, FRequestReader& OutReader, FReplyWriter& OutWriter) noexcept;
-	[[nodiscard]] ETransportStatus DisconnectEndpoint(FEndpointHandle Endpoint) noexcept;
-	[[nodiscard]] ETransportStatus DisconnectPair(FPairHandle Pair) noexcept;
-	[[nodiscard]] std::uint32_t ReclaimRetired() noexcept;
+	[[nodiscard]] Status OpenRequestRoles(FPairHandle Handle, FEndpointHandle Requester, FRequestProducer& OutProducer,
+		FReplyConsumer& OutReplies, FRequestReader& OutReader, FReplyWriter& OutWriter) noexcept;
+	[[nodiscard]] Status DisconnectEndpoint(FEndpointHandle Handle) noexcept;
+	[[nodiscard]] Status DisconnectPair(FPairHandle Handle) noexcept;
+	[[nodiscard]] U32 ReclaimRetired() noexcept;
 	void Shutdown() noexcept;
-
-private:
-	friend struct Tests::FEndpointTestAccess;
-	[[nodiscard]] bool IsCurrent(FEndpointHandle Endpoint) const noexcept;
-	RuntimeSupport::TUnique<FEndpointRegistryState> State;
-	const std::uint64_t Identity;
-	std::uint64_t EndpointEpoch = 0;
-	std::uint64_t PairEpoch = 0;
 };
 }

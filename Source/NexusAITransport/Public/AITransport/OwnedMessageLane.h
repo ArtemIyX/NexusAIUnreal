@@ -1,111 +1,88 @@
 #pragma once
-
-#include "AITransport/EndpointTypes.h"
 #include "AITransport/TransportApi.h"
+#include "AITransport/EndpointTypes.h"
 #include "NexusRuntimeSupport/FallibleOwner.h"
-
-#include <span>
-
 namespace Nexus::AITransport
 {
-inline constexpr std::size_t MaxOwnedMessageBytes = 32768;
+inline constexpr Size MaxOwnedMessageBytes = 32768;
 using FOwnedMessage = TMessage<FEnvelope, MaxOwnedMessageBytes>;
-
 struct FOwnedMessageLaneConfig
 {
-	std::uint32_t QueueSlots = 64;
-	std::uint32_t MaxPayloadBytes = MaxOwnedMessageBytes;
-	std::uint64_t MaxReservedBytes = 16ULL * 1024 * 1024;
+	U32 QueueSlots = 64, MaxPayloadBytes = MaxOwnedMessageBytes;
+	U64 MaxReservedBytes = 1 << 24;
 };
-
 class FOwnedMessageLaneId
 {
+	friend class FOwnedMessageLane;
+	U64 Value = 0;
+
 public:
 	FOwnedMessageLaneId() noexcept = default;
 	[[nodiscard]] bool IsValid() const noexcept { return Value != 0; }
 	bool operator==(const FOwnedMessageLaneId&) const = default;
-private:
-	friend class FOwnedMessageLane;
-	std::uint64_t Value = 0;
 };
-
 struct FOwnedMessageLaneDescription
 {
-	FEndpointHandle Source;
-	FEndpointHandle Destination;
-	std::uint32_t QueueSlots = 0;
-	std::uint32_t MaxPayloadBytes = 0;
-	std::size_t RetainedStorageBytes = 0;
+	FEndpointHandle Source, Destination;
+	U32 QueueSlots = 0, MaxPayloadBytes = 0;
+	Size RetainedStorageBytes = 0;
 	FOwnedMessageLaneId LaneId;
 };
-
 struct FOwnedMessageLaneState;
-
-// One serialized producer role. Moving/destruction requires this role quiescent.
-class NEXUSAITRANSPORT_API FOwnedMessageProducer final
+using LaneRef = RuntimeSupport::TShared<FOwnedMessageLaneState>;
+// One serialized producer role. Moving or destroying this role requires quiescence.
+class NEXUSAITRANSPORT_API FOwnedMessageProducer final : private Detail::MoveOnly
 {
+	friend class FOwnedMessageLane;
+	LaneRef State;
+	bool bHasPublished = false;
+
 public:
 	FOwnedMessageProducer() noexcept = default;
-	FOwnedMessageProducer(FOwnedMessageProducer&&) noexcept = default;
-	FOwnedMessageProducer& operator=(FOwnedMessageProducer&&) noexcept = default;
-	FOwnedMessageProducer(const FOwnedMessageProducer&) = delete;
-	FOwnedMessageProducer& operator=(const FOwnedMessageProducer&) = delete;
-
-	[[nodiscard]] ETransportStatus TrySend(std::uint32_t Schema, std::span<const std::byte> Payload) noexcept;
-	// Query publication history only while this producer role is quiescent.
-	[[nodiscard]] bool HasPublished() const noexcept { return State && bHasPublished; }
-	// Empty roles report closed. Close observation does not replace TrySend's publication check.
+	[[nodiscard]] Status TrySend(U32 Schema, ByteView Payload) noexcept;
+	// Read publication history only while this producer role is quiescent.
+	[[nodiscard]] bool HasPublished() const noexcept { return bHasPublished && State; }
+	// Empty roles report closed. TrySend still checks whether publication can proceed.
 	[[nodiscard]] bool IsClosed() const noexcept;
-	[[nodiscard]] ETransportStatus Describe(FOwnedMessageLaneDescription& Out) const noexcept;
-	[[nodiscard]] std::size_t GetRetainedStorageBytes() const noexcept;
-private:
-	friend class FOwnedMessageLane;
-	RuntimeSupport::TShared<FOwnedMessageLaneState> State;
-	bool bHasPublished = false;
+	[[nodiscard]] Status Describe(FOwnedMessageLaneDescription& Out) const noexcept;
+	[[nodiscard]] Size GetRetainedStorageBytes() const noexcept;
 };
 
-// Copies complete values; no queue storage is borrowed. Accepted values drain before Closed.
-class NEXUSAITRANSPORT_API FOwnedMessageConsumer final
+// Copies complete values without borrowing queue storage. Accepted values drain before Closed.
+class NEXUSAITRANSPORT_API FOwnedMessageConsumer final : private Detail::MoveOnly
 {
+	friend class FOwnedMessageLane;
+	LaneRef State;
+
 public:
 	FOwnedMessageConsumer() noexcept = default;
-	FOwnedMessageConsumer(FOwnedMessageConsumer&&) noexcept = default;
-	FOwnedMessageConsumer& operator=(FOwnedMessageConsumer&&) noexcept = default;
-	FOwnedMessageConsumer(const FOwnedMessageConsumer&) = delete;
-	FOwnedMessageConsumer& operator=(const FOwnedMessageConsumer&) = delete;
-
-	[[nodiscard]] ETransportStatus TryReceive(FOwnedMessage& Out) noexcept;
-	[[nodiscard]] ETransportStatus Describe(FOwnedMessageLaneDescription& Out) const noexcept;
-	[[nodiscard]] std::size_t GetRetainedStorageBytes() const noexcept;
-private:
-	friend class FOwnedMessageLane;
-	RuntimeSupport::TShared<FOwnedMessageLaneState> State;
+	[[nodiscard]] Status TryReceive(FOwnedMessage& Out) noexcept;
+	[[nodiscard]] Status Describe(FOwnedMessageLaneDescription& Out) const noexcept;
+	[[nodiscard]] Size GetRetainedStorageBytes() const noexcept;
 };
 
-// Explicit caller wiring; endpoint values imply no registry membership or routing.
-// Cold controls require serialization. Close may overlap producer/consumer operations.
-// Controller destruction closes retained roles; final storage release has no thread affinity.
+// Explicit caller wiring. Endpoint values imply no registry membership or routing.
+// Serialize cold controls. Close may overlap producer/consumer operations.
+// Destroying the controller closes retained roles. Final storage release has no thread affinity.
 class NEXUSAITRANSPORT_API FOwnedMessageLane final
 {
+	LaneRef State;
+	bool bRolesOpened = false;
+
 public:
 	FOwnedMessageLane() noexcept = default;
 	~FOwnedMessageLane() noexcept;
 	FOwnedMessageLane(const FOwnedMessageLane&) = delete;
 	FOwnedMessageLane& operator=(const FOwnedMessageLane&) = delete;
-	FOwnedMessageLane(FOwnedMessageLane&&) = delete;
-	FOwnedMessageLane& operator=(FOwnedMessageLane&&) = delete;
-
-	[[nodiscard]] static ETransportStatus Measure(const FOwnedMessageLaneConfig& Config, FChannelCapacity& Out) noexcept;
-	// Reprepare requires all prior roles released. Failed preparation preserves the old lane.
-	[[nodiscard]] ETransportStatus Prepare(const FOwnedMessageLaneConfig& Config, FEndpointHandle Source, FEndpointHandle Destination) noexcept;
-	// Once per preparation; output roles must be empty and quiescent. Failure preserves both.
-	[[nodiscard]] ETransportStatus OpenRoles(FOwnedMessageProducer& OutProducer, FOwnedMessageConsumer& OutConsumer) noexcept;
-	// Immutable capacity/binding only; does not certify fresh, unsent or open roles.
-	[[nodiscard]] ETransportStatus Describe(FOwnedMessageLaneDescription& Out) const noexcept;
-	[[nodiscard]] std::size_t GetRetainedStorageBytes() const noexcept;
+	[[nodiscard]] static Status Measure(const FOwnedMessageLaneConfig& Config, FChannelCapacity& Out) noexcept;
+	// Reprepare requires prior roles to be released. Failed preparation preserves the old lane.
+	[[nodiscard]] Status Prepare(
+		const FOwnedMessageLaneConfig& Config, FEndpointHandle Source, FEndpointHandle Destination) noexcept;
+	// Opens roles once per preparation. Both outputs must be empty and quiescent and failure preserves them.
+	[[nodiscard]] Status OpenRoles(FOwnedMessageProducer& OutProducer, FOwnedMessageConsumer& OutConsumer) noexcept;
+	// Describes immutable capacity and binding even when the roles have sent data or closed.
+	[[nodiscard]] Status Describe(FOwnedMessageLaneDescription& Out) const noexcept;
+	[[nodiscard]] Size GetRetainedStorageBytes() const noexcept;
 	void Close() noexcept;
-private:
-	RuntimeSupport::TShared<FOwnedMessageLaneState> State;
-	bool bRolesOpened = false;
 };
 }

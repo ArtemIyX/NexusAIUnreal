@@ -1,83 +1,110 @@
-#include "AITransport/SnapshotStore.h"
 #include "SnapshotState.h"
 
 #include <utility>
 
 namespace Nexus::AITransport
 {
-ETransportStatus FSnapshotState::ReserveLease() noexcept
+namespace
 {
-	std::uint64_t Count = LeaseCount.load(std::memory_order_relaxed);
-	for (std::uint32_t Attempt = 0; Attempt < MaxCasAttempts; ++Attempt)
+template <std::memory_order LoadOrder, std::memory_order SuccessOrder>
+ETransportStatus TryIncrementCounter(
+	std::atomic_uint64_t& Counter, std::uint64_t Minimum, std::uint64_t Limit, ETransportStatus LimitStatus) noexcept
+{
+	std::uint64_t Count = Counter.load(LoadOrder);
+	for (std::uint32_t Attempts = FSnapshotState::MaxCasAttempts; Attempts; --Attempts)
 	{
-		if (Count >= Config.MaxLeases)
+		if (Count < Minimum || Count >= Limit)
 		{
-			return ETransportStatus::LeaseLimit;
+			return LimitStatus;
 		}
-		if (LeaseCount.compare_exchange_strong(Count, Count + 1, std::memory_order_acq_rel, std::memory_order_relaxed))
+		if (Counter.compare_exchange_strong(Count, Count + 1, SuccessOrder, std::memory_order_relaxed))
 		{
 			return ETransportStatus::Success;
 		}
 	}
 	return ETransportStatus::Busy;
 }
+}
 
-void FSnapshotState::ReleaseLease() noexcept { LeaseCount.fetch_sub(1, std::memory_order_release); }
-
+// The pin acquires published bytes. The quota counts leases independently of published slot metadata.
 ETransportStatus FSnapshotState::Pin(std::uint32_t Index) noexcept
 {
-	std::uint64_t Pins = Slots[Index].Pins.load(std::memory_order_acquire);
-	for (std::uint32_t Attempt = 0; Attempt < MaxCasAttempts; ++Attempt)
-	{
-		if (Pins == 0 || Pins == Writing)
-		{
-			return ETransportStatus::Busy;
-		}
-		if (Slots[Index].Pins.compare_exchange_strong(Pins, Pins + 1, std::memory_order_acquire, std::memory_order_relaxed))
-		{
-			return ETransportStatus::Success;
-		}
-	}
-	return ETransportStatus::Busy;
+	return TryIncrementCounter<std::memory_order_acquire, std::memory_order_acquire>(
+		Slots[Index].Pins, 1, Writing, ETransportStatus::Busy);
 }
-
-void FSnapshotState::Unpin(std::uint32_t Index) noexcept { Slots[Index].Pins.fetch_sub(1, std::memory_order_acq_rel); }
-
-std::span<const std::byte> FSnapshotState::ReadBytes(std::uint32_t Index) const noexcept
+ETransportStatus FSnapshotState::ReserveLease() noexcept
 {
-	const std::size_t Count = Slots[Index].ByteCount;
-	return Count == 0 ? std::span<const std::byte>{} : std::span<const std::byte>{Bytes.data() + Index * Config.MaxBytes, Count};
+	return TryIncrementCounter<std::memory_order_relaxed, std::memory_order_acq_rel>(
+		LeaseCount, 0, Config.MaxLeases, ETransportStatus::LeaseLimit);
 }
-
 FSnapshotLease::FSnapshotLease(RuntimeSupport::TShared<FSnapshotState> InState, std::uint32_t InSlot) noexcept
-	: State(std::move(InState)), Slot(InSlot) {}
-FSnapshotLease::~FSnapshotLease() noexcept { Reset(); }
-FSnapshotLease::FSnapshotLease(FSnapshotLease&& Other) noexcept : State(std::move(Other.State)), Slot(Other.Slot) { Other.Slot = 0; }
-
+	: State(std::move(InState))
+	, Slot(InSlot)
+{
+}
+FSnapshotLease::FSnapshotLease(FSnapshotLease&& Other) noexcept
+	: FSnapshotLease(std::move(Other.State), std::exchange(Other.Slot, 0))
+{
+}
 FSnapshotLease& FSnapshotLease::operator=(FSnapshotLease&& Other) noexcept
 {
 	if (this != &Other)
 	{
-		Reset();
-		State = std::move(Other.State);
-		Slot = Other.Slot;
-		Other.Slot = 0;
+		State.swap(Other.State);
+		std::swap(Slot, Other.Slot);
+		Other.Reset();
 	}
 	return *this;
 }
-
-bool FSnapshotLease::IsValid() const noexcept { return static_cast<bool>(State); }
-FSnapshotKey FSnapshotLease::GetKey() const noexcept { return State ? FSnapshotKey{State->PoolIdentity, State->Slots[Slot].Revision, Slot} : FSnapshotKey{}; }
-std::uint32_t FSnapshotLease::GetSchema() const noexcept { return State ? State->Slots[Slot].Schema : 0; }
-std::span<const std::byte> FSnapshotLease::GetBytes() const noexcept { return State ? State->ReadBytes(Slot) : std::span<const std::byte>{}; }
-
+FSnapshotLease::~FSnapshotLease() noexcept
+{
+	Reset();
+}
+void FSnapshotLease::Reset() noexcept
+{
+	if (!State)
+	{
+		return;
+	}
+	State->Unpin(std::exchange(Slot, 0));
+	State->ReleaseLease();
+	State.reset();
+}
+bool FSnapshotLease::IsValid() const noexcept
+{
+	return State.get() != nullptr;
+}
+std::uint32_t FSnapshotLease::GetSchema() const noexcept
+{
+	if (!State)
+	{
+		return 0;
+	}
+	return State->Slots[Slot].Schema;
+}
+std::span<const std::byte> FSnapshotLease::GetBytes() const noexcept
+{
+	if (!State)
+	{
+		return {};
+	}
+	return State->ReadBytes(Slot);
+}
+FSnapshotKey FSnapshotLease::GetKey() const noexcept
+{
+	if (!State)
+	{
+		return {};
+	}
+	return {State->PoolIdentity, State->Slots[Slot].Revision, Slot};
+}
 ETransportStatus FSnapshotLease::TryClone(FSnapshotLease& Out) const noexcept
 {
 	if (!State)
 	{
 		return ETransportStatus::NotPrepared;
 	}
-	if (this == &Out)
+	if (&Out == this)
 	{
 		return ETransportStatus::Success;
 	}
@@ -92,19 +119,7 @@ ETransportStatus FSnapshotLease::TryClone(FSnapshotLease& Out) const noexcept
 		State->ReleaseLease();
 		return Pinned;
 	}
-	FSnapshotLease Candidate(State, Slot);
-	Out = std::move(Candidate);
+	Out = FSnapshotLease(State, Slot);
 	return ETransportStatus::Success;
-}
-
-void FSnapshotLease::Reset() noexcept
-{
-	if (State)
-	{
-		State->Unpin(Slot);
-		State->ReleaseLease();
-		State.reset();
-		Slot = 0;
-	}
 }
 }

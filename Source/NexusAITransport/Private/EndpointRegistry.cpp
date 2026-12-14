@@ -1,350 +1,381 @@
 #include "AITransport/EndpointRegistry.h"
 #include "EndpointRegistryState.h"
+#include "Budget.h"
 #include "RequestState.h"
 
 #include <algorithm>
-#include <limits>
+#include <atomic>
 #include <utility>
 
 namespace Nexus::AITransport
 {
-namespace
-{
-std::atomic_uint64_t NextRegistryIdentity{1};
 
-[[nodiscard]] std::uint64_t AcquireIdentity() noexcept
+FProducerPort::FProducerPort(PairRef InState, bool bInForward) noexcept
+	: State(std::move(InState))
+	, bForward(bInForward)
 {
-	std::uint64_t Candidate = NextRegistryIdentity.load(std::memory_order_relaxed);
-	while (Candidate != std::numeric_limits<std::uint64_t>::max())
-	{
-		if (NextRegistryIdentity.compare_exchange_weak(Candidate, Candidate + 1, std::memory_order_relaxed))
-		{
-			return Candidate;
-		}
-	}
-	return 0;
 }
 
-[[nodiscard]] ETransportStatus Reclaim(FEndpointRegistryState& State, std::uint32_t& Count) noexcept
+FConsumerPort::FConsumerPort(PairRef InState, bool bInForward) noexcept
+	: State(std::move(InState))
+	, bForward(bInForward)
 {
-	ETransportStatus FirstFailure = ETransportStatus::Success;
-	for (std::size_t Index = 0; Index < State.Pairs.size(); ++Index)
+}
+
+Status FProducerPort::Describe(FProducerPortDescription& Out) const noexcept
+{
+	if (!State)
 	{
-		FPairEntry& Pair = State.Pairs[Index];
-		if (Pair.Status != EPairStorage::Retired || !Pair.Anchor.IsUnique() || Pair.Anchor->HasExternalSnapshots())
+		return Status::NotPrepared;
+	}
+	auto& Pair = *State;
+	Out = {
+		Pair.Handle, Pair.Endpoint(bForward), Pair.Endpoint(!bForward), Pair.PayloadLimit, false, {}, Pair.QueueSlots};
+	Out.bSnapshotsEnabled = Pair.Snapshots(bForward).Describe(Out.Snapshots) == Status::Success;
+	return Status::Success;
+}
+
+Status FProducerPort::TrySend(U32 Schema, ByteView Payload) noexcept
+{
+	if (!State)
+	{
+		return Status::NotPrepared;
+	}
+	if (!Schema || State->PayloadLimit < Payload.size())
+	{
+		return Status::InvalidPayload;
+	}
+	FWireMessage Message;
+	Message.Header = {State->Endpoint(bForward), State->Endpoint(!bForward), Schema};
+	Detail::Fill(Message, Payload);
+	return State->Messages(bForward).TryPush(Message);
+}
+
+Status FProducerPort::TryPublishSnapshot(U32 Schema, U64 Revision, ByteView Bytes) noexcept
+{
+	return State ? State->Snapshots(bForward).TryPublish(Schema, Revision, Bytes) : Status::NotPrepared;
+}
+
+Status FProducerPort::TryAcquirePublishedSnapshot(FSnapshotLease& Out) const noexcept
+{
+	return State ? State->Snapshots(bForward).TryAcquireLatest(Out) : Status::NotPrepared;
+}
+
+Status FConsumerPort::TryAcquireSnapshot(FSnapshotLease& Out) const noexcept
+{
+	return State ? State->Snapshots(bForward).TryAcquireLatest(Out) : Status::NotPrepared;
+}
+
+Status FConsumerPort::TryReceive(FWireMessage& Out) noexcept
+{
+	return State ? State->Messages(bForward).TryPop(Out) : Status::NotPrepared;
+}
+
+void FPairState::Close() noexcept
+{
+	Forward.Close();
+	Reverse.Close();
+	ForwardRequests.RequestClose();
+	ReverseRequests.RequestClose();
+	ForwardSnapshots.Close();
+	ReverseSnapshots.Close();
+}
+
+bool FPairState::HasExternalSnapshots() noexcept
+{
+	for (bool bForward : {true, false})
+	{
+		if (Requests(bForward).HasExternalReferences())
 		{
-			continue;
+			return true;
 		}
-		const ETransportStatus Reset = Pair.Anchor->ResetQuiescent();
-		if (Reset != ETransportStatus::Success)
+	}
+	// Ledger leases belong to the pair. Release them before testing child-pool uniqueness.
+	for (bool bForward : {true, false})
+	{
+		Requests(bForward).ClearQuiescentLeases();
+	}
+	return ForwardSnapshots.HasExternalReferences() || ReverseSnapshots.HasExternalReferences();
+}
+
+Status FPairState::ResetQuiescent() noexcept
+{
+	if (HasExternalSnapshots())
+	{
+		return Status::Busy;
+	}
+	if (bRequestsEnabled)
+	{
+		auto ForwardResult = ForwardRequests.ResetQuiescent();
+		auto ReverseResult = ReverseRequests.ResetQuiescent();
+		if (ForwardResult != Status::Success)
 		{
-			if (FirstFailure == ETransportStatus::Success)
+			return ForwardResult;
+		}
+		if (ReverseResult != Status::Success)
+		{
+			return ReverseResult;
+		}
+	}
+	for (bool bForward : {true, false})
+	{
+		auto Result = Snapshots(bForward).ResetQuiescent();
+		if (Result != Status::Success && Result != Status::NotPrepared)
+		{
+			return Result;
+		}
+	}
+	for (bool bForward : {true, false})
+	{
+		(void)Messages(bForward).ResetQuiescent();
+	}
+	Handle = {};
+	A = {};
+	B = {};
+	return Status::Success;
+}
+
+Status FPairState::Setup(const FEndpointRegistryConfig& Config, FPairHandle Seed) noexcept
+{
+	PayloadLimit = Config.Channel.MaxPayloadBytes;
+	QueueSlots = Config.Channel.Slots;
+	bRequestsEnabled = Config.bEnableRequests;
+	for (bool bForward : {true, false})
+	{
+		auto Result = Messages(bForward).Prepare(Config.Channel);
+		if (Result != Status::Success)
+		{
+			return Result;
+		}
+	}
+	if (Config.bEnableSnapshots)
+	{
+		for (bool bForward : {true, false})
+		{
+			auto Result = Snapshots(bForward).Prepare(Config.Snapshots);
+			if (Result != Status::Success)
 			{
-				FirstFailure = Reset;
+				return Result;
 			}
+		}
+	}
+	if (bRequestsEnabled)
+	{
+		for (bool bForward : {true, false})
+		{
+			auto Result = Requests(bForward).Prepare(
+				Config.Requests, Seed, {Seed.Registry, bForward ? 1u : 2u, 1}, {Seed.Registry, bForward ? 2u : 1u, 1});
+			if (Result != Status::Success)
+			{
+				return Result;
+			}
+		}
+	}
+	return Status::Success;
+}
+
+void FEndpointRegistryState::Retire(FPairEntry& Entry) noexcept
+{
+	Entry.Anchor->Close();
+	Entry.Status = EPairStorage::Retired;
+	--ActivePairs;
+}
+
+Status FEndpointRegistryState::Collect(U32& Count) noexcept
+{
+	auto FirstFailure = Status::Success;
+	for (FPairEntry& Entry : Pairs)
+	{
+		if (Entry.Status != EPairStorage::Retired || Entry.HasExternalReferences())
+		{
 			continue;
 		}
-		if (State.bShutdown)
+		auto Result = Entry.Anchor->ResetQuiescent();
+		if (Result == Status::Success)
 		{
-			Pair.Anchor->Close();
+			++Count;
+			Entry.Status = EPairStorage::Free;
+			if (bShutdown)
+			{
+				Entry.Anchor->Close();
+			}
 		}
-		Pair.Status = EPairStorage::Free;
-		++Count;
+		else if (FirstFailure == Status::Success)
+		{
+			FirstFailure = Result;
+		}
 	}
 	return FirstFailure;
 }
-
-void Retire(FEndpointRegistryState& State, FPairEntry& Pair) noexcept
+namespace
 {
-	Pair.Anchor->Close();
-	Pair.Status = EPairStorage::Retired;
-	--State.ActivePairs;
-}
+std::atomic_uint64_t RegistryIds{1};
 }
 
-FProducerPort::FProducerPort(RuntimeSupport::TShared<FPairState> InState, bool bInForward) noexcept
-	: State(std::move(InState)), bForward(bInForward) {}
-FConsumerPort::FConsumerPort(RuntimeSupport::TShared<FPairState> InState, bool bInForward) noexcept
-	: State(std::move(InState)), bForward(bInForward) {}
-
-ETransportStatus FProducerPort::Describe(FProducerPortDescription& Out) const noexcept
+FEndpointRegistry::FEndpointRegistry() noexcept
+	: Identity(Detail::Issue(RegistryIds))
 {
-	if (!State)
-	{
-		return ETransportStatus::NotPrepared;
-	}
-	FProducerPortDescription Description;
-	Description.Pair = State->Handle;
-	Description.Source = bForward ? State->A : State->B;
-	Description.Destination = bForward ? State->B : State->A;
-	Description.PayloadLimit = State->PayloadLimit;
-	Description.QueueSlots = State->QueueSlots;
-	Description.bSnapshotsEnabled = (bForward ? State->ForwardSnapshots : State->ReverseSnapshots)
-		.Describe(Description.Snapshots) == ETransportStatus::Success;
-	Out = Description;
-	return ETransportStatus::Success;
 }
 
-ETransportStatus FProducerPort::TrySend(std::uint32_t Schema, std::span<const std::byte> Payload) noexcept
+FEndpointRegistry::~FEndpointRegistry() noexcept
 {
-	if (!State)
-	{
-		return ETransportStatus::NotPrepared;
-	}
-	if (Schema == 0 || Payload.size() > State->PayloadLimit)
-	{
-		return ETransportStatus::InvalidPayload;
-	}
-	FWireMessage Message;
-	Message.Header = {bForward ? State->A : State->B, bForward ? State->B : State->A, Schema};
-	Message.PayloadBytes = static_cast<std::uint32_t>(Payload.size());
-	if (!Payload.empty())
-	{
-		std::copy(Payload.begin(), Payload.end(), Message.Payload.begin());
-	}
-	return (bForward ? State->Forward : State->Reverse).TryPush(Message);
+	Shutdown();
 }
 
-ETransportStatus FProducerPort::TryPublishSnapshot(std::uint32_t Schema, std::uint64_t Revision, std::span<const std::byte> Bytes) noexcept
+Status FEndpointRegistry::Measure(const FEndpointRegistryConfig& Config, FChannelCapacity& Out) noexcept
 {
-	return State ? (bForward ? State->ForwardSnapshots : State->ReverseSnapshots).TryPublish(Schema, Revision, Bytes)
-		: ETransportStatus::NotPrepared;
-}
-
-ETransportStatus FProducerPort::TryAcquirePublishedSnapshot(FSnapshotLease& Out) const noexcept
-{
-	return State ? (bForward ? State->ForwardSnapshots : State->ReverseSnapshots).TryAcquireLatest(Out)
-		: ETransportStatus::NotPrepared;
-}
-
-ETransportStatus FConsumerPort::TryAcquireSnapshot(FSnapshotLease& Out) const noexcept
-{
-	return State ? (bForward ? State->ForwardSnapshots : State->ReverseSnapshots).TryAcquireLatest(Out)
-		: ETransportStatus::NotPrepared;
-}
-
-ETransportStatus FConsumerPort::TryReceive(FWireMessage& Out) noexcept
-{
-	return State ? (bForward ? State->Forward : State->Reverse).TryPop(Out) : ETransportStatus::NotPrepared;
-}
-
-FEndpointRegistry::FEndpointRegistry() noexcept : Identity(AcquireIdentity()) {}
-FEndpointRegistry::~FEndpointRegistry() noexcept { Shutdown(); }
-
-ETransportStatus FEndpointRegistry::Measure(const FEndpointRegistryConfig& Config, FChannelCapacity& Out) noexcept
-{
-	if (Config.MaxActivePairs > Config.PairStorageSlots)
+	const Size PairSlots = Config.PairStorageSlots;
+	if (PairSlots < Config.MaxActivePairs)
 	{
-		return ETransportStatus::InvalidConfiguration;
+		return Status::InvalidConfiguration;
 	}
-	FChannelCapacity Channel;
-	const ETransportStatus Valid = FWireChannel::Measure(Config.Channel, Channel);
-	if (Valid != ETransportStatus::Success)
+	FChannelCapacity UnitCapacity;
+	auto Result = FWireChannel::Measure(Config.Channel, UnitCapacity);
+	if (Result != Status::Success)
 	{
-		return Valid;
+		return Result;
 	}
-	if (Config.MaxEndpoints > RuntimeSupport::FBuffer<FEndpointHandle>::max_size()
-		|| Config.PairStorageSlots > RuntimeSupport::FBuffer<FPairEntry>::max_size())
+	Detail::Budget Budget(Config.MaxReservedBytes);
+	if (PairSlots > RuntimeSupport::FBuffer<FPairEntry>::max_size()
+		|| static_cast<Size>(Config.MaxEndpoints) > RuntimeSupport::FBuffer<FEndpointHandle>::max_size()
+		|| !Budget.add(sizeof(FEndpointRegistryState)) || !Budget.add(sizeof(FEndpointHandle), Config.MaxEndpoints)
+		|| !Budget.add(sizeof(FPairEntry), PairSlots)
+		|| !Budget.add(RuntimeSupport::SharedAllocationSize<FPairState>(), PairSlots, PairSlots)
+		|| !Budget.duplex(UnitCapacity, PairSlots))
 	{
-		return ETransportStatus::CapacityExceeded;
+		return Status::CapacityExceeded;
 	}
-	const std::size_t Budget = (std::min)(Config.MaxReservedBytes, static_cast<std::size_t>(std::numeric_limits<std::ptrdiff_t>::max()));
-	std::size_t Total = sizeof(FEndpointRegistryState);
-	if (Total > Budget)
-	{
-		return ETransportStatus::CapacityExceeded;
-	}
-	auto Add = [&Total, Budget](std::size_t Count, std::size_t Size)
-	{
-		if (Size != 0 && Count > (Budget - Total) / Size)
-		{
-			return false;
-		}
-		Total += Count * Size;
-		return true;
-	};
-	if (!Add(Config.MaxEndpoints, sizeof(FEndpointHandle)) || !Add(Config.PairStorageSlots, sizeof(FPairEntry))
-		|| !Add(Config.PairStorageSlots, RuntimeSupport::SharedAllocationSize<FPairState>())
-		|| !Add(Config.PairStorageSlots, Channel.ReservedBytes) || !Add(Config.PairStorageSlots, Channel.ReservedBytes))
-	{
-		return ETransportStatus::CapacityExceeded;
-	}
-	std::size_t Allocations = 1 + (Config.MaxEndpoints != 0 ? 1 : 0) + (Config.PairStorageSlots != 0 ? 1 : 0)
-		+ static_cast<std::size_t>(Config.PairStorageSlots) * 3;
 	if (Config.bEnableSnapshots)
 	{
-		FChannelCapacity Snapshots;
-		const ETransportStatus SnapshotValid = FSnapshotStore::Measure(Config.Snapshots, Snapshots);
-		if (SnapshotValid != ETransportStatus::Success)
+		Result = FSnapshotStore::Measure(Config.Snapshots, UnitCapacity);
+		if (Result != Status::Success)
 		{
-			return SnapshotValid;
+			return Result;
 		}
-		if (!Add(Config.PairStorageSlots, Snapshots.ReservedBytes) || !Add(Config.PairStorageSlots, Snapshots.ReservedBytes))
+		if (!Budget.duplex(UnitCapacity, PairSlots))
 		{
-			return ETransportStatus::CapacityExceeded;
+			return Status::CapacityExceeded;
 		}
-		Allocations += static_cast<std::size_t>(Config.PairStorageSlots) * 2 * Snapshots.AllocationCount;
 	}
 	if (Config.bEnableRequests)
 	{
-		FChannelCapacity Requests;
-		const ETransportStatus RequestValid = FRequestChannel::Measure(Config.Requests, Requests);
-		if (RequestValid != ETransportStatus::Success)
+		Result = FRequestChannel::Measure(Config.Requests, UnitCapacity);
+		if (Result != Status::Success)
 		{
-			return RequestValid;
+			return Result;
 		}
-		if (!Add(Config.PairStorageSlots, Requests.ReservedBytes) || !Add(Config.PairStorageSlots, Requests.ReservedBytes))
+		if (!Budget.duplex(UnitCapacity, PairSlots))
 		{
-			return ETransportStatus::CapacityExceeded;
+			return Status::CapacityExceeded;
 		}
-		Allocations += static_cast<std::size_t>(Config.PairStorageSlots) * 2 * Requests.AllocationCount;
 	}
-	Out = {Total, Allocations};
-	return ETransportStatus::Success;
+	Out = Budget.cost;
+	return Status::Success;
 }
 
-ETransportStatus FEndpointRegistry::Prepare(const FEndpointRegistryConfig& Config) noexcept
+Status FEndpointRegistry::Prepare(const FEndpointRegistryConfig& Config) noexcept
 {
 	if (State)
 	{
-		for (std::size_t Index = 0; Index < State->Pairs.size(); ++Index)
+		for (const FPairEntry& Entry : State->Pairs)
 		{
-			if (!State->Pairs[Index].Anchor.IsUnique() || State->Pairs[Index].Anchor->HasExternalSnapshots())
+			if (Entry.HasExternalReferences())
 			{
-				return ETransportStatus::Busy;
+				return Status::Busy;
 			}
 		}
 	}
-	if (Identity == 0)
+	if (!Identity)
 	{
-		return ETransportStatus::IdentityExhausted;
+		return Status::IdentityExhausted;
 	}
 	FChannelCapacity Capacity;
-	const ETransportStatus Valid = Measure(Config, Capacity);
-	if (Valid != ETransportStatus::Success)
+	auto Result = Measure(Config, Capacity);
+	if (Result != Status::Success)
 	{
-		return Valid;
+		return Result;
 	}
 	auto Candidate = RuntimeSupport::TryMakeUnique<FEndpointRegistryState>();
-	if (!Candidate || (Config.MaxEndpoints != 0 && !Candidate->Endpoints.TryResize(Config.MaxEndpoints))
-		|| (Config.PairStorageSlots != 0 && !Candidate->Pairs.TryResize(Config.PairStorageSlots)))
+	if (!Candidate || (Config.MaxEndpoints && !Candidate->Endpoints.TryResize(Config.MaxEndpoints))
+		|| (Config.PairStorageSlots && !Candidate->Pairs.TryResize(Config.PairStorageSlots)))
 	{
-		return ETransportStatus::AllocationFailure;
+		return Status::AllocationFailure;
 	}
-	Candidate->Config = Config;
 	Candidate->Capacity = Capacity;
-	for (std::size_t Index = 0; Index < Candidate->Pairs.size(); ++Index)
+	Candidate->Config = Config;
+	U32 SlotIndex = 0;
+	for (FPairEntry& Entry : Candidate->Pairs)
 	{
 		auto Pair = RuntimeSupport::TryMakeShared<FPairState>();
 		if (!Pair)
 		{
-			return ETransportStatus::AllocationFailure;
+			return Status::AllocationFailure;
 		}
-		Pair->PayloadLimit = Config.Channel.MaxPayloadBytes;
-		const ETransportStatus Forward = Pair->Forward.Prepare(Config.Channel);
-		if (Forward != ETransportStatus::Success)
+		Result = Pair->Setup(Config, {Identity, 1, SlotIndex++});
+		if (Result != Status::Success)
 		{
-			return Forward;
+			return Result;
 		}
-		const ETransportStatus Reverse = Pair->Reverse.Prepare(Config.Channel);
-		if (Reverse != ETransportStatus::Success)
-		{
-			return Reverse;
-		}
-		Pair->QueueSlots = Config.Channel.Slots;
-		if (Config.bEnableSnapshots)
-		{
-			const ETransportStatus FirstSnapshot = Pair->ForwardSnapshots.Prepare(Config.Snapshots);
-			if (FirstSnapshot != ETransportStatus::Success)
-			{
-				return FirstSnapshot;
-			}
-			const ETransportStatus SecondSnapshot = Pair->ReverseSnapshots.Prepare(Config.Snapshots);
-			if (SecondSnapshot != ETransportStatus::Success)
-			{
-				return SecondSnapshot;
-			}
-		}
-		if (Config.bEnableRequests)
-		{
-			const FPairHandle PlaceholderPair{Identity, 1, static_cast<std::uint32_t>(Index)};
-			const FEndpointHandle PlaceholderA{Identity, 1, 1};
-			const FEndpointHandle PlaceholderB{Identity, 2, 1};
-			const auto ForwardRequests = Pair->ForwardRequests.Prepare(Config.Requests, PlaceholderPair, PlaceholderA, PlaceholderB);
-			if (ForwardRequests != ETransportStatus::Success)
-			{
-				return ForwardRequests;
-			}
-			const auto ReverseRequests = Pair->ReverseRequests.Prepare(Config.Requests, PlaceholderPair, PlaceholderB, PlaceholderA);
-			if (ReverseRequests != ETransportStatus::Success)
-			{
-				return ReverseRequests;
-			}
-			Pair->bRequestsEnabled = true;
-		}
-		Candidate->Pairs[Index].Anchor = std::move(Pair);
+		Entry.Anchor.swap(Pair);
 	}
 	State.swap(Candidate);
-	return ETransportStatus::Success;
+	return Status::Success;
 }
 
-ETransportStatus FEndpointRegistry::Describe(FEndpointRegistryDescription& Out) const noexcept
+Status FEndpointRegistry::Ready() const noexcept
 {
 	if (!State)
 	{
-		return ETransportStatus::NotPrepared;
+		return Status::NotPrepared;
+	}
+	return State->bShutdown ? Status::Closed : Status::Success;
+}
+
+Status FEndpointRegistry::Describe(FEndpointRegistryDescription& Out) const noexcept
+{
+	if (!State)
+	{
+		return Status::NotPrepared;
 	}
 	Out = {Identity, State->Config, State->Capacity, State->bShutdown};
-	return ETransportStatus::Success;
+	return Status::Success;
 }
 
-ETransportStatus FEndpointRegistry::ValidateOwnedRequestBindings(std::span<const FRequestBinding> ServerBindings) const noexcept
+Status FEndpointRegistry::ValidateOwnedRequestBindings(std::span<const FRequestBinding> ServerBindings) const noexcept
 {
-	if (!State)
+	auto Result = Ready();
+	if (Result != Status::Success)
 	{
-		return ETransportStatus::NotPrepared;
+		return Result;
 	}
-	if (State->bShutdown)
+	for (const FPairEntry& Entry : State->Pairs)
 	{
-		return ETransportStatus::Closed;
-	}
-	for (const FPairEntry& Pair : State->Pairs)
-	{
-		for (const FRequestChannel* Channel : {&Pair.Anchor->ForwardRequests, &Pair.Anchor->ReverseRequests})
+		for (bool bForward : {true, false})
 		{
-			if (!Channel->State || !Channel->State->bRolesOpened
-				|| Channel->State->bServerClosed.load(std::memory_order_acquire))
+			const auto& Request = Entry.Anchor->Requests(bForward).State;
+			if (!Request || !Request->bRolesOpened || Request->bServerClosed.load(std::memory_order_acquire))
 			{
 				continue;
 			}
-			const FRequestBinding Binding = Channel->State->Binding;
-			bool bFound = false;
-			for (const FRequestBinding& Server : ServerBindings)
+			if (Request->Binding.Pair.Registry != Identity
+				|| std::find(ServerBindings.begin(), ServerBindings.end(), Request->Binding) == ServerBindings.end())
 			{
-				if (Server.Pair.Registry == Identity && Server == Binding)
-				{
-					bFound = true;
-					break;
-				}
-			}
-			if (!bFound)
-			{
-				return ETransportStatus::InvalidConfiguration;
+				return Status::InvalidConfiguration;
 			}
 		}
 	}
-	return ETransportStatus::Success;
+	return Result;
 }
 
-bool FEndpointRegistry::IsCurrent(FEndpointHandle Endpoint) const noexcept
+bool FEndpointRegistry::IsCurrent(FEndpointHandle Handle) const noexcept
 {
-	if (!State || Endpoint.Registry != Identity || Endpoint.Id == 0 || Endpoint.Generation == 0)
+	if (!State || Handle.Registry != Identity || !Handle.Id || !Handle.Generation)
 	{
 		return false;
 	}
-	for (std::size_t Index = 0; Index < State->Endpoints.size(); ++Index)
+	for (const FEndpointHandle& Endpoint : State->Endpoints)
 	{
-		if (State->Endpoints[Index] == Endpoint)
+		if (Endpoint == Handle)
 		{
 			return true;
 		}
@@ -352,212 +383,200 @@ bool FEndpointRegistry::IsCurrent(FEndpointHandle Endpoint) const noexcept
 	return false;
 }
 
-ETransportStatus FEndpointRegistry::RegisterEndpoint(std::uint64_t StableId, FEndpointHandle& Out) noexcept
+Status FEndpointRegistry::RegisterEndpoint(U64 Id, FEndpointHandle& Out) noexcept
 {
-	if (!State)
+	auto Result = Ready();
+	if (Result != Status::Success)
 	{
-		return ETransportStatus::NotPrepared;
+		return Result;
 	}
-	if (State->bShutdown)
+	if (!Id)
 	{
-		return ETransportStatus::Closed;
+		return Status::InvalidPayload;
 	}
-	if (StableId == 0)
+	FEndpointHandle* Vacant = nullptr;
+	for (auto& Endpoint : State->Endpoints)
 	{
-		return ETransportStatus::InvalidPayload;
-	}
-	std::size_t Free = State->Endpoints.size();
-	for (std::size_t Index = 0; Index < State->Endpoints.size(); ++Index)
-	{
-		if (State->Endpoints[Index].Id == StableId)
+		if (Endpoint.Id == Id)
 		{
-			return ETransportStatus::DuplicateId;
+			return Status::DuplicateId;
 		}
-		if (State->Endpoints[Index].Id == 0 && Free == State->Endpoints.size())
+		if (!Vacant && !Endpoint.Id)
 		{
-			Free = Index;
+			Vacant = &Endpoint;
 		}
 	}
-	if (Free == State->Endpoints.size())
+	if (!Vacant)
 	{
-		return ETransportStatus::EndpointCapacity;
+		return Status::EndpointCapacity;
 	}
-	if (EndpointEpoch == std::numeric_limits<std::uint64_t>::max())
+	if (EndpointEpoch == UINT64_MAX)
 	{
-		return ETransportStatus::IdentityExhausted;
+		return Status::IdentityExhausted;
 	}
-	const FEndpointHandle Endpoint{Identity, StableId, EndpointEpoch + 1};
-	State->Endpoints[Free] = Endpoint;
-	++EndpointEpoch;
-	Out = Endpoint;
-	return ETransportStatus::Success;
+	*Vacant = {Identity, Id, ++EndpointEpoch};
+	Out = *Vacant;
+	return Result;
 }
 
-ETransportStatus FEndpointRegistry::Connect(FEndpointHandle A, FEndpointHandle B, FPairHandle& OutPair,
+Status FEndpointRegistry::Connect(FEndpointHandle EndpointA, FEndpointHandle EndpointB, FPairHandle& OutPair,
 	FDuplexPort& OutA, FDuplexPort& OutB) noexcept
 {
-	if (!State)
+	auto Result = Ready();
+	if (Result != Status::Success)
 	{
-		return ETransportStatus::NotPrepared;
+		return Result;
 	}
-	if (State->bShutdown)
+	if (!IsCurrent(EndpointA) || !IsCurrent(EndpointB))
 	{
-		return ETransportStatus::Closed;
+		return Status::StaleEndpoint;
 	}
-	if (!IsCurrent(A) || !IsCurrent(B))
+	if (EndpointA == EndpointB || &OutA == &OutB)
 	{
-		return ETransportStatus::StaleEndpoint;
+		return Status::InvalidPayload;
 	}
-	if (A == B || std::addressof(OutA) == std::addressof(OutB))
+	auto& Pairs = State->Pairs;
+	Size FreeSlot = Pairs.size();
+	for (Size SlotIndex = 0; SlotIndex < Pairs.size(); ++SlotIndex)
 	{
-		return ETransportStatus::InvalidPayload;
-	}
-	std::size_t Free = State->Pairs.size();
-	for (std::size_t Index = 0; Index < State->Pairs.size(); ++Index)
-	{
-		const FPairEntry& Pair = State->Pairs[Index];
-		if (Pair.Status == EPairStorage::Active && ((Pair.Anchor->A == A && Pair.Anchor->B == B)
-			|| (Pair.Anchor->A == B && Pair.Anchor->B == A)))
+		auto& Entry = Pairs[SlotIndex];
+		if (Entry.Status == EPairStorage::Active && Entry.Anchor->Includes(EndpointA)
+			&& Entry.Anchor->Includes(EndpointB))
 		{
-			return ETransportStatus::DuplicatePair;
+			return Status::DuplicatePair;
 		}
-		if (Pair.Status == EPairStorage::Free && Pair.Anchor.IsUnique() && !Pair.Anchor->HasExternalSnapshots()
-			&& Free == State->Pairs.size())
+		if (Entry.Status == EPairStorage::Free && !Entry.HasExternalReferences() && SlotIndex < FreeSlot)
 		{
-			Free = Index;
+			FreeSlot = SlotIndex;
 		}
 	}
 	if (State->ActivePairs == State->Config.MaxActivePairs)
 	{
-		return ETransportStatus::PairCapacity;
+		return Status::PairCapacity;
 	}
-	if (PairEpoch == std::numeric_limits<std::uint64_t>::max())
+	if (PairEpoch == UINT64_MAX)
 	{
-		return ETransportStatus::IdentityExhausted;
+		return Status::IdentityExhausted;
 	}
-	if (Free == State->Pairs.size())
+	if (FreeSlot == Pairs.size())
 	{
-		std::uint32_t Reclaimed = 0;
-		const ETransportStatus ReclaimStatus = Reclaim(*State, Reclaimed);
-		for (std::size_t Index = 0; Index < State->Pairs.size(); ++Index)
+		U32 Reclaimed = 0;
+		const Status ReclaimResult = State->Collect(Reclaimed);
+		FreeSlot = 0;
+		while (FreeSlot < Pairs.size() && Pairs[FreeSlot].Status != EPairStorage::Free)
 		{
-			if (State->Pairs[Index].Status == EPairStorage::Free)
-			{
-				Free = Index;
-				break;
-			}
+			++FreeSlot;
 		}
-		if (Free == State->Pairs.size())
+		if (FreeSlot == Pairs.size())
 		{
-			return ReclaimStatus == ETransportStatus::Success ? ETransportStatus::RetirementCapacity : ReclaimStatus;
+			return ReclaimResult == Status::Success ? Status::RetirementCapacity : ReclaimResult;
 		}
 	}
-	FPairEntry& Pair = State->Pairs[Free];
-	const ETransportStatus Reset = Pair.Anchor->ResetQuiescent();
-	if (Reset != ETransportStatus::Success)
+	auto& Entry = Pairs[FreeSlot];
+	auto& Pair = Entry.Anchor;
+	Result = Pair->ResetQuiescent();
+	if (Result != Status::Success)
 	{
-		return Reset;
+		return Result;
 	}
+	const FPairHandle Handle{Identity, PairEpoch + 1, static_cast<U32>(FreeSlot)};
 	if (State->Config.bEnableRequests)
 	{
-		const FPairHandle Binding{Identity, PairEpoch + 1, static_cast<std::uint32_t>(Free)};
-		const auto Forward = Pair.Anchor->ForwardRequests.BindQuiescent(Binding, A, B);
-		if (Forward != ETransportStatus::Success)
+		for (bool bForward : {true, false})
 		{
-			return Forward;
-		}
-		const auto Reverse = Pair.Anchor->ReverseRequests.BindQuiescent(Binding, B, A);
-		if (Reverse != ETransportStatus::Success)
-		{
-			return Reverse;
+			Result = Pair->Requests(bForward).BindQuiescent(
+				Handle, bForward ? EndpointA : EndpointB, bForward ? EndpointB : EndpointA);
+			if (Result != Status::Success)
+			{
+				return Result;
+			}
 		}
 	}
-	Pair.Anchor->Handle = {Identity, PairEpoch + 1, static_cast<std::uint32_t>(Free)};
-	Pair.Anchor->A = A;
-	Pair.Anchor->B = B;
-	FDuplexPort CandidateA{FProducerPort(Pair.Anchor, true), FConsumerPort(Pair.Anchor, false)};
-	FDuplexPort CandidateB{FProducerPort(Pair.Anchor, false), FConsumerPort(Pair.Anchor, true)};
-	Pair.Status = EPairStorage::Active;
-	Pair.Generation = ++PairEpoch;
+	Pair->A = EndpointA;
+	Pair->B = EndpointB;
+	Pair->Handle = Handle;
+	Entry.Generation = ++PairEpoch;
+	Entry.Status = EPairStorage::Active;
 	++State->ActivePairs;
-	OutA = std::move(CandidateA);
-	OutB = std::move(CandidateB);
-	OutPair = {Identity, Pair.Generation, static_cast<std::uint32_t>(Free)};
-	return ETransportStatus::Success;
+	OutA = {FProducerPort(Pair, true), FConsumerPort(Pair, false)};
+	OutB = {FProducerPort(Pair, false), FConsumerPort(Pair, true)};
+	OutPair = Handle;
+	return Status::Success;
 }
 
-ETransportStatus FEndpointRegistry::OpenRequestRoles(FPairHandle Pair, FEndpointHandle Requester,
-	FRequestProducer& OutProducer, FReplyConsumer& OutReplies, FRequestReader& OutReader, FReplyWriter& OutWriter) noexcept
+FPairEntry* FEndpointRegistry::Find(FPairHandle Handle) noexcept
 {
-	if (!State || Pair.Registry != Identity || Pair.Generation == 0 || Pair.Slot >= State->Pairs.size())
+	if (!State || !Handle.Generation || Handle.Registry != Identity || Handle.Slot >= State->Pairs.size())
 	{
-		return ETransportStatus::StalePair;
+		return nullptr;
 	}
-	FPairEntry& Entry = State->Pairs[Pair.Slot];
-	if (Entry.Status != EPairStorage::Active || Entry.Generation != Pair.Generation)
+	auto& Entry = State->Pairs[Handle.Slot];
+	return Entry.Generation == Handle.Generation && Entry.Status == EPairStorage::Active ? &Entry : nullptr;
+}
+
+Status FEndpointRegistry::OpenRequestRoles(FPairHandle Handle, FEndpointHandle Requester, FRequestProducer& OutProducer,
+	FReplyConsumer& OutReplies, FRequestReader& OutReader, FReplyWriter& OutWriter) noexcept
+{
+	auto Entry = Find(Handle);
+	if (!Entry)
 	{
-		return ETransportStatus::StalePair;
+		return Status::StalePair;
 	}
 	if (!State->Config.bEnableRequests)
 	{
-		return ETransportStatus::NotPrepared;
+		return Status::NotPrepared;
 	}
-	if (!IsCurrent(Requester) || (Requester != Entry.Anchor->A && Requester != Entry.Anchor->B))
+	auto& Pair = *Entry->Anchor;
+	if (!Pair.Includes(Requester) || !IsCurrent(Requester))
 	{
-		return ETransportStatus::StaleEndpoint;
+		return Status::StaleEndpoint;
 	}
-	return (Requester == Entry.Anchor->A ? Entry.Anchor->ForwardRequests : Entry.Anchor->ReverseRequests)
-		.OpenRoles(OutProducer, OutReplies, OutReader, OutWriter);
+	return Pair.Requests(Pair.A == Requester).OpenRoles(OutProducer, OutReplies, OutReader, OutWriter);
 }
 
-ETransportStatus FEndpointRegistry::DisconnectPair(FPairHandle Pair) noexcept
+Status FEndpointRegistry::DisconnectPair(FPairHandle Handle) noexcept
 {
-	if (!State || Pair.Registry != Identity || Pair.Generation == 0 || Pair.Slot >= State->Pairs.size())
+	auto Entry = Find(Handle);
+	if (!Entry)
 	{
-		return ETransportStatus::StalePair;
+		return Status::StalePair;
 	}
-	FPairEntry& Entry = State->Pairs[Pair.Slot];
-	if (Entry.Status != EPairStorage::Active || Entry.Generation != Pair.Generation)
-	{
-		return ETransportStatus::StalePair;
-	}
-	Retire(*State, Entry);
-	return ETransportStatus::Success;
+	State->Retire(*Entry);
+	return Status::Success;
 }
 
-ETransportStatus FEndpointRegistry::DisconnectEndpoint(FEndpointHandle Endpoint) noexcept
+Status FEndpointRegistry::DisconnectEndpoint(FEndpointHandle Handle) noexcept
 {
-	if (!IsCurrent(Endpoint))
+	if (!IsCurrent(Handle))
 	{
-		return ETransportStatus::StaleEndpoint;
+		return Status::StaleEndpoint;
 	}
-	for (std::size_t Index = 0; Index < State->Pairs.size(); ++Index)
+	for (auto& Entry : State->Pairs)
 	{
-		FPairEntry& Entry = State->Pairs[Index];
-		if (Entry.Status == EPairStorage::Active && (Entry.Anchor->A == Endpoint || Entry.Anchor->B == Endpoint))
+		if (Entry.Status == EPairStorage::Active && Entry.Anchor->Includes(Handle))
 		{
-			Retire(*State, Entry);
+			State->Retire(Entry);
 		}
 	}
-	for (std::size_t Index = 0; Index < State->Endpoints.size(); ++Index)
+	for (auto& Endpoint : State->Endpoints)
 	{
-		if (State->Endpoints[Index] == Endpoint)
+		if (Endpoint == Handle)
 		{
-			State->Endpoints[Index] = {};
+			Endpoint = {};
 			break;
 		}
 	}
-	return ETransportStatus::Success;
+	return Status::Success;
 }
 
-std::uint32_t FEndpointRegistry::ReclaimRetired() noexcept
+U32 FEndpointRegistry::ReclaimRetired() noexcept
 {
-	std::uint32_t Count = 0;
+	U32 Reclaimed = 0;
 	if (State)
 	{
-		static_cast<void>(Reclaim(*State, Count));
+		(void)State->Collect(Reclaimed);
 	}
-	return Count;
+	return Reclaimed;
 }
 
 void FEndpointRegistry::Shutdown() noexcept
@@ -566,20 +585,22 @@ void FEndpointRegistry::Shutdown() noexcept
 	{
 		return;
 	}
-	for (std::size_t Index = 0; Index < State->Pairs.size(); ++Index)
+	for (auto& Entry : State->Pairs)
 	{
-		FPairEntry& Pair = State->Pairs[Index];
-		Pair.Anchor->Close();
-		if (Pair.Status == EPairStorage::Active)
+		if (Entry.Status == EPairStorage::Active)
 		{
-			Pair.Status = EPairStorage::Retired;
+			State->Retire(Entry);
+		}
+		else
+		{
+			Entry.Anchor->Close();
 		}
 	}
-	for (std::size_t Index = 0; Index < State->Endpoints.size(); ++Index)
+	for (auto& Endpoint : State->Endpoints)
 	{
-		State->Endpoints[Index] = {};
+		Endpoint = {};
 	}
-	State->ActivePairs = 0;
 	State->bShutdown = true;
+	State->ActivePairs = 0;
 }
 }
