@@ -1,4 +1,4 @@
-#include "Spatial/SpatialCoverGenerator.h"
+#include "Spatial/SpatialCoverWork.h"
 #include "SpatialTrace.h"
 #include "SpatialDirections.h"
 #include "Spatial/SpatialCoverPeek.h"
@@ -206,7 +206,7 @@ bool FSpatialCoverProbes::Classify(const FSpatialCoverSample& Sample, std::span<
 	return true;
 }
 
-void FSpatialCoverGenerator::BuildBatch() noexcept
+void FSpatialCoverWork::BuildBatch() noexcept
 {
 	NEXUS_SPATIAL_SCOPE(NexusSpatial_CoverBuildProbes);
 	static_assert(RaysPerSample == FSpatialCoverProbes::Count);
@@ -217,7 +217,7 @@ void FSpatialCoverGenerator::BuildBatch() noexcept
 	}
 }
 
-bool FSpatialCoverGenerator::ConsumeBatch() noexcept
+bool FSpatialCoverWork::ConsumeBatch() noexcept
 {
 	NEXUS_SPATIAL_SCOPE(NexusSpatial_CoverClassify);
 	const std::span<const FSpatialRayHit> Completed = std::span{Hits}.first(BatchSamples * RaysPerSample);
@@ -237,7 +237,7 @@ bool FSpatialCoverGenerator::ConsumeBatch() noexcept
 	return true;
 }
 
-std::uint8_t FSpatialCoverGenerator::ReadProtection(std::uint64_t Material) const noexcept
+std::uint8_t FSpatialCoverWork::ReadProtection(std::uint64_t Material) const noexcept
 {
 	for (const FSpatialCoverMaterial& Entry : Config.Materials)
 	{

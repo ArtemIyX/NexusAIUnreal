@@ -10,12 +10,18 @@ namespace Nexus::Foliage
 FGridTransmittancePort::FGridTransmittancePort() noexcept = default;
 FGridTransmittancePort::~FGridTransmittancePort() = default;
 
+EFoliageBuildStatus FGridTransmittancePort::Measure(const FGridTransmittanceConfig& Config, FGridTransmittanceCapacity& Out) noexcept
+{
+	return FGridTransmittanceState::Measure(Config, Out) ? EFoliageBuildStatus::Ready : EFoliageBuildStatus::Capacity;
+}
 EFoliageBuildStatus FGridTransmittancePort::Prepare(const FGridTransmittanceConfig& Config) noexcept
 {
 	if (State && State->Stats.Outstanding != 0)
 	{
 		return EFoliageBuildStatus::InvalidInput;
 	}
+	FGridTransmittanceCapacity Capacity;
+	if (Measure(Config, Capacity) != EFoliageBuildStatus::Ready) { return EFoliageBuildStatus::Capacity; }
 	RuntimeSupport::TUnique<FGridTransmittanceState> Next = RuntimeSupport::TryMakeUnique<FGridTransmittanceState>();
 	if (!Next || !Next->Resize(Config))
 	{

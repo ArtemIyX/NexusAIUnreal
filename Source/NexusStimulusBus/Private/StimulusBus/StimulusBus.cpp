@@ -21,7 +21,8 @@ EStimulusStatus FStimulusBus::Initialize(
 	{
 		return EStimulusStatus::WrongState;
 	}
-	if (!FStimulusBusState::IsConfigValid(Config, Categories))
+	FStimulusPreparationCapacity Capacity;
+	if (MeasurePreparation(Config, Categories, Capacity) != EStimulusStatus::Ok)
 	{
 		return EStimulusStatus::InvalidConfig;
 	}

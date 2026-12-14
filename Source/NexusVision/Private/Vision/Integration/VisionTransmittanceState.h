@@ -10,6 +10,7 @@ namespace Nexus::Vision
 class FVisionTransmittanceState
 {
 public:
+	[[nodiscard]] static EVisionStatus MeasurePreparation(const FVisionTransmittanceLimits&, FVisionPortPreparation&) noexcept;
 	[[nodiscard]] EVisionStatus Resize(const FVisionTransmittanceLimits& Settings) noexcept;
 	[[nodiscard]] std::size_t Find(FVisionSequence Ticket) const noexcept;
 	[[nodiscard]] bool CopySequences(std::size_t Slot, std::span<const FVisionRayRequest> Requests) noexcept;
@@ -26,19 +27,16 @@ public:
 	RuntimeSupport::FBuffer<FVisionTransmittanceBatch> Batches{};
 
 private:
-	[[nodiscard]] FVisionRayResult JoinRay(
-		std::size_t Slot, FVisionSequence Sequence,
-		std::span<const FVisionRayResult> SolidResults, std::span<const Foliage::FTransmittanceResult> MediaResults) noexcept;
+	[[nodiscard]] FVisionRayResult JoinRay(std::size_t Slot, FVisionSequence Sequence, std::span<const FVisionRayResult> SolidResults,
+										   std::span<const Foliage::FTransmittanceResult> MediaResults) noexcept;
 	void PollSolid(FVisionTransmittanceBatch& Batch, std::span<FVisionRayResult> Results,
-		std::span<const FVisionSequence> Expected) noexcept;
+				   std::span<const FVisionSequence> Expected) noexcept;
 	void PollMedia(FVisionTransmittanceBatch& Batch, std::span<Foliage::FTransmittanceResult> Results) noexcept;
 	void CancelSolid(FVisionTransmittanceBatch& Batch) noexcept;
 	void CancelMedia(FVisionTransmittanceBatch& Batch) noexcept;
-	[[nodiscard]] static bool HasUsefulClear(
-		std::span<const FVisionRayResult> Results, std::span<const FVisionSequence> Expected) noexcept;
+	[[nodiscard]] static bool HasUsefulClear(std::span<const FVisionRayResult> Results, std::span<const FVisionSequence> Expected) noexcept;
 	[[nodiscard]] static bool SolidLess(const FVisionRayResult& A, const FVisionRayResult& B) noexcept;
-	[[nodiscard]] static bool MediaLess(
-		const Foliage::FTransmittanceResult& A, const Foliage::FTransmittanceResult& B) noexcept;
+	[[nodiscard]] static bool MediaLess(const Foliage::FTransmittanceResult& A, const Foliage::FTransmittanceResult& B) noexcept;
 	static void Count(std::uint64_t& Counter) noexcept;
 
 	RuntimeSupport::FBuffer<FVisionSequence> Sequences{};
@@ -46,4 +44,4 @@ private:
 	RuntimeSupport::FBuffer<Foliage::FTransmittanceResult> MediaScratch{};
 	RuntimeSupport::FBuffer<Foliage::FTransmittanceQuery> QueryScratch{};
 };
-}
+} // namespace Nexus::Vision

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Beliefs/BeliefCoverageSample.h"
+#include "AIRuntime/RuntimeBeliefs.h"
 #include "HAL/Platform.h"
 #include "Math/MathFwd.h"
 
@@ -19,12 +19,12 @@ class FNexusBeliefCoverage final
 {
 public:
 	// Synchronous physical check at SampleUs. Keep the requested foliage snapshot pinned for this call.
-	[[nodiscard]] static NEXUSAI_API Beliefs::FBeliefCoverageSample Capture(
+	[[nodiscard]] static NEXUSAI_API AIRuntime::FRuntimeBeliefCoverageFact Capture(
 		const FBeliefSearchSample& Search, const Foliage::FFoliageSnapshot* FoliageSnapshot) noexcept;
 
 private:
 	friend class FNexusBeliefCoveragePhase;
-	[[nodiscard]] static Beliefs::FBeliefCoverageSample CaptureInternal(const FBeliefSearchSample& Search,
+	[[nodiscard]] static AIRuntime::FRuntimeBeliefCoverageFact CaptureInternal(const FBeliefSearchSample& Search,
 		const Foliage::FFoliageSnapshot* FoliageSnapshot, FNexusBeliefCoveragePhase* Phase) noexcept;
 	[[nodiscard]] static FBeliefCoverageProbe Trace(const FBeliefSearchSample& Search,
 		const Foliage::FFoliageSnapshot* FoliageSnapshot, const FVector& Origin, const FVector& End) noexcept;

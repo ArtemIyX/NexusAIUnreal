@@ -3,13 +3,13 @@
 #include "Blackboard/Data/Enums/BlackboardValueType.h"
 #include "Blackboard/Data/BlackboardTypes.h"
 
-#include <string>
+#include <string_view>
 
 namespace Nexus::Blackboard
 {
 struct FBlackboardKeyMetadata
 {
-	std::string Name;
+	std::string_view Name;
 	EBlackboardValueType Type;
 	FBlackboardDefaultValue DefaultValue;
 	FBlackboardWriterId Writer;

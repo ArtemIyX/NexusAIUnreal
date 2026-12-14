@@ -37,5 +37,6 @@ enum class EConditionPrepareError : std::uint8_t
 	LoadTypeMismatch,
 	LoadOutsideLayout,
 	KeyResolutionFailed,
+	AllocationFailure,
 };
 }

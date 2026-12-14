@@ -104,7 +104,6 @@ ESchedulerStatus FScheduler::ResolveRequest(
 
 ESchedulerStatus FScheduler::ValidateRequests(const FSchedulerTickInput& Input, FSchedulerTickPlan& Plan) const
 {
-	Plan.RequestSlices.reserve(Input.Requests.size());
 	const ESchedulerBackend Filter = FilterBackend();
 	const FSchedulerSimd::FInvalidMask Check = FSchedulerSimd::SelectValidation(Filter);
 	const FSchedulerCount Width = FSchedulerSimd::LaneCount(Filter);
@@ -184,7 +183,6 @@ ESchedulerStatus FScheduler::PrepareUnorderedWorkOrder(const FSchedulerTickInput
 		return FScheduler::PrepareDenseWorkOrder(Input, Lowest, static_cast<FSchedulerCount>(Distance + 1), Plan);
 	}
 
-	Plan.WorkOrder.reserve(Input.Requests.size());
 	for (FSchedulerCount Index = 0; Index < Input.Requests.size(); ++Index)
 	{
 		Plan.WorkOrder.push_back({Input.Requests[Index].WorkId, Index});
@@ -216,7 +214,7 @@ ESchedulerStatus FScheduler::PrepareDenseWorkOrder(const FSchedulerTickInput& In
 	}
 	if (SlotCount != Input.Requests.size())
 	{
-		static_cast<void>(std::erase(Plan.DenseWorkOrder, FSchedulerCount{0}));
+		Plan.DenseWorkOrder.erase(std::remove(Plan.DenseWorkOrder.begin(), Plan.DenseWorkOrder.end(), FSchedulerCount{0}), Plan.DenseWorkOrder.end());
 	}
 	return ESchedulerStatus::Success;
 }

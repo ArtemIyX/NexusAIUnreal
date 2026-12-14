@@ -21,6 +21,16 @@ FUtilityPreparedProfile::~FUtilityPreparedProfile() = default;
 FUtilityPreparedProfile::FUtilityPreparedProfile(FUtilityPreparedProfile&& Other) noexcept = default;
 FUtilityPreparedProfile& FUtilityPreparedProfile::operator=(FUtilityPreparedProfile&& Other) noexcept = default;
 
+std::size_t FUtilityPreparedProfile::GetPreparedStorageBytes() const noexcept
+{
+	return sizeof(*this) + (Data ? sizeof(FUtilityPreparedData)
+		+ Data->Buckets.capacity() * sizeof(FUtilityPreparedBucket)
+		+ Data->Candidates.capacity() * sizeof(FUtilityPreparedCandidate)
+		+ Data->BucketOrder.capacity() * sizeof(FUtilityIndex)
+		+ Data->Considerations.capacity() * sizeof(FUtilityPreparedConsideration)
+		+ Data->CurveSamples.capacity() * sizeof(FUtilityValue) : 0);
+}
+
 std::optional<FUtilityValidationFailure> FUtilityPreparedProfile::Prepare(const FUtilityRequest& Configuration) noexcept
 {
 	const FUtilityRequest StaticConfiguration{.Buckets = Configuration.Buckets, .Candidates = Configuration.Candidates};

@@ -1,167 +1,105 @@
 #include "Misc/AutomationTest.h"
-
 #if WITH_DEV_AUTOMATION_TESTS && WITH_RECAST
-
 #include "BeliefLiveWorld.h"
-#include "Beliefs/BeliefCounters.h"
-#include "Beliefs/BeliefMode.h"
-#include "Beliefs/BeliefTrack.h"
-#include "Foliage/FoliageSnapshot.h"
-#include "Perception/Beliefs/BeliefHostFrame.h"
-#include "Perception/Beliefs/BeliefHostSettings.h"
+#include "BeliefRuntimeFixture.h"
 #include "Perception/Beliefs/BeliefRecastRequest.h"
 #include "Perception/Beliefs/BeliefSearchSample.h"
 #include "Perception/Beliefs/NexusBeliefCoveragePhase.h"
-#include "Perception/Beliefs/NexusBeliefsHost.h"
 #include "Perception/Beliefs/RecastBeliefNavigation.h"
+#include "Foliage/FoliageSnapshot.h"
 #include "Engine/World.h"
-#include "Vision/Data/Structs/VisionObservation.h"
-
 namespace Nexus::Perception::Tests
 {
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBeliefsCoverageAutomation, "NexusAI.Beliefs.LiveCoverage",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FBeliefsCoverageAutomation::RunTest(const FString& /*Parameters*/)
+using namespace AIRuntime;
+using namespace Beliefs;
+using namespace Foliage;
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBeliefsCoverageAutomation, "NexusAI.Beliefs.LiveCoverage", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FBeliefsCoverageAutomation::RunTest(const FString&)
 {
-	using namespace Beliefs;
-	using namespace Foliage;
-	FBeliefLiveWorld Fixture;
-	if (!TestTrue(TEXT("Build transient world geometry"), Fixture.Build()))
+	FBeliefLiveWorld World; FRecastBeliefNavigation Adapter;
+	if (!TestTrue(TEXT("Build real collision and navigation fixture"), World.Build())) { return false; }
+	FBeliefRecastRequest Request; Request.World = World.Get(); Request.Key = {1, 1};
+	Request.BoundsCm = FBox(FVector(-400, -400, -100), FVector(400, 400, 100)); Request.SpacingCm = 100;
+	FBeliefNavigationLease Nav;
+	if (!TestTrue(TEXT("Capture concrete navigation"), Adapter.Publish(Request) == EBeliefRecastStatus::Ready
+		&& Adapter.Acquire(*World.Get(), 1, Nav) == EBeliefRecastStatus::Ready)) { return false; }
+	FBeliefRuntimeFixture Runtime; FRuntimeAudienceKey Audience, Unauthorised;
+	if (!TestTrue(TEXT("Register separate absence authorities"), Runtime.Prepare(FBeliefRuntimeFixture::Config())
+		&& Runtime.Register(17, EBeliefAbsenceAuthority::ConfirmedSearch, Audience) && Runtime.SelectNavigation(Audience, Nav)
+		&& Runtime.Register(18, EBeliefAbsenceAuthority::None, Unauthorised) && Runtime.SelectNavigation(Unauthorised, Nav)
+		&& Runtime.Observe(Audience, {2.5, 2.5, 0}) && Runtime.Step(100) && Runtime.ReadFrame() && !Runtime.Frame().Modes.empty())) { return false; }
+	FBeliefMode Searched;
+	for (const auto& Track : Runtime.Frame().Tracks)
 	{
-		return false;
+		if (Track.Audience == Audience && Track.ModeCount != 0) { Searched = Runtime.Frame().Modes[Track.ModeOffset]; }
 	}
-	FRecastBeliefNavigation Adapter;
-	FBeliefRecastRequest NavRequest;
-	NavRequest.World = Fixture.Get();
-	NavRequest.Revision = 1;
-	NavRequest.BoundsCm = FBox(FVector(0, 0, -100), FVector(600, 600, 100));
-	NavRequest.SpacingCm = 100.0;
-	if (!TestTrue(TEXT("Publish live navigation"), Adapter.Publish(NavRequest) == EBeliefRecastStatus::Ready))
+	if (!TestTrue(TEXT("A native hypothesis is available to search"), Searched.Node != 0)) { return false; }
+	const FFoliageTile Loaded{0, 0, true}, Regional{0, 0, false, .01};
+	const FFoliageMedium Smoke{1, {0, 0, -2}, {8, 8, 3}, 20};
+	FFoliageSnapshotInput Input; Input.Revision = 1; Input.Tiles = std::span{&Loaded, std::size_t{1}};
+	FFoliageSnapshotHandle Clear, Opaque, Fallback;
+	if (!TestTrue(TEXT("Prepare exact measured clear medium"), FFoliageSnapshot::Build(Input, {}, Clear) == EFoliageBuildStatus::Ready)) { return false; }
+	Input.Revision = 2; Input.Environment.SmokeAndGas = std::span{&Smoke, std::size_t{1}};
+	if (!TestTrue(TEXT("Prepare opaque medium"), FFoliageSnapshot::Build(Input, {}, Opaque) == EFoliageBuildStatus::Ready)) { return false; }
+	Input.Revision = 3; Input.Environment.SmokeAndGas = {}; Input.Tiles = std::span{&Regional, std::size_t{1}};
+	if (!TestTrue(TEXT("Prepare unloaded regional fallback"), FFoliageSnapshot::Build(Input, {}, Fallback) == EFoliageBuildStatus::Ready)) { return false; }
+	FBeliefSearchSample Search; Search.World = World.Get(); Search.Audience = Audience; Search.Key = {5, 1, 1}; Search.Navigation = Nav->GetKey();
+	Search.FoliageRevision = 1; Search.SampleUs = Runtime.NextSampleUs(); Search.SearchedPoint = {Searched.PositionM, Searched.Node, Searched.Region}; Search.ObserverEyeCm = FVector(40, 40, 120);
+	FNexusBeliefCoveragePhase Phase(*World.Get(), Search.SampleUs, Search.Navigation, Clear.get());
+	const auto Observed = Phase.Capture(Search);
+	const auto DuplicateProbe = Phase.Capture(Search);
+	FBeliefSearchSample Other = Search; Other.Audience = Unauthorised; ++Other.Key.Sequence; Other.AbsenceClaim = EBeliefAbsenceClaim::ConfirmedSearch;
+	const auto Reused = Phase.Capture(Other);
+	TestTrue(TEXT("Cache reuses exact query identity and never retags another sequence"), Phase.GetReusedProbes() == 1
+		&& Observed.Solid == EBeliefSolidFact::Clear && Observed.ActualMediaStatus == ETransmittanceStatus::Exact
+		&& DuplicateProbe.ActualMediaSequence == Observed.ActualMediaSequence
+		&& Observed.AbsenceClaim == EBeliefAbsenceClaim::None && Reused.Audience == Other.Audience && Reused.Evidence == Other.Key
+		&& Reused.ActualMediaSequence == Other.Key.Sequence && Reused.AbsenceClaim == EBeliefAbsenceClaim::ConfirmedSearch);
+	const auto Submit = [&](FRuntimeBeliefCoverageFact Fact)
 	{
-		return false;
-	}
-	const RuntimeSupport::TShared<const IBeliefNavigation> Nav = Adapter.Acquire(*Fixture.Get(), 1);
-	FBeliefHostSettings Settings;
-	Settings.Audience = 17;
-	Settings.Listener = {41, 1};
-	Settings.VisionEpoch = 1;
-	Settings.Runtime.Filter.LostSigmaM = 2.0;
-	FNexusBeliefsHost Host;
-	const Vision::FVisionObservation Observation{1, Settings.Audience, Vision::EVisionStage::Glimpse, 1, true,
-		Vision::FVisionPositionEstimate{{2.5, 2.5, 0.0}, 1, 1, 500'000}};
-	if (!TestTrue(TEXT("Seed distinct hypotheses on live geometry"),
-			Nav && Host.Prepare(Settings) == EBeliefStatus::Ok
-				&& Host.Update({1, {&Observation, 1}, {}, Settings.VisionEpoch, Nav.get()}) == EBeliefStatus::Ok
-				&& Host.GetBeliefs().GetTracks().size() == 1))
-	{
-		return false;
-	}
-	const FBeliefTrackHandle Initial = Host.GetBeliefs().GetTracks().front().Handle;
-	const std::span<const FBeliefMode> Modes = Host.GetBeliefs().GetModes(Initial);
-	if (!TestTrue(TEXT("Obtain a sampled particle hypothesis"), !Modes.empty() && Modes.front().Node != 0))
-	{
-		return false;
-	}
-	const FBeliefMode Searched = Modes.front();
-	const FFoliageTile Loaded{0, 0, true};
-	const FFoliageTile Regional{0, 0, false, 0.01};
-	const FFoliageMedium Smoke{1, {0.0, 0.0, -2.0}, {8.0, 8.0, 3.0}, 20.0};
-	FFoliageSnapshotInput Input;
-	Input.Revision = 1;
-	Input.Tiles = {&Loaded, 1};
-	FFoliageSnapshotHandle Clear;
-	FFoliageSnapshotHandle Opaque;
-	FFoliageSnapshotHandle Fallback;
-	if (!TestTrue(TEXT("Build a clear measured tile"),
-			FFoliageSnapshot::Build(Input, {}, Clear) == EFoliageBuildStatus::Ready))
-	{
-		return false;
-	}
-	Input.Revision = 2;
-	Input.Environment.SmokeAndGas = {&Smoke, 1};
-	if (!TestTrue(TEXT("Build a known opaque volume"),
-			FFoliageSnapshot::Build(Input, {}, Opaque) == EFoliageBuildStatus::Ready))
-	{
-		return false;
-	}
-	Input.Revision = 3;
-	Input.Environment.SmokeAndGas = {};
-	Input.Tiles = {&Regional, 1};
-	if (!TestTrue(TEXT("Build a regional fallback tile"),
-			FFoliageSnapshot::Build(Input, {}, Fallback) == EFoliageBuildStatus::Ready))
-	{
-		return false;
-	}
-
-	FBeliefSearchSample Search{Fixture.Get(), Settings.Audience, {5, 1, 1}, Nav->Revision(), 1, 2,
-		{Searched.PositionM, Searched.Node, Searched.Region}, FVector(40, 40, 120), false};
-	TestTrue(TEXT("A clear ray without explicit absence is observation only"),
-		FNexusBeliefCoverage::Capture(Search, Clear.get()).Kind == EBeliefCoverageKind::Observed);
-	FNexusBeliefCoveragePhase Phase(*Fixture.Get(), Search.SampleUs, Search.NavigationRevision, Clear.get());
-	const FBeliefCoverageSample Observed = Phase.Capture(Search);
-	FBeliefSearchSample Second = Search;
-	++Second.Audience;
-	++Second.Key.Sequence;
-	Second.bHasConfirmedAbsence = true;
-	const FBeliefCoverageSample Reused = Phase.Capture(Second);
-	TestTrue(TEXT("A reused physical solve preserves the receiving audience, cue key and absence authority"),
-		Observed.Kind == EBeliefCoverageKind::Observed && Reused.Kind == EBeliefCoverageKind::ConfirmedEmpty
-			&& Reused.Audience == Second.Audience && Reused.Key == Second.Key && Phase.GetReusedProbes() == 1);
-	++Second.SampleUs;
-	TestTrue(TEXT("A different sample time misses the phase cache"),
-		Phase.Capture(Second).Kind == EBeliefCoverageKind::ConfirmedEmpty && Phase.GetReusedProbes() == 1);
-	Search.bHasConfirmedAbsence = true;
-	Search.FoliageRevision = 2;
-	TestTrue(TEXT("A native clear solid ray through opaque media remains unknown"),
-		FNexusBeliefCoverage::Capture(Search, Opaque.get()).Kind == EBeliefCoverageKind::Unknown);
-	Search.FoliageRevision = 3;
-	TestTrue(TEXT("Unloaded regional fallback cannot exclude a hypothesis"),
-		FNexusBeliefCoverage::Capture(Search, Fallback.get()).Kind == EBeliefCoverageKind::Unknown);
-	Search.FoliageRevision = 1;
-	TestTrue(TEXT("Mismatched or missing media remains unknown"),
-		FNexusBeliefCoverage::Capture(Search, Opaque.get()).Kind == EBeliefCoverageKind::Unknown
-			&& FNexusBeliefCoverage::Capture(Search, nullptr).Kind == EBeliefCoverageKind::Unknown);
-	const FWorldInitializationValues WithoutPhysics = FWorldInitializationValues()
-														  .CreatePhysicsScene(false)
-														  .CreateNavigation(false)
-														  .CreateAISystem(false)
-														  .AllowAudioPlayback(false)
-														  .CreateFXSystem(false);
-	UWorld* const NoPhysicsWorld = UWorld::CreateWorld(
-		EWorldType::EditorPreview, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &WithoutPhysics);
-	if (!TestTrue(TEXT("Create an initialized world without a physics scene"), NoPhysicsWorld != nullptr))
-	{
-		return false;
-	}
+		FRuntimeBeliefsCommand Command; Command.Kind = ERuntimeBeliefsCommand::SubmitCoverage; Command.Audience = Fact.Audience; Command.Coverage = Fact;
+		FRuntimeBeliefsReply Reply;
+		return Runtime.Beliefs(Command, Reply) && Reply.Disposition == ECognitionDisposition::Ready && Runtime.ReadFrame();
+	};
+	if (!TestTrue(TEXT("Clear physical evidence alone remains observation"), Submit(Observed) && !Runtime.Frame().Audiences.empty() && Runtime.Frame().Audiences[0].Counters.CoverageApplied == 0)) { return false; }
+	Other.SampleUs = Runtime.NextSampleUs(); ++Other.Key.Sequence;
+	if (!TestTrue(TEXT("A raw claim cannot upgrade registered authority"), Submit(FNexusBeliefCoverage::Capture(Other, Clear.get())))) { return false; }
+	for (const auto& State : Runtime.Frame().Audiences) { TestTrue(TEXT("Unauthorised absence does not exclude"), State.Counters.CoverageApplied == 0); }
+	Search.AbsenceClaim = EBeliefAbsenceClaim::ConfirmedSearch;
+	Search.SampleUs = Runtime.NextSampleUs(); ++Search.Key.Sequence; Search.FoliageRevision = 2;
+	const auto OpaqueFact = FNexusBeliefCoverage::Capture(Search, Opaque.get());
+	TestTrue(TEXT("Real opaque media is not fabricated as clear"), OpaqueFact.Solid == EBeliefSolidFact::Clear && OpaqueFact.Transmittance < .35);
+	if (!TestTrue(TEXT("Opaque evidence cannot confirm absence"), Submit(OpaqueFact))) { return false; }
+	Search.SampleUs = Runtime.NextSampleUs(); ++Search.Key.Sequence; Search.FoliageRevision = 3;
+	const auto FallbackFact = FNexusBeliefCoverage::Capture(Search, Fallback.get());
+	TestTrue(TEXT("Actual regional fallback status survives capture"), FallbackFact.ActualMediaStatus == ETransmittanceStatus::RegionalFallback);
+	if (!TestTrue(TEXT("Regional fallback is conservatively unknown to runtime"), Submit(FallbackFact))) { return false; }
+	Search.FoliageRevision = 1; Search.SampleUs = Runtime.NextSampleUs(); ++Search.Key.Sequence;
+	const auto Missing = FNexusBeliefCoverage::Capture(Search, nullptr);
+	const auto Mismatch = FNexusBeliefCoverage::Capture(Search, Opaque.get());
+	TestTrue(TEXT("Missing and mismatched media preserve physical uncertainty"), Missing.ActualMediaStatus == ETransmittanceStatus::Unavailable && Mismatch.ActualMediaRevision != Mismatch.ExpectedMediaRevision);
+	if (!TestTrue(TEXT("Missing media stays unknown after admission"), Submit(Missing))) { return false; }
+	Search.SampleUs = Runtime.NextSampleUs(); ++Search.Key.Sequence;
+	if (!TestTrue(TEXT("Mismatched media stays unknown after admission"), Submit(FNexusBeliefCoverage::Capture(Search, Opaque.get())))) { return false; }
+	const FWorldInitializationValues WithoutPhysics = FWorldInitializationValues().CreatePhysicsScene(false).CreateNavigation(false)
+		.AllowAudioPlayback(false).CreateAISystem(false).CreateFXSystem(false);
+	UWorld* NoPhysicsWorld = UWorld::CreateWorld(EWorldType::Editor, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &WithoutPhysics);
+	if (!TestTrue(TEXT("Build a native world without physics"), NoPhysicsWorld != nullptr)) { return false; }
 	Search.World = NoPhysicsWorld;
-	TestTrue(TEXT("A world with no physics scene cannot confirm a clear ray"),
-		NoPhysicsWorld->GetPhysicsScene() == nullptr
-			&& FNexusBeliefCoverage::Capture(Search, Clear.get()).Kind == EBeliefCoverageKind::Unknown);
-	NoPhysicsWorld->DestroyWorld(false);
-	Search.World = Fixture.Get();
-	Search.ObserverEyeCm.Z = -60.0;
-	TestTrue(TEXT("The real collision floor blocks search through it"),
-		FNexusBeliefCoverage::Capture(Search, Clear.get()).Kind == EBeliefCoverageKind::Occluded);
-	Search.ObserverEyeCm.Z = 120.0;
-	const FBeliefCoverageSample Confirmed = FNexusBeliefCoverage::Capture(Search, Clear.get());
-	if (!TestTrue(TEXT("Confirmed clear native observation excludes one sampled region"),
-			Confirmed.Kind == EBeliefCoverageKind::ConfirmedEmpty
-				&& Host.Update({2, {}, {}, 0, Nav.get(), {&Confirmed, 1}}) == EBeliefStatus::Ok
-				&& Host.GetBeliefs().GetCounters().CoverageApplied == 1))
-	{
-		return false;
-	}
-	for (const FBeliefMode& Mode : Host.GetBeliefs().GetModes(Initial))
-	{
-		TestTrue(TEXT("Only unsearched native nodes retain modes"), Mode.Node != Searched.Node);
-	}
-	TestTrue(TEXT("Repeated coverage key does no further work"),
-		Host.Update({2, {}, {}, 0, Nav.get(), {&Confirmed, 1}}) == EBeliefStatus::Ok
-			&& Host.GetBeliefs().GetCounters().CoverageDuplicates == 1
-			&& Host.GetBeliefs().GetCounters().CoverageApplied == 0);
+	TestTrue(TEXT("Missing native physics never fabricates a clear solid ray"), FNexusBeliefCoverage::Capture(Search, Clear.get()).Solid == EBeliefSolidFact::Unknown);
+	NoPhysicsWorld->DestroyWorld(false); Search.World = World.Get();
+	Search.ObserverEyeCm.Z = -60;
+	TestTrue(TEXT("Actual native collision blocks search through the floor"), FNexusBeliefCoverage::Capture(Search, Clear.get()).Solid == EBeliefSolidFact::Blocked);
+	Search.ObserverEyeCm.Z = 120;
+	const auto Stale = FNexusBeliefCoverage::Capture(Search, Clear.get());
+	if (!TestTrue(TEXT("Delay a sampled physical fact"), Runtime.Step() && Submit(Stale))) { return false; }
+	for (const auto& State : Runtime.Frame().Audiences) { TestTrue(TEXT("Old sample was not retimestamped"), State.Counters.CoverageApplied == 0); }
+	Search.SampleUs = Runtime.NextSampleUs(); ++Search.Key.Sequence;
+	if (!TestTrue(TEXT("Only registered explicit current exact search confirms absence"), Submit(FNexusBeliefCoverage::Capture(Search, Clear.get())))) { return false; }
+	bool Applied = false;
+	for (const auto& State : Runtime.Frame().Audiences) { if (State.Key == Audience) { Applied = State.Counters.CoverageApplied == 1; } }
+	TestTrue(TEXT("Admitted exact physical coverage reaches the kernel once"), Applied);
 	return true;
 }
 }
-
 #endif

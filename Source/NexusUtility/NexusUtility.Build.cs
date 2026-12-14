@@ -6,6 +6,8 @@ public class NexusUtility : ModuleRules
     {
         PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
+        CppStandard = CppStandardVersion.Cpp20;
         PublicDependencyModuleNames.AddRange(new[] { "Core", "NexusRuntimeSupport" });
+        PrivateDependencyModuleNames.AddRange(new[] { "NexusBlackboard", "NexusConditionVM" });
     }
 }

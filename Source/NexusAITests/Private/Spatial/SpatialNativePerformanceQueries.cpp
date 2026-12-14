@@ -2,7 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_RECAST
 #include "SpatialPerformanceSamples.h"
-#include "Spatial/NexusSpatialWorldSubsystem.h"
+
 #include "Spatial/SpatialCoverPeek.h"
 #include "Spatial/SpatialQueryResult.h"
 #include "NexusRuntimeSupport/FallibleAllocation.h"
@@ -13,11 +13,14 @@
 
 namespace Nexus::Spatial::Tests
 {
+using namespace AIRuntime;
 bool FSpatialNativePerformance::PrepareQueries()
 {
 	constexpr std::uint8_t Over = static_cast<std::uint8_t>(ESpatialCoverPeek::Over);
+	FSpatialCoverArtifactView Cover;
+	if (!WallCover->GetCoverView(Cover)) { return false; }
 	const FSpatialCoverPoint* Anchor = nullptr;
-	for (const FSpatialCoverPoint& Candidate : WallCover->GetPoints())
+	for (const FSpatialCoverPoint& Candidate : Cover.Points)
 	{
 		if (Candidate.Peeks == Over && Candidate.CoveredDirections != 0)
 		{
@@ -30,7 +33,7 @@ bool FSpatialNativePerformance::PrepareQueries()
 		return false;
 	}
 	std::size_t Count = 0;
-	for (const FSpatialCoverPoint& Point : WallCover->GetPoints())
+	for (const FSpatialCoverPoint& Point : Cover.Points)
 	{
 		if (Point.Key != Anchor->Key)
 		{
@@ -39,21 +42,20 @@ bool FSpatialNativePerformance::PrepareQueries()
 	}
 	constexpr double TargetDistance = 3.0;
 	constexpr double TargetHeight = 0.65;
-	Query.Tile = WallTile;
 	Query.Revision = WallRevision;
 	Query.Definition.ResultLimit = 1;
-	Query.Origin = Anchor->Location.Position;
-	Query.Target = {Query.Origin.X - Anchor->WalkableNormal.X * TargetDistance,
-		Query.Origin.Y - Anchor->WalkableNormal.Y * TargetDistance, Query.Origin.Z + TargetHeight};
-	Query.ExcludedCover = std::span{Exclusions}.first(Count);
-	Query.Requester = 1;
+	Query.Origin = Anchor->Location;
+	Query.Target = {Query.Origin.Position.X - Anchor->WalkableNormal.X * TargetDistance,
+		Query.Origin.Position.Y - Anchor->WalkableNormal.Y * TargetDistance, Query.Origin.Position.Z + TargetHeight};
+	Query.Excluded = std::span{Exclusions}.first(Count);
+	Query.Providers = World.GetQueryProviders();
 	AnchorKey = Anchor->Key;
 	return true;
 }
 
 bool FSpatialNativePerformance::RunQueryWave(FSpatialPerformanceSamples& Samples)
 {
-	UNexusSpatialWorldSubsystem& Host = *World.GetHost();
+	const auto Client = World.GetClientSession();
 	std::array<FQuerySample, PairsPerWave * 2> Requests;
 	const int32 FirstTick = Samples.Ticks;
 	const std::size_t Attempts = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
@@ -63,12 +65,11 @@ bool FSpatialNativePerformance::RunQueryWave(FSpatialPerformanceSamples& Samples
 		constexpr std::uint64_t CoverDefinition = 701;
 		constexpr std::uint64_t FiringDefinition = 702;
 		FQuerySample& Row = Requests[Index];
-		++Query.Sequence;
 		Query.Definition.Id = bFiring ? FiringDefinition : CoverDefinition;
 		Query.Definition.Kind = bFiring ? ESpatialQueryKind::FindFiringPosition : ESpatialQueryKind::FindCover;
 		Row.Pose = bFiring ? ESpatialQueryPose::PeekOver : ESpatialQueryPose::Crouch;
 		Row.Started = FPlatformTime::Cycles64();
-		if (Host.SubmitQuery(Query, Row.Ticket) != ESpatialStatus::Pending)
+		if (Client->TrySubmitQuery(WallTile, Query, Row.Ticket).Status != ESpatialClientStatus::Queued)
 		{
 			return false;
 		}
@@ -86,29 +87,31 @@ bool FSpatialNativePerformance::RunQueryWave(FSpatialPerformanceSamples& Samples
 		}
 		for (FQuerySample& Row : Requests)
 		{
-			if (!Row.Ticket.Ticket.IsValid())
+			if (Row.Ticket.Generation == 0)
 			{
 				continue;
 			}
-			FSpatialQueryResult Result;
-			const ESpatialStatus Status = Host.PollQuery(Row.Ticket, Result);
-			if (Status == ESpatialStatus::Pending)
+			static_cast<void>(Client->TryReadQuery(Row.Ticket));
+			FSpatialClientArtifactLease Artifact;
+			if (Client->AcquireOwnedResult(Row.Ticket, Artifact).Status != ESpatialClientStatus::Ready)
 			{
 				continue;
 			}
-			if (Status != ESpatialStatus::Ready || Result.Revision != WallRevision || Result.Count != 1
+			FSpatialQueryArtifactView Result;
+			if (!Artifact->GetQueryView(Result) || Result.Revision != WallRevision || Result.Rows.size() != 1
 				|| Result.Rows[0].Key.Point != AnchorKey || Result.Rows[0].Pose != Row.Pose)
 			{
 				return false;
 			}
 			Samples.RecordResponse(Row.Started, FirstTick);
-			Samples.Results += Result.Count;
+			Samples.Results += Result.Rows.size();
 			Samples.Candidates += Result.Stats.Generated;
+			static_cast<void>(Client->RequestReleaseQuery(Row.Ticket));
 			Row.Ticket = {};
 			--Pending;
 		}
 	}
-	return Pending == 0;
+	return Pending == 0 && !Samples.bFailed;
 }
 
 bool FSpatialNativePerformance::MeasureQueries()
@@ -129,7 +132,7 @@ bool FSpatialNativePerformance::MeasureQueries()
 		}
 	}
 	Samples.Log(TEXT("queries"));
-	return Samples.Results == MeasuredPairs * 2 && Samples.Query.Admissions == MeasuredPairs * 2
+	return !Samples.bFailed && Samples.Results == MeasuredPairs * 2 && Samples.Query.Admissions == MeasuredPairs * 2
 		&& Samples.AdmissionBacklogTicks > 0 && Samples.Query.NavigationMembers > Samples.Query.NavigationSearches
 		&& Samples.Query.RaysDispatched > 0 && Samples.AllocationAttempts == 0 && Samples.IngressAllocationAttempts == 0;
 }

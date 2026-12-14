@@ -16,6 +16,7 @@ class FAttentionPrepared
 public:
 	FAttentionPrepared() noexcept = default;
 	[[nodiscard]] bool Prepare(const FAttentionProfile& InProfile) noexcept;
+	[[nodiscard]] std::size_t GetPreparedStorageBytes() const noexcept;
 
 	FAttentionPrepared(const FAttentionPrepared&) = delete;
 	FAttentionPrepared& operator=(const FAttentionPrepared&) = delete;
@@ -32,11 +33,10 @@ private:
 	[[nodiscard]] static bool IsValidCategory(const FAttentionCategory& Category) noexcept;
 	[[nodiscard]] static bool IsValidCurve(const FAttentionCurve& Curve, bool bIsNonnegativeInput) noexcept;
 	[[nodiscard]] static bool IsValidLatency(const FAttentionLatency& Latency) noexcept;
-	[[nodiscard]] static bool IsCategoryBefore(
-		const FAttentionCategory& Left, const FAttentionCategory& Right) noexcept;
+	[[nodiscard]] static bool IsCategoryBefore(const FAttentionCategory& Left, const FAttentionCategory& Right) noexcept;
 	[[nodiscard]] static bool IsCategoryBeforeId(const FAttentionCategory& Left, FAttentionCategoryId Id) noexcept;
 
 	RuntimeSupport::FBuffer<FAttentionCategory> Categories;
 	FAttentionProfile Profile;
 };
-}
+} // namespace Nexus::Attention

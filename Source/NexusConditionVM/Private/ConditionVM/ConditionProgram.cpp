@@ -8,6 +8,7 @@
 #include "ConditionVM/Bytecode/ConditionStackVerifier.h"
 #include "ConditionVM/Scalar/ConditionInterpreter.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace Nexus::ConditionVM
@@ -15,13 +16,9 @@ namespace Nexus::ConditionVM
 FConditionProgram::FConditionProgram() = default;
 FConditionProgram::~FConditionProgram() = default;
 
-FConditionPrepareDiagnostic FConditionProgram::Prepare(
-	const FConditionProgramDefinition& Definition, const FConditionLayoutBindings& Bindings)
+FConditionPrepareDiagnostic FConditionProgram::MeasurePreparation(
+	const FConditionProgramDefinition& Definition, FConditionPreparation& OutPreparation) noexcept
 {
-	if (bIsPrepared)
-	{
-		return {EConditionPrepareError::AlreadyPrepared};
-	}
 	if (Definition.Version != FConditionAbi::Version)
 	{
 		return {EConditionPrepareError::UnsupportedVersion, FConditionAbi::InvalidByteOffset, EConditionOpcode::Invalid,
@@ -41,8 +38,30 @@ FConditionPrepareDiagnostic FConditionProgram::Prepare(
 			0, FConditionAbi::MaxBytecodeBytes};
 	}
 
-	std::vector<FConditionInstruction> Pending;
-	FConditionPrepareDiagnostic Diagnostic = FConditionDecoder::Decode(Definition.Bytes, Pending);
+	const std::size_t Capacity = std::min<std::size_t>(Definition.Bytes.size(), FConditionAbi::MaxInstructions);
+	OutPreparation = {sizeof(FConditionProgram) + Capacity * sizeof(FConditionInstruction), 1};
+	return {};
+}
+
+FConditionPrepareDiagnostic FConditionProgram::Prepare(
+	const FConditionProgramDefinition& Definition, const FConditionLayoutBindings& Bindings) noexcept
+{
+	if (bIsPrepared)
+	{
+		return {EConditionPrepareError::AlreadyPrepared};
+	}
+	FConditionPreparation Preparation;
+	FConditionPrepareDiagnostic Diagnostic = MeasurePreparation(Definition, Preparation);
+	if (Diagnostic.Error != EConditionPrepareError::None)
+	{
+		return Diagnostic;
+	}
+	RuntimeSupport::FBuffer<FConditionInstruction> Pending;
+	if (!Pending.TryReserve(std::min<std::size_t>(Definition.Bytes.size(), FConditionAbi::MaxInstructions)))
+	{
+		return {EConditionPrepareError::AllocationFailure};
+	}
+	Diagnostic = FConditionDecoder::Decode(Definition.Bytes, Pending);
 	if (Diagnostic.Error != EConditionPrepareError::None)
 	{
 		return Diagnostic;

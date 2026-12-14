@@ -11,20 +11,25 @@ class FReservationStorage;
 struct FReservationConfig;
 struct FReservationResourceDefinition;
 struct FReservationStorageSizes;
+struct FReservationPreparation;
 
 class FReservationProvisioner
 {
 public:
+	[[nodiscard]] static EReservationStatus Measure(const FReservationConfig& Config,
+													std::span<const FReservationResourceDefinition> Definitions,
+													FReservationPreparation& Out) noexcept;
+	// Config and Definitions must have passed Measure before allocating the candidate storage.
 	[[nodiscard]] static EReservationStatus Prepare(const FReservationConfig& Config,
-		std::span<const FReservationResourceDefinition> Definitions, FReservationStorage& OutStorage);
+													std::span<const FReservationResourceDefinition> Definitions,
+													FReservationStorage& OutStorage) noexcept;
 
 private:
 	[[nodiscard]] static EReservationStatus CountSlots(const FReservationConfig& Config,
-		std::span<const FReservationResourceDefinition> Definitions, FReservationSlotIndex& OutTotal) noexcept;
-	[[nodiscard]] static bool ComputeSizes(const FReservationConfig& Config, std::size_t Resources,
-		FReservationSlotIndex StableSlots, FReservationStorageSizes& OutSizes) noexcept;
-	[[nodiscard]] static bool FitsStorage(const FReservationStorageSizes& Sizes) noexcept;
-	[[nodiscard]] static bool ReserveBytes(std::size_t Count, std::size_t ItemSize, std::size_t& Budget) noexcept;
-	static void ProvisionWorkers(FReservationStorage& Storage, const FReservationStorageSizes& Sizes);
+													   std::span<const FReservationResourceDefinition> Definitions,
+													   FReservationSlotIndex& OutTotal) noexcept;
+	[[nodiscard]] static bool ComputeSizes(const FReservationConfig& Config, std::size_t Resources, FReservationSlotIndex StableSlots,
+										   FReservationStorageSizes& OutSizes) noexcept;
+	static void ProvisionWorkers(FReservationStorage& Storage, const FReservationStorageSizes& Sizes) noexcept;
 };
-}
+} // namespace Nexus::Reservations

@@ -1,4 +1,4 @@
-#include "UtilityWorldFixture.h"
+#include "UtilityManualFixture.h"
 
 #include "Utility/NexusUtilityProfile.h"
 #include "NexusRuntimeSupport/FallibleAllocation.h"
@@ -61,7 +61,7 @@ UNexusUtilityProfile& FUtilityLiveWorkload::MakeProfile()
 bool FUtilityLiveWorkload::Run(FAutomationTestBase& Test, int32 FarCount)
 {
 	UNexusUtilityProfile& Profile = MakeProfile();
-	FUtilityWorldFixture World;
+	FUtilityManualFixture World;
 	if (Profile.RecookAuthoring() || !World.Start())
 	{
 		Test.AddError(TEXT("Unable to start the cooked Utility workload"));
@@ -71,7 +71,7 @@ bool FUtilityLiveWorkload::Run(FAutomationTestBase& Test, int32 FarCount)
 	constexpr int32 ValueSteps = 17;
 	for (int32 Index = 0; Index < AgentCount; ++Index)
 	{
-		UNexusUtilityAgentComponent* Agent = World.Spawn(Profile, Index >= NearCount);
+		FUtilityManualAgent* Agent = World.Spawn(Profile, Index >= NearCount);
 		if (!Agent)
 		{
 			Test.AddError(TEXT("Unable to spawn Utility workload agent"));
@@ -89,9 +89,7 @@ bool FUtilityLiveWorkload::Run(FAutomationTestBase& Test, int32 FarCount)
 			return false;
 		}
 	}
-	World.Host().SetMeasureDecisionTime(true);
 	World.Step(Warmup);
-	std::array<std::uint64_t, Samples> Evaluator;
 	std::array<std::uint64_t, Samples> Decision;
 	std::uint64_t Evaluations = 0;
 	std::uint64_t CandidateRows = 0;
@@ -100,27 +98,27 @@ bool FUtilityLiveWorkload::Run(FAutomationTestBase& Test, int32 FarCount)
 	const std::size_t Before = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
 	for (int32 Index = 0; Index < Samples; ++Index)
 	{
+		const uint64 Start = FPlatformTime::Cycles64();
 		World.Step();
-		const FUtilityHostFrame Frame = World.Host().GetUtilityFrame();
-		Evaluator[Index] = Frame.EvaluatorCycles;
-		Decision[Index] = Frame.DecisionCycles;
+		Decision[Index] = FPlatformTime::Cycles64() - Start;
+		const AIRuntime::FUtilityServiceFrame Frame = World.Host().GetUtilityFrame();
 		Evaluations += Frame.Evaluated;
 		CandidateRows += Frame.Candidates;
 		Deferrals += Frame.Deferred;
-		CadenceWaits += Frame.Waits;
+		CadenceWaits += Frame.Waiting;
 	}
 	const std::size_t Allocations = RuntimeSupport::FFallibleAllocation::AllocationAttempts() - Before;
-	const bool bCadence = Evaluations == NearCount * (Samples / UNexusUtilityWorldSubsystem::NearPeriod)
-		+ FarCount * (Samples / UNexusUtilityWorldSubsystem::FarPeriod);
+	const bool bCadence = Evaluations == NearCount * (Samples / FUtilityManualFixture::NearPeriod)
+		+ FarCount * (Samples / FUtilityManualFixture::FarPeriod);
 	Test.TestTrue(TEXT("Own-body workload uses expected near and far cadence"), bCadence);
 	Test.TestEqual(TEXT("Warmed Utility world performs no fallible allocation"), Allocations, std::size_t{0});
 	Test.AddInfo(FString::Printf(TEXT("UtilityWorld near=%d far=%d near_hz=7 far_hz=1 options=%d considerations=%d "
 		"warmup=%d samples=%d evaluations=%llu candidates=%llu deferrals=%llu waits=%llu runtime_alloc=%llu "
-		"evaluator_p50/p95/p99_us=%s decision_p50/p95/p99_us=%s"), NearCount, FarCount, Options,
+		"whole_manual_update_p50/p95/p99_us=%s"), NearCount, FarCount, Options,
 		Considerations, Warmup, Samples, static_cast<unsigned long long>(Evaluations),
 		static_cast<unsigned long long>(CandidateRows), static_cast<unsigned long long>(Deferrals),
 		static_cast<unsigned long long>(CadenceWaits), static_cast<unsigned long long>(Allocations),
-		*Percentiles(Evaluator), *Percentiles(Decision)));
+		*Percentiles(Decision)));
 	return bCadence && Allocations == 0;
 }
 

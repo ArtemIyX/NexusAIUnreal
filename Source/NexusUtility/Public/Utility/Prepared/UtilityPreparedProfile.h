@@ -20,6 +20,7 @@ public:
 	~FUtilityPreparedProfile();
 	FUtilityPreparedProfile(FUtilityPreparedProfile&& Other) noexcept;
 	FUtilityPreparedProfile& operator=(FUtilityPreparedProfile&& Other) noexcept;
+	[[nodiscard]] std::size_t GetPreparedStorageBytes() const noexcept;
 
 	// Copies the static configuration and curves. Live values, eligibility, cooldowns and timing are supplied at evaluation.
 	// FUtilityPreparationLimits bounds work and candidate storage before allocation.

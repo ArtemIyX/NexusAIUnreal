@@ -11,6 +11,8 @@ class FSpatialNativeOverwatchFixture
 {
 public:
 	[[nodiscard]] static ESpatialStatus BuildTerrain(const FSpatialRevision& Revision, FSpatialTerrainLease& Out);
+	static constexpr FSpatialTerrainGrid Grid{-5.5, 0.5, 1.0, 3.0, 3, 1};
+	static constexpr std::array<FSpatialTerrainSample, 3> Heights{{{0.36, true}, {0.6, true}, {0.36, true}}};
 	static constexpr FSpatialPoint Origin{-1.0, 1.0, 0.0};
 	static constexpr FSpatialPoint RidgeCandidate{-3.0, 1.0, 0.36};
 	static constexpr std::array<FSpatialObservationSample, 3> Samples{{

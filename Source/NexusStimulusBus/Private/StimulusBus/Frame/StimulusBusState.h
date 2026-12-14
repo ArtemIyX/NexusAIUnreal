@@ -20,6 +20,7 @@ struct FAmbientReplacement;
 class FStimulusBusState
 {
 public:
+	[[nodiscard]] std::uint64_t GetPreparedStorageBytes() const noexcept;
 	[[nodiscard]] static bool IsConfigValid(
 		const FStimulusBusConfig& Config, std::span<const FStimulusCategory> Categories) noexcept;
 	[[nodiscard]] EStimulusStatus Prepare(

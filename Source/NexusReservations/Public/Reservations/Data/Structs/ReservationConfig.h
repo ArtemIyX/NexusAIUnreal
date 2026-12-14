@@ -3,6 +3,7 @@
 #include "Reservations/ReservationLimits.h"
 #include "Reservations/Data/Enums/ReservationMode.h"
 #include "Reservations/Data/Enums/ReservationOwnerLookup.h"
+#include <cstddef>
 
 namespace Nexus::Reservations
 {
@@ -22,5 +23,7 @@ struct FReservationConfig
 	std::uint32_t ExpiryWheelSize = FReservationLimits::DefaultExpiryWheelSize;
 	// Explicit SIMD modes require CPU and OS support. Oversized owner lists still use the scan.
 	EReservationOwnerLookup OwnerLookup = EReservationOwnerLookup::Auto;
+	// Bounds retained payload; transient preparation scratch is separately reported by MeasurePreparation.
+	std::size_t MaxReservedBytes = 64 * 1024 * 1024;
 };
-}
+} // namespace Nexus::Reservations

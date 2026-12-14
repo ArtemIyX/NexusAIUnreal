@@ -10,6 +10,7 @@ namespace Nexus::Foliage
 class FGridTransmittanceState
 {
 public:
+	[[nodiscard]] static bool Measure(const FGridTransmittanceConfig& Settings, FGridTransmittanceCapacity& Out) noexcept;
 	[[nodiscard]] bool Resize(const FGridTransmittanceConfig& Settings) noexcept;
 	[[nodiscard]] std::size_t Find(FFoliageSequence Ticket) const noexcept;
 	[[nodiscard]] bool CanRetain(const FFoliageSnapshot& NewSnapshot, std::size_t& Revisions) const noexcept;

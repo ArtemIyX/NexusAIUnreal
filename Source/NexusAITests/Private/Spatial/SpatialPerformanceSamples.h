@@ -2,7 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_RECAST
 #include "Spatial/SpatialQueryServiceStats.h"
-#include "Spatial/SpatialWorldAutomationTiming.h"
+#include "AIRuntime/RuntimeSpatial.h"
 #include "Containers/Array.h"
 
 namespace Nexus::Spatial::Tests
@@ -24,7 +24,14 @@ public:
 	TArray<double> Response;
 	TArray<double> CoverSlices;
 	TArray<double> Operations;
-	FSpatialWorldAutomationTiming Timing;
+	struct FTiming
+	{
+		std::uint64_t AICycles = 0;
+		std::uint64_t CoverBegins = 0;
+		std::uint64_t CoverAdvances = 0;
+	};
+	FTiming Timing;
+	bool bFailed = false;
 	FSpatialQueryServiceStats Query;
 	std::size_t AllocationAttempts = 0;
 	std::size_t IngressAllocationAttempts = 0;

@@ -23,7 +23,7 @@ ESpatialStatus ANexusSpatialQueryPreview::PrepareContext(const FTransform& Trans
 	{
 		return ESpatialStatus::InvalidInput;
 	}
-	Context.Origin = Origin;
+	Context.Origin.Position = Origin;
 	if (Mode == ESpatialPreviewMode::Overwatch)
 	{
 		return PrepareOverwatchContext(Transform);

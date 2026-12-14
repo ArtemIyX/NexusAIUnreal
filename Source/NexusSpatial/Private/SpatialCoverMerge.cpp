@@ -1,4 +1,4 @@
-#include "Spatial/SpatialCoverGenerator.h"
+#include "Spatial/SpatialCoverWork.h"
 #include "SpatialTrace.h"
 #include <algorithm>
 #include <bit>
@@ -22,7 +22,7 @@ public:
 	}
 };
 
-void FSpatialCoverGenerator::MergeDuplicates() noexcept
+void FSpatialCoverWork::MergeDuplicates() noexcept
 {
 	NEXUS_SPATIAL_SCOPE(NexusSpatial_CoverMerge);
 	const std::size_t Count = Candidate->PointCount;
@@ -39,7 +39,7 @@ void FSpatialCoverGenerator::MergeDuplicates() noexcept
 	std::sort(Points.begin(), Points.begin() + Candidate->PointCount, &FSpatialCoverOrder::KeyBefore);
 }
 
-bool FSpatialCoverGenerator::IsDuplicate(const FSpatialCoverPoint& Point) const noexcept
+bool FSpatialCoverWork::IsDuplicate(const FSpatialCoverPoint& Point) const noexcept
 {
 	constexpr double SimilarNormal = 0.95;
 	for (const FSpatialCoverPoint& Earlier : Candidate->GetPoints())

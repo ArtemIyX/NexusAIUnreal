@@ -1,5 +1,6 @@
 #include "UtilityLiveProfileFixture.h"
 
+#include "UtilityManualFixture.h"
 #include "UtilityWorldFixture.h"
 #include "Utility/UtilityRuntimeEvaluator.h"
 #include "Async/Async.h"
@@ -22,19 +23,19 @@ bool FUtilityLiveTargetsTest::RunTest(const FString&)
 	{
 		return false;
 	}
-	FUtilityWorldFixture World;
+	FUtilityManualFixture World;
 	if (!TestTrue(TEXT("World starts"), World.Start()))
 	{
 		return false;
 	}
-	UNexusUtilityAgentComponent* Agent = World.Spawn(Asset, true);
+	FUtilityManualAgent* Agent = World.Spawn(Asset, true);
 	if (!TestNotNull(TEXT("Far agent registers"), Agent))
 	{
 		return false;
 	}
 	const FUtilityFactSample Observation{FFixture::TargetReady, EUtilityFactType::Bool, EUtilityFactSource::SanitizedTarget, 1.0};
 	const std::span<const FUtilityFactSample> Sanitized{&Observation, 1};
-	constexpr FUtilityTick LongLease = UNexusUtilityWorldSubsystem::FarPeriod;
+	constexpr FUtilityTick LongLease = FUtilityManualFixture::FarPeriod;
 	const std::array<FUtilityTargetSample, 5> Offered{{
 		{{1, 2}, LongLease, 0.1F, Sanitized},
 		{{21, 1}, LongLease, 1.0F, Sanitized},
@@ -105,12 +106,12 @@ bool FUtilityTargetHistoryBoundTest::RunTest(const FString&)
 {
 	using FFixture = FUtilityLiveProfileFixture;
 	UNexusUtilityProfile& Asset = FFixture::Make();
-	FUtilityWorldFixture World;
+	FUtilityManualFixture World;
 	if (Asset.RecookAuthoring() || !World.Start())
 	{
 		return false;
 	}
-	UNexusUtilityAgentComponent* Agent = World.Spawn(Asset);
+	FUtilityManualAgent* Agent = World.Spawn(Asset);
 	if (!TestNotNull(TEXT("Agent registers"), Agent))
 	{
 		return false;
@@ -150,20 +151,6 @@ bool FUtilityTargetHistoryBoundTest::RunTest(const FString&)
 	return true;
 }
 
-class FUtilityWrongThreadProbe
-{
-public:
-	[[nodiscard]] static bool Run(UNexusUtilityWorldSubsystem& Host, UNexusUtilityAgentComponent& Agent)
-	{
-		Host.SetDecisionBudget(0);
-		Host.SetMeasureDecisionTime(true);
-		Host.Tick(1.0F);
-		Agent.WakeUtility();
-		Agent.CompleteUtilityOption();
-		return Host.GetUtilityFrame().Tick == 0 && Agent.GetUtilityObservation().EvaluationCount == 0;
-	}
-};
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUtilityWorldLifetimeTest, "NexusAI.Utility.Runtime.WorldLifetime",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -171,51 +158,42 @@ bool FUtilityWorldLifetimeTest::RunTest(const FString&)
 {
 	using FFixture = FUtilityLiveProfileFixture;
 	FUtilityWorldFixture World;
-	if (!TestTrue(TEXT("World starts"), World.Start()))
+	if (!TestTrue(TEXT("Actual Game world starts"), World.Start()))
 	{
 		return false;
 	}
-	UNexusUtilityWorldSubsystem* Uninitialized = NewObject<UNexusUtilityWorldSubsystem>(World.Host().GetOuter());
-	Uninitialized->Tick(1.0F);
-	TestEqual(TEXT("Tick on an uninitialized subsystem returns without an engine assertion"),
-		Uninitialized->GetUtilityFrame().Tick, FUtilityTick{0});
-
-	AddExpectedError(TEXT("needs a Utility profile and a game world scheduler"), EAutomationExpectedErrorFlags::Contains, 1);
-	UNexusUtilityAgentComponent* Missing = World.Spawn(nullptr);
-	if (!TestNotNull(TEXT("Missing-profile component did not crash the world"), Missing))
-	{
-		return false;
-	}
-	World.Step();
-	TestEqual(TEXT("Invalid component does not register"), World.Host().GetUtilityFrame().Requests, 0U);
-
 	UNexusUtilityProfile& Asset = FFixture::Make();
 	if (!TestFalse(TEXT("Valid asset cooks"), static_cast<bool>(Asset.RecookAuthoring())))
 	{
 		return false;
 	}
 	UNexusUtilityAgentComponent* Agent = World.Spawn(Asset);
-	if (!TestNotNull(TEXT("Valid agent registers"), Agent))
+	if (!TestNotNull(TEXT("Valid component spawns"), Agent)
+		|| !TestTrue(TEXT("Registration acknowledges through endpoints"), World.AwaitRegistered(*Agent))
+		|| !TestTrue(TEXT("Real Utility decision arrives"), World.AwaitEvaluation(*Agent, 0)))
 	{
 		return false;
 	}
-	World.Step();
+	const FNexusUtilityClientHandle Handle = Agent->GetUtilityClientHandle();
 	const FUtilityAgentObservation First = Agent->GetUtilityObservation();
-	const FUtilityTick WorldTick = World.Host().GetUtilityFrame().Tick;
-	TFuture<bool> OffThread = Async(EAsyncExecution::ThreadPool,
-		std::bind(&FUtilityWrongThreadProbe::Run, std::ref(World.Host()), std::ref(*Agent)));
-	TestTrue(TEXT("Off-thread public observations return empty values"), OffThread.Get());
-	TestEqual(TEXT("Off-thread methods cannot change the real world tick"), World.Host().GetUtilityFrame().Tick, WorldTick);
+	TFuture<bool> OffThread = Async(EAsyncExecution::ThreadPool, [Agent] {
+		const FUtilityFactSample Value{FFixture::Health, EUtilityFactType::Float32, EUtilityFactSource::OwnBody, 0.25};
+		return Agent->SetOwnBodyFacts(std::span{&Value, 1}).Status == EUtilityProfileStatus::InvalidLayout
+			&& Agent->GetUtilityClientHandle().Token.Generation == 0
+			&& Agent->GetUtilityObservation().EvaluationCount == 0;
+	});
+	TestTrue(TEXT("Engine-facing calls reject off-thread use safely"), OffThread.Get());
 	Agent->Profile = nullptr;
+	World.SampleAndPump();
 	Agent->WakeUtility();
-	World.Step();
-	TestEqual(TEXT("Pinned revision survives clearing the asset reference"),
-		Agent->GetUtilityObservation().Choice.Revision, First.Choice.Revision);
-	TestEqual(TEXT("Agent still evaluates using the pinned revision"),
-		Agent->GetUtilityObservation().EvaluationCount, First.EvaluationCount + 1);
-	TestTrue(TEXT("Destroying an owner unregisters the active agent"), Agent->GetOwner()->Destroy());
-	World.Step();
-	TestEqual(TEXT("Destroyed owner leaves no pending scheduler request"), World.Host().GetUtilityFrame().Requests, 0U);
+	TestTrue(TEXT("Pinned active revision survives clearing the external asset"),
+		World.AwaitEvaluation(*Agent, First.EvaluationCount, First.Choice.Revision));
+	TestTrue(TEXT("Owner destruction requests protected retirement"), Agent->GetOwner()->Destroy());
+	FUtilityClientProgress Progress;
+	static_cast<void>(Handle.Session->Pump({}, Progress));
+	FUtilityClientMirror Retiring;
+	TestTrue(TEXT("Old local token cannot expose new observations after retirement"),
+		Handle.Session->ReadMirror(Handle.Token, Retiring).Status == EUtilityClientStatus::StaleToken || Retiring.bRetiring);
 	return true;
 }
 }

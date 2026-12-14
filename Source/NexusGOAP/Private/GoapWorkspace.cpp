@@ -10,17 +10,52 @@
 
 namespace Nexus::GOAP
 {
-FGoapWorkspace::FGoapWorkspace(const std::size_t InNodeCapacity)
-	: Nodes(std::min(InNodeCapacity, FGoapLimits::MaxSupportedNodes))
-	, Open(Nodes.size())
-	, HashSlotCount(Nodes.empty() ? 0 : std::bit_ceil(2 * Nodes.size()))
-	, Visited(GetVisitedCapacity(Nodes.size(), HashSlotCount), NoNode)
+FGoapWorkspace::FGoapWorkspace() noexcept = default;
+FGoapWorkspace::FGoapWorkspace(std::size_t InNodeCapacity) noexcept
+{
+	static_cast<void>(Prepare((std::min)(InNodeCapacity, FGoapLimits::MaxSupportedNodes)));
+}
+FGoapWorkspace::~FGoapWorkspace() noexcept = default;
+
+EGoapPreparationStatus FGoapWorkspace::Prepare(std::size_t NodeCapacity, const FGoapPreparationLimits& Limits) noexcept
 {
 	static_assert((FGoapLimits::MaxSupportedDepth + 1) * FGoapLimits::MaxSupportedNodes <= NoNode);
 	static_assert(sizeof(FNode) <= 24);
+	FGoapPreparationCapacity Capacity;
+	const auto Status = MeasurePreparation(NodeCapacity, Limits, Capacity);
+	if (Status != EGoapPreparationStatus::Ready)
+	{
+		return Status;
+	}
+	const auto CandidateHashSlots = NodeCapacity == 0 ? 0 : std::bit_ceil(2 * NodeCapacity);
+	RuntimeSupport::FBuffer<FNode> CandidateNodes;
+	RuntimeSupport::FBuffer<FIndex> CandidateOpen;
+	RuntimeSupport::FBuffer<FIndex> CandidateVisited;
+	if (NodeCapacity != 0 && (!CandidateNodes.TryResize(NodeCapacity) || !CandidateOpen.TryResize(NodeCapacity) ||
+		!CandidateVisited.TryResize(GetVisitedCapacity(NodeCapacity, CandidateHashSlots))))
+	{
+		return EGoapPreparationStatus::AllocationFailure;
+	}
+	if (!CandidateVisited.empty())
+	{
+		std::fill(CandidateVisited.begin(), CandidateVisited.end(), NoNode);
+	}
+	Nodes.swap(CandidateNodes);
+	Open.swap(CandidateOpen);
+	Visited.swap(CandidateVisited);
+	HashSlotCount = CandidateHashSlots;
+	DenseStride = 0;
+	NodeCount = 0;
+	OpenCount = 0;
+	NextFifoIndex = 0;
+	bUsesFifo = false;
+	return EGoapPreparationStatus::Ready;
 }
-
-FGoapWorkspace::~FGoapWorkspace() = default;
+std::size_t FGoapWorkspace::GetStorageBytes() const noexcept
+{
+	return sizeof(FGoapWorkspace) + Nodes.capacity() * sizeof(FNode) +
+		Open.capacity() * sizeof(FIndex) + Visited.capacity() * sizeof(FIndex);
+}
 
 std::size_t FGoapWorkspace::GetVisitedCapacity(const std::size_t NodeCapacity, const std::size_t HashCapacity) noexcept
 {

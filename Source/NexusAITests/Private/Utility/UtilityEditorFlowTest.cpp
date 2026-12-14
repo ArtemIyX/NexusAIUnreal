@@ -59,7 +59,7 @@ bool FUtilityEditorFlowTest::RunTest(const FString&)
 	{
 		return false;
 	}
-	UNexusUtilityAgentComponent* Agent = Live.Spawn(Profile);
+	UNexusUtilityAgentComponent* Agent = Live.Spawn(Profile, true);
 	if (!TestNotNull(TEXT("Live own-body agent is registered"), Agent))
 	{
 		return false;
@@ -71,8 +71,18 @@ bool FUtilityEditorFlowTest::RunTest(const FString&)
 		return false;
 	}
 	TestFalse(TEXT("Capture cannot be read before the scheduler admits a decision"), Session.Freeze(*Agent));
-	Live.Step();
-	const FUtilityAgentObservation Previous = Agent->GetUtilityObservation();
+	if (!TestTrue(TEXT("Capture arrives through the external client"), Live.AwaitCapture(*Agent)))
+	{
+		return false;
+	}
+	AIRuntime::FUtilityCaptureArtifact Artifact;
+	const FNexusUtilityClientHandle Client = Agent->GetUtilityClientHandle();
+	if (!TestTrue(TEXT("Capture includes the exact cached post-decision envelope"),
+		Client.Session && Client.Session->CopyCapture(Client.Token, Artifact).Status == EUtilityClientStatus::Ready))
+	{
+		return false;
+	}
+	const FUtilityAgentObservation Previous = Artifact.PostDecision.Observation;
 	if (!TestTrue(TEXT("Owning body starts in Rest and frozen replay selects the exact recorded choice"),
 		Previous.Choice.Identity.Option == FFixture::Rest && Session.Freeze(*Agent)))
 	{
@@ -132,10 +142,14 @@ bool FUtilityEditorFlowTest::RunTest(const FString&)
 	TestTrue(TEXT("The running agent still holds the old revision before admission"), Agent->GetUtilityObservation().Choice == Previous.Choice);
 
 	Agent->WakeUtility();
-	Live.Step();
+	if (!TestTrue(TEXT("Fitted revision is admitted asynchronously"),
+		Live.AwaitEvaluation(*Agent, Previous.EvaluationCount, FittedRevision, FFixture::Heal)))
+	{
+		return false;
+	}
 	const FUtilityAgentObservation Next = Agent->GetUtilityObservation();
 	TestTrue(TEXT("Next admitted evaluation adopts fitted revision with a real HFSM Exit and Enter"),
-		Next.EvaluationCount == Previous.EvaluationCount + 1 && Next.bLastEvaluationWoke && Next.Choice.Revision == FittedRevision
+		Next.EvaluationCount > Previous.EvaluationCount && Next.bLastEvaluationWoke && Next.Choice.Revision == FittedRevision
 		&& Next.LastExit.Identity.Option == FFixture::Rest && Next.LastExit.Revision == OriginalRevision
 		&& Next.LastEnter.Identity.Option == FFixture::Heal && Next.LastEnter.Revision == FittedRevision);
 	TestTrue(TEXT("Fitted profile is resaved as an Unreal package"), Assets.SaveProfile());

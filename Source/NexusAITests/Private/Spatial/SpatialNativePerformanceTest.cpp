@@ -5,7 +5,7 @@
 #include "SpatialPerformanceSamples.h"
 #include "Spatial/NexusSpatialNavFactory.h"
 #include "Spatial/NexusSpatialPhysicsFactory.h"
-#include "Spatial/NexusSpatialWorldSubsystem.h"
+
 #include "NexusRuntimeSupport/FallibleAllocation.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
@@ -18,48 +18,41 @@
 
 namespace Nexus::Spatial::Tests
 {
+using namespace AIRuntime;
 bool FSpatialNativePerformance::Prepare()
 {
 	constexpr double LowWallHeight = 90.0;
-	if (!World.Start(LowWallHeight) || !World.FindWallTile(WallXY))
+	if (!World.Start(LowWallHeight) || !World.FindWallTile(WallXY) || !World.StartRuntime())
 	{
 		return false;
 	}
-	UNexusSpatialWorldSubsystem& Host = *World.GetHost();
-	WallRevision = {{1, World.GetTileId(WallXY)}, 1, 1, 1};
-	if (Host.RegisterTile(WallRevision.Key, WallTile) != ESpatialStatus::Ready
-		|| Host.RequestTile(WallTile, WallRevision) != ESpatialStatus::Pending)
+	const auto Client = World.GetClientSession();
+	if (!World.FindSourceRevision({1, World.GetTileId(WallXY)}, WallRevision)) { return false; }
+	if (!World.PublishSource(WallRevision)
+		|| Client->TryRegisterTile({WallRevision, World.GetCoverProviders()}, WallTile).Status != ESpatialClientStatus::Queued)
 	{
 		return false;
 	}
-	Host.EnableAutomationTiming(true);
 	FSpatialPerformanceSamples Warmup(TickLimit);
 	return WaitForCover(Warmup, WallTile, WallRevision, WallCover) && PrepareQueries() && RunQueryWave(Warmup);
 }
 
-bool FSpatialNativePerformance::WaitForCover(FSpatialPerformanceSamples& Samples, const FSpatialTileHandle& Tile,
-	const FSpatialRevision& Revision, FSpatialCoverLease& Out)
+bool FSpatialNativePerformance::WaitForCover(FSpatialPerformanceSamples& Samples, const FSpatialClientTileToken& Tile,
+	const FSpatialRevision& Revision, FSpatialClientArtifactLease& Out)
 {
-	UNexusSpatialWorldSubsystem& Host = *World.GetHost();
+	const auto Client = World.GetClientSession();
 	for (int32 Tick = 0; Tick < TickLimit; ++Tick)
 	{
 		Samples.Step(World);
-		FSpatialTileObservation Observation;
-		if (Host.ObserveTile(Tile, Observation) != ESpatialStatus::Ready)
+		FSpatialClientArtifactLease Artifact;
+		FSpatialCoverArtifactView View;
+		if (Client->AcquireOwnedPublication(Tile, ESpatialPublication::Cover, Artifact).Status == ESpatialClientStatus::Ready
+			&& Artifact->GetCoverView(View) && View.Revision == Revision)
 		{
-			return false;
+			Out = std::move(Artifact);
+			return !Samples.bFailed;
 		}
-		if (Observation.Status == ESpatialStatus::Pending)
-		{
-			continue;
-		}
-		if ((Observation.Status != ESpatialStatus::Ready && Observation.Status != ESpatialStatus::Empty)
-			|| !Observation.Active || Observation.Active->GetRevision() != Revision)
-		{
-			return false;
-		}
-		Out = MoveTemp(Observation.Active);
-		return true;
+		static_cast<void>(Client->TryReadPublication(Tile, ESpatialPublication::Cover));
 	}
 	return false;
 }
@@ -70,27 +63,30 @@ bool FSpatialNativePerformance::MeasureCover()
 	TRACE_BOOKMARK(TEXT("NexusSpatial performance: cover start"));
 #endif
 	FSpatialPerformanceSamples Samples(CoverRebuilds * TickLimit);
-	UNexusSpatialWorldSubsystem& Host = *World.GetHost();
+	const auto Client = World.GetClientSession();
 	for (int32 Rebuild = 0; Rebuild < CoverRebuilds; ++Rebuild)
 	{
-		const std::uint64_t Before = Samples.Timing.CoverPrepareCycles + Samples.Timing.CoverBeginCycles + Samples.Timing.CoverAdvanceCycles;
+		const std::uint64_t Before = Samples.Timing.AICycles;
+		++WallRevision.Collision;
+		if (!World.PublishSource(WallRevision)) { return false; }
 		const std::size_t Attempts = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
 		const int32 FirstTick = Samples.Ticks;
 		const std::uint64_t Started = FPlatformTime::Cycles64();
-		++WallRevision.Collision;
-		const ESpatialStatus Requested = Host.RequestTile(WallTile, WallRevision);
+		const auto Requested = Client->TryRequestRevision(WallTile, WallRevision, World.GetCoverProviders());
 		Samples.IngressAllocationAttempts += RuntimeSupport::FFallibleAllocation::AllocationAttempts() - Attempts;
-		if (Requested != ESpatialStatus::Pending || !WaitForCover(Samples, WallTile, WallRevision, WallCover))
+		if (Requested.Status != ESpatialClientStatus::Queued || !WaitForCover(Samples, WallTile, WallRevision, WallCover))
 		{
 			return false;
 		}
 		Samples.RecordResponse(Started, FirstTick);
 		Samples.RecordCoverSlices(Before);
-		Samples.TilePoints += WallCover->GetPoints().size();
+		FSpatialCoverArtifactView Cover;
+		if (!WallCover->GetCoverView(Cover)) { return false; }
+		Samples.TilePoints += Cover.Points.size();
 		Samples.TileBytes += WallCover->GetBytes().size();
 	}
 	Samples.Log(TEXT("cover"));
-	return Samples.Timing.CoverBegins == CoverRebuilds && Samples.TilePoints >= CoverRebuilds;
+	return !Samples.bFailed && Samples.Timing.CoverBegins == CoverRebuilds && Samples.TilePoints >= CoverRebuilds;
 }
 
 
@@ -100,8 +96,8 @@ bool FSpatialNativePerformance::MeasureBurst()
 	TRACE_BOOKMARK(TEXT("NexusSpatial performance: tile burst start"));
 #endif
 	FSpatialPerformanceSamples Samples(TickLimit);
-	UNexusSpatialWorldSubsystem& Host = *World.GetHost();
-	std::array<FSpatialTileHandle, BurstTiles> Tiles;
+	const auto Client = World.GetClientSession();
+	std::array<FSpatialClientTileToken, BurstTiles> Tiles;
 	std::array<FSpatialRevision, BurstTiles> Revisions;
 	Tiles[0] = WallTile;
 	Revisions[0] = WallRevision;
@@ -116,8 +112,9 @@ bool FSpatialNativePerformance::MeasureBurst()
 			if (Key != 0 && Key != WallRevision.Key.Tile)
 			{
 				FSpatialRevision& Revision = Revisions[Found];
-				Revision = {{WallRevision.Key.World, Key}, 1, 1, 1};
-				if (Host.RegisterTile(Revision.Key, Tiles[Found]) == ESpatialStatus::Ready)
+				if (!World.FindSourceRevision({WallRevision.Key.World, Key}, Revision)) { return false; }
+				if (World.PublishSource(Revision)
+					&& Client->TryRegisterTile({Revision, World.GetCoverProviders()}, Tiles[Found]).Status == ESpatialClientStatus::Queued)
 				{
 					++Found;
 				}
@@ -129,14 +126,12 @@ bool FSpatialNativePerformance::MeasureBurst()
 		Test.AddInfo(FString::Printf(TEXT("Native tile burst found %llu of %d required tiles."), static_cast<uint64>(Found), BurstTiles));
 		return false;
 	}
+	if (!World.PublishSource(Revisions[0])) { return false; }
 	const std::size_t Attempts = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
 	const std::uint64_t Started = FPlatformTime::Cycles64();
-	for (std::size_t Index = 0; Index < Tiles.size(); ++Index)
+	if (Client->TryRequestRevision(Tiles.front(), Revisions.front(), World.GetCoverProviders()).Status != ESpatialClientStatus::Queued)
 	{
-		if (Host.RequestTile(Tiles[Index], Revisions[Index]) != ESpatialStatus::Pending)
-		{
-			return false;
-		}
+		return false;
 	}
 	Samples.IngressAllocationAttempts += RuntimeSupport::FFallibleAllocation::AllocationAttempts() - Attempts;
 	std::size_t Pending = Tiles.size();
@@ -150,34 +145,29 @@ bool FSpatialNativePerformance::MeasureBurst()
 			{
 				continue;
 			}
-			FSpatialTileObservation Seen;
-			if (Host.ObserveTile(Tiles[Index], Seen) != ESpatialStatus::Ready)
+			FSpatialClientArtifactLease Artifact;
+			FSpatialCoverArtifactView View;
+			if (Client->AcquireOwnedPublication(Tiles[Index], ESpatialPublication::Cover, Artifact).Status != ESpatialClientStatus::Ready
+				|| !Artifact->GetCoverView(View) || View.Revision != Revisions[Index])
 			{
-				return false;
-			}
-			if (Seen.Status == ESpatialStatus::Pending)
-			{
+				static_cast<void>(Client->TryReadPublication(Tiles[Index], ESpatialPublication::Cover));
 				continue;
 			}
-			if (!Seen.Active || Seen.Active->GetRevision() != Revisions[Index])
-			{
-				return false;
-			}
-			Samples.TileBytes += Seen.Active->GetBytes().size();
-			Samples.TilePoints += Seen.Active->GetPoints().size();
+			Samples.TileBytes += Artifact->GetBytes().size();
+			Samples.TilePoints += View.Points.size();
 			Samples.RecordResponse(Started, 0);
 			Finished[Index] = true;
 			--Pending;
 			if (Index == 0)
 			{
-				WallCover = MoveTemp(Seen.Active);
+				WallCover = std::move(Artifact);
 				WallRevision = Revisions[Index];
 			}
 		}
 	}
 	Samples.RecordCoverSlices(0);
 	Samples.Log(TEXT("tile_burst"));
-	return Pending == 0 && Samples.Timing.CoverBegins == BurstTiles;
+	return !Samples.bFailed && Pending == 0 && Samples.Timing.CoverBegins == BurstTiles;
 }
 
 bool FSpatialNativePerformance::MeasureRetire()
@@ -185,44 +175,64 @@ bool FSpatialNativePerformance::MeasureRetire()
 #if defined(NEXUSSPATIAL_INSIGHTS) && NEXUSSPATIAL_INSIGHTS
 	TRACE_BOOKMARK(TEXT("NexusSpatial performance: retire start"));
 #endif
-	UNexusSpatialWorldSubsystem& Host = *World.GetHost();
+	const auto Client = World.GetClientSession();
 	FSpatialRevision Next = WallRevision;
 	++Next.Collision;
-	if (Host.RequestTile(WallTile, Next) != ESpatialStatus::Pending)
+	if (!World.PublishSource(Next)
+		|| Client->TryRequestRevision(WallTile, Next, World.GetCoverProviders()).Status != ESpatialClientStatus::Queued)
 	{
 		return false;
 	}
-	World.Step(3);
-
 	FSpatialPerformanceSamples Samples(TickLimit);
-	const std::size_t Attempts = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
-	const std::uint64_t Started = FPlatformTime::Cycles64();
-	const ESpatialStatus Retired = Host.RetireTile(WallTile);
-	Samples.RecordOperation(Started);
-	Samples.IngressAllocationAttempts += RuntimeSupport::FFallibleAllocation::AllocationAttempts() - Attempts;
-	FSpatialTileHandle Reopened;
-	FSpatialTileObservation Untouched;
-	Untouched.Active = WallCover;
-	if (Retired != ESpatialStatus::Pending
-		|| Host.RegisterTile(WallRevision.Key, Reopened) != ESpatialStatus::Capacity
-		|| Host.ObserveTile(WallTile, Untouched) != ESpatialStatus::StaleRevision
-		|| Untouched.Active.get() != WallCover.get() || WallCover->GetRevision() != WallRevision)
-	{
-		return false;
-	}
+	bool bBusy = false;
 	for (int32 Tick = 0; Tick < TickLimit; ++Tick)
 	{
 		Samples.Step(World);
-		const ESpatialStatus Registered = Host.RegisterTile(WallRevision.Key, Reopened);
-		if (Registered == ESpatialStatus::Ready)
+		FSpatialClientTileMirror Mirror;
+		if (Client->ReadTileMirror(WallTile, Mirror).Status == ESpatialClientStatus::Ready && Mirror.Observation.bCoverBusy)
+		{
+			bBusy = true;
+			break;
+		}
+	}
+	if (!bBusy) { return false; }
+	const auto Attempts = RuntimeSupport::FFallibleAllocation::AllocationAttempts();
+	const auto Started = FPlatformTime::Cycles64();
+	const auto Retired = Client->RequestRetireTile(WallTile);
+	Samples.RecordOperation(Started);
+	Samples.IngressAllocationAttempts += RuntimeSupport::FFallibleAllocation::AllocationAttempts() - Attempts;
+	FSpatialClientArtifactLease Untouched = WallCover;
+	FSpatialCoverArtifactView Retained;
+	if (Retired.Status != ESpatialClientStatus::Queued
+		|| Client->AcquireOwnedPublication(WallTile, ESpatialPublication::Cover, Untouched).Status != ESpatialClientStatus::StaleToken
+		|| Untouched.get() != WallCover.get() || !WallCover->GetCoverView(Retained) || Retained.Revision != WallRevision)
+	{
+		return false;
+	}
+	bool bDrained = false;
+	for (int32 Tick = 0; Tick < TickLimit; ++Tick)
+	{
+		Samples.Step(World);
+		FSpatialServiceDiagnostics Frame;
+		if (World.GetRuntimeHost()->ReadSpatialServiceDiagnostics(Frame) == ERuntimeStatus::Ready && Frame.Frame.Tiles == BurstTiles - 1)
+		{
+			bDrained = true;
+			break;
+		}
+	}
+	if (!bDrained) { return false; }
+	FSpatialClientTileToken Reopened;
+	if (Client->TryRegisterTile({Next, World.GetCoverProviders()}, Reopened).Status != ESpatialClientStatus::Queued) { return false; }
+	for (int32 Tick = 0; Tick < TickLimit; ++Tick)
+	{
+		Samples.Step(World);
+		FSpatialClientTileMirror Mirror;
+		if (Client->ReadTileMirror(Reopened, Mirror).Status == ESpatialClientStatus::Ready && Mirror.bRegistered)
 		{
 			Samples.RecordResponse(Started, 0);
 			Samples.Log(TEXT("retire"));
-			return Reopened.Generation != WallTile.Generation && Samples.Timing.CoverAdvances > 0;
-		}
-		if (Registered != ESpatialStatus::Capacity)
-		{
-			return false;
+			return !Samples.bFailed && Reopened.Generation != WallTile.Generation && Samples.Timing.CoverAdvances > 0
+				&& Samples.IngressAllocationAttempts == 0;
 		}
 	}
 	return false;

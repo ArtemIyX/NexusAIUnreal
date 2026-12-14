@@ -20,6 +20,9 @@ enum class EHtnValidationError : std::uint8_t
 	InvalidTaskKind,
 	InvalidTaskIndex,
 	RecursiveCompound,
-	DepthExceeded
+	DepthExceeded,
+	InvalidConfiguration,
+	CapacityExceeded,
+	AllocationFailure
 };
-}
+} // namespace Nexus::HTN

@@ -1,11 +1,13 @@
 #include "Hfsm/HfsmProgram.h"
 
 #include "Data/Structs/HfsmStateLookup.h"
+#include <algorithm>
 
 namespace Nexus::HFSM
 {
 FHfsmDiagnostic FHfsmProgram::BuildHierarchy(
-	const std::span<const FHfsmState> States, std::vector<FHfsmStateLookup>& Lookup, FHfsmStateId& Root)
+	std::span<const FHfsmState> States, std::span<FHfsmStateLookup> Lookup,
+	std::span<FHfsmStateId> SeenFrom, FHfsmStateId& Root) noexcept
 {
 	for (FHfsmStateId StateId = 0; StateId < States.size(); ++StateId)
 	{
@@ -21,7 +23,7 @@ FHfsmDiagnostic FHfsmProgram::BuildHierarchy(
 		}
 	}
 
-	std::vector<FHfsmStateId> SeenFrom(States.size(), FHfsmLimits::InvalidId);
+	std::fill(SeenFrom.begin(), SeenFrom.end(), FHfsmLimits::InvalidId);
 	for (FHfsmStateId StateId = 0; StateId < States.size(); ++StateId)
 	{
 		FHfsmStateId Node = StateId;
@@ -80,7 +82,7 @@ FHfsmDiagnostic FHfsmProgram::BuildHierarchy(
 }
 
 void FHfsmProgram::BuildPathTransitionFlags(
-	const std::span<const FHfsmState> States, std::vector<FHfsmStateLookup>& Lookup)
+	std::span<const FHfsmState> States, std::span<FHfsmStateLookup> Lookup) noexcept
 {
 	for (FHfsmStateId StateId = 0; StateId < States.size(); ++StateId)
 	{

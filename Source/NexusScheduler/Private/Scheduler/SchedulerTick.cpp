@@ -17,10 +17,6 @@ FSchedulerTickResult FScheduler::PlanTick(const FSchedulerTickInput& Input, cons
 	{
 		return {ESchedulerStatus::Uninitialized};
 	}
-	if (!TickScratch)
-	{
-		TickScratch = std::make_unique<FSchedulerTickPlan>();
-	}
 	FSchedulerTickPlan& Plan = *TickScratch;
 	Plan.Reset();
 	const ESchedulerStatus Status = ValidateTick(Input, Output, Plan);

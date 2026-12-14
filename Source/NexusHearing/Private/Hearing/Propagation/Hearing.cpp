@@ -15,11 +15,11 @@ namespace Nexus::Hearing
 FHearing::FHearing() noexcept = default;
 FHearing::~FHearing() = default;
 
-EHearingStatus FHearing::Initialize(
-	const FHearingConfig& Config, const std::span<const FHearingCategory> Categories) noexcept
+EHearingStatus FHearing::Initialize(const FHearingConfig& Config, const std::span<const FHearingCategory> Categories) noexcept
 {
-	if (Generation == (std::numeric_limits<FHearingGeneration>::max)()
-		|| !FHearingPrepared::IsValidConfig(Config, Categories.size()))
+	FHearingPreparation Measurement;
+	if (Generation == (std::numeric_limits<FHearingGeneration>::max)() ||
+		MeasurePreparation(Config, Categories, Measurement) != EHearingStatus::Ok)
 	{
 		return EHearingStatus::InvalidConfig;
 	}
@@ -37,6 +37,45 @@ EHearingStatus FHearing::Initialize(
 	++Generation;
 	NEXUS_CHECKF(Generation != 0, "A prepared hearing state must have a valid generation");
 	return EHearingStatus::Ok;
+}
+
+EHearingStatus FHearing::MeasurePreparation(const FHearingConfig& Config, std::span<const FHearingCategory> Categories,
+											FHearingPreparation& Out) noexcept
+{
+	if (!FHearingPrepared::IsValidConfig(Config, Categories.size()) ||
+		Categories.size() > RuntimeSupport::FBuffer<FHearingCategory>::max_size())
+	{
+		return EHearingStatus::InvalidConfig;
+	}
+	for (std::size_t Index = 0; Index < Categories.size(); ++Index)
+	{
+		if (!FHearingPrepared::IsValidCategory(Categories[Index], Config))
+		{
+			return EHearingStatus::InvalidConfig;
+		}
+		for (std::size_t Earlier = 0; Earlier < Index; ++Earlier)
+		{
+			if (Categories[Earlier].Id == Categories[Index].Id)
+			{
+				return EHearingStatus::InvalidConfig;
+			}
+		}
+	}
+	const std::size_t Base = sizeof(FHearing) + sizeof(FHearingPrepared);
+	if (Categories.size() > (SIZE_MAX - Base) / sizeof(FHearingCategory))
+	{
+		return EHearingStatus::InvalidConfig;
+	}
+	FHearingPreparation Candidate;
+	Candidate.RetainedBytes = Base + Categories.size() * sizeof(FHearingCategory);
+	Candidate.PeakBytes = Candidate.RetainedBytes;
+	Candidate.AllocationCount = Categories.empty() ? 1 : 2;
+	Out = Candidate;
+	return EHearingStatus::Ok;
+}
+std::size_t FHearing::GetPreparedStorageBytes() const noexcept
+{
+	return sizeof(FHearing) + (Prepared ? sizeof(FHearingPrepared) + Prepared->GetCategories().size() * sizeof(FHearingCategory) : 0);
 }
 
 double FHearing::GetCoordinateLimitM() const noexcept
@@ -68,37 +107,34 @@ EHearingStatus FHearing::ResolveCategory(const FHearingCategoryId Id, FHearingCa
 	return EHearingStatus::Ok;
 }
 
-EHearingStatus FHearing::ValidateReference(
-	const FHearingCategoryRef& Category, const FHearingCategoryId Id) const noexcept
+EHearingStatus FHearing::ValidateReference(const FHearingCategoryRef& Category, const FHearingCategoryId Id) const noexcept
 {
 	if (!Prepared)
 	{
 		return EHearingStatus::Uninitialized;
 	}
-	if (Category.Owner != this || Category.Generation != Generation
-		|| Category.Index >= Prepared->GetCategories().size())
+	if (Category.Owner != this || Category.Generation != Generation || Category.Index >= Prepared->GetCategories().size())
 	{
 		return EHearingStatus::StaleCategory;
 	}
 	return Prepared->GetCategories()[Category.Index].Id == Id ? EHearingStatus::Ok : EHearingStatus::InvalidInput;
 }
 
-EHearingStatus FHearing::CheckRange(
-	const FHearingCategoryRef& Category, const FHearingSound& Sound, const FHearingPosition& Listener) const noexcept
+EHearingStatus FHearing::CheckRange(const FHearingCategoryRef& Category, const FHearingSound& Sound,
+									const FHearingPosition& Listener) const noexcept
 {
 	const EHearingStatus Status = ValidateReference(Category, Sound.Category);
-	return Status == EHearingStatus::Ok ? FHearingPropagation::CheckRange(Prepared->GetConfig(),
-											  Prepared->GetCategories()[Category.Index], Sound, Listener)
-										: Status;
+	return Status == EHearingStatus::Ok
+			   ? FHearingPropagation::CheckRange(Prepared->GetConfig(), Prepared->GetCategories()[Category.Index], Sound, Listener)
+			   : Status;
 }
 
-FHearingPropagationResult FHearing::EvaluateResolvedPair(
-	const FHearingCategoryRef& Category, const FHearingPair& Pair) const noexcept
+FHearingPropagationResult FHearing::EvaluateResolvedPair(const FHearingCategoryRef& Category, const FHearingPair& Pair) const noexcept
 {
 	const EHearingStatus Status = ValidateReference(Category, Pair.Sound.Category);
 	return Status == EHearingStatus::Ok
-			 ? FHearingPropagation::Evaluate(Prepared->GetConfig(), Prepared->GetCategories()[Category.Index], Pair)
-			 : FHearingPropagationResult{Status};
+			   ? FHearingPropagation::Evaluate(Prepared->GetConfig(), Prepared->GetCategories()[Category.Index], Pair)
+			   : FHearingPropagationResult{Status};
 }
 
 FHearingPropagationResult FHearing::EvaluatePair(const FHearingPair& Pair) const noexcept

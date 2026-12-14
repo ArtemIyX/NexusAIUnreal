@@ -18,6 +18,8 @@ public:
 	[[nodiscard]] std::span<const std::byte> GetBytes() const noexcept { return {Bytes.data(), Bytes.size()}; }
 	[[nodiscard]] std::uint64_t GetSchemaFingerprint() const noexcept { return SchemaFingerprint; }
 	[[nodiscard]] std::uint64_t GetRevision() const noexcept { return Revision; }
+	// Includes this object and owned capacities, excluding a shared ownership control.
+	[[nodiscard]] std::size_t GetPreparedStorageBytes() const noexcept;
 
 	[[nodiscard]] const FUtilityProfileFact* FindFact(std::uint32_t Id) const noexcept;
 	[[nodiscard]] const FUtilityProfileOption* FindOption(FUtilityOptionId Id) const noexcept;

@@ -1,11 +1,12 @@
 #pragma once
 
 #include "Goap/GoapTypes.h"
+#include "Goap/Data/Structs/GoapPreparation.h"
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <vector>
 
 namespace Nexus::GOAP
 {
@@ -14,9 +15,16 @@ class FGoapPlanner;
 class FGoapWorkspace
 {
 public:
-	// Provision scratch once. Capacity above the supported maximum is clamped.
-	NEXUSGOAP_API explicit FGoapWorkspace(std::size_t InNodeCapacity = 0);
-	NEXUSGOAP_API ~FGoapWorkspace();
+	NEXUSGOAP_API FGoapWorkspace() noexcept;
+	// Legacy construction clamps the supported count; allocation failure leaves empty storage.
+	NEXUSGOAP_API explicit FGoapWorkspace(std::size_t InNodeCapacity) noexcept;
+	NEXUSGOAP_API ~FGoapWorkspace() noexcept;
+	[[nodiscard]] static NEXUSGOAP_API EGoapPreparationStatus MeasurePreparation(
+		std::size_t NodeCapacity, const FGoapPreparationLimits& Limits, FGoapPreparationCapacity& Out) noexcept;
+	[[nodiscard]] NEXUSGOAP_API EGoapPreparationStatus Prepare(
+		std::size_t NodeCapacity, const FGoapPreparationLimits& Limits = {}) noexcept;
+	[[nodiscard]] std::size_t GetNodeCapacity() const noexcept { return Nodes.size(); }
+	[[nodiscard]] NEXUSGOAP_API std::size_t GetStorageBytes() const noexcept;
 
 	FGoapWorkspace(const FGoapWorkspace&) = delete;
 	FGoapWorkspace& operator=(const FGoapWorkspace&) = delete;
@@ -44,10 +52,10 @@ private:
 	void PushOpen(std::size_t NodeIndex) noexcept;
 	void SiftOpenDown() noexcept;
 
-	std::vector<FNode> Nodes;
-	std::vector<FIndex> Open;
-	std::size_t HashSlotCount;
-	std::vector<FIndex> Visited;
+	RuntimeSupport::FBuffer<FNode> Nodes;
+	RuntimeSupport::FBuffer<FIndex> Open;
+	std::size_t HashSlotCount = 0;
+	RuntimeSupport::FBuffer<FIndex> Visited;
 	std::size_t DenseStride = 0;
 	std::size_t NodeCount = 0;
 	std::size_t OpenCount = 0;

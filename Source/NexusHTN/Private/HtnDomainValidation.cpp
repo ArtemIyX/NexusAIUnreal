@@ -1,6 +1,8 @@
 #include "HtnDomainValidation.h"
 #include "Htn/Data/Structs/HtnDiagnostic.h"
 #include "Htn/Data/Structs/HtnDomainDefinition.h"
+#include "NexusRuntimeSupport/FallibleBuffer.h"
+#include <algorithm>
 
 namespace Nexus::HTN
 {
@@ -25,8 +27,7 @@ FHtnDiagnostic FHtnDomainValidation::ValidateSizes(const FHtnDomainDefinition& D
 	return {};
 }
 
-EHtnValidationError FHtnDomainValidation::ValidateCondition(
-	const FHtnCondition& Condition, const FHtnFactMask AllowedFacts) noexcept
+EHtnValidationError FHtnDomainValidation::ValidateCondition(const FHtnCondition& Condition, const FHtnFactMask AllowedFacts) noexcept
 {
 	if ((Condition.RequiredTrue & Condition.RequiredFalse) != 0)
 	{
@@ -70,9 +71,8 @@ bool FHtnDomainValidation::IsRangeValid(const FHtnIndex First, const FHtnIndex C
 	return First <= Size && Count <= Size - First;
 }
 
-FHtnDiagnostic FHtnDomainValidation::ValidateMethods(const FHtnDomainDefinition& Definition)
+FHtnDiagnostic FHtnDomainValidation::ValidateMethods(const FHtnDomainDefinition& Definition, std::span<FHtnTaskId> Owners) noexcept
 {
-	std::vector<FHtnTaskId> Owners(Definition.Methods.size(), InvalidHtnIndex);
 	for (FHtnTaskId Id = 0; Id < Definition.Compounds.size(); ++Id)
 	{
 		const FHtnCompound& Compound = Definition.Compounds[Id];
@@ -86,7 +86,7 @@ FHtnDiagnostic FHtnDomainValidation::ValidateMethods(const FHtnDomainDefinition&
 		}
 
 		const FHtnMethodId End = Compound.FirstMethod + Compound.MethodCount;
-		for (FHtnMethodId Method = Compound.FirstMethod; Method < End; ++Method)
+		for (FHtnMethodId Method = Compound.FirstMethod; !Owners.empty() && Method < End; ++Method)
 		{
 			if (Owners[Method] != InvalidHtnIndex)
 			{
@@ -98,7 +98,7 @@ FHtnDiagnostic FHtnDomainValidation::ValidateMethods(const FHtnDomainDefinition&
 
 	for (FHtnMethodId Id = 0; Id < Definition.Methods.size(); ++Id)
 	{
-		if (Owners[Id] == InvalidHtnIndex)
+		if (!Owners.empty() && Owners[Id] == InvalidHtnIndex)
 		{
 			return {EHtnValidationError::UnownedMethod, EHtnDomainTable::Methods, Id};
 		}
@@ -116,20 +116,38 @@ FHtnDiagnostic FHtnDomainValidation::ValidateMethods(const FHtnDomainDefinition&
 	return {};
 }
 
-EHtnValidationError FHtnDomainValidation::ValidateTask(
-	const FHtnTaskRef& Task, const std::size_t PrimitiveCount, const std::size_t CompoundCount) noexcept
+EHtnValidationError FHtnDomainValidation::ValidateTask(const FHtnTaskRef& Task, const std::size_t PrimitiveCount,
+													   const std::size_t CompoundCount) noexcept
 {
 	switch (Task.Kind)
 	{
-		case EHtnTaskKind::Primitive:
-			return Task.Index < PrimitiveCount ? EHtnValidationError::None : EHtnValidationError::InvalidTaskIndex;
-		case EHtnTaskKind::Compound:
-			return Task.Index < CompoundCount ? EHtnValidationError::None : EHtnValidationError::InvalidTaskIndex;
+	case EHtnTaskKind::Primitive:
+		return Task.Index < PrimitiveCount ? EHtnValidationError::None : EHtnValidationError::InvalidTaskIndex;
+	case EHtnTaskKind::Compound:
+		return Task.Index < CompoundCount ? EHtnValidationError::None : EHtnValidationError::InvalidTaskIndex;
 	}
 	return EHtnValidationError::InvalidTaskKind;
 }
 
-FHtnDiagnostic FHtnDomainValidation::ValidateTables(const FHtnDomainDefinition& Definition)
+FHtnDiagnostic FHtnDomainValidation::ValidateTables(const FHtnDomainDefinition& Definition) noexcept
+{
+	const auto Envelope = ValidateEnvelope(Definition);
+	if (Envelope.Error != EHtnValidationError::None)
+	{
+		return Envelope;
+	}
+	RuntimeSupport::FBuffer<FHtnTaskId> Owners;
+	if (!Owners.TryResize(Definition.Methods.size()))
+	{
+		return {EHtnValidationError::AllocationFailure, EHtnDomainTable::Methods};
+	}
+	if (!Owners.empty())
+	{
+		std::fill(Owners.begin(), Owners.end(), InvalidHtnIndex);
+	}
+	return ValidateMethods(Definition, Owners);
+}
+FHtnDiagnostic FHtnDomainValidation::ValidateEnvelope(const FHtnDomainDefinition& Definition) noexcept
 {
 	const FHtnDiagnostic Sizes = ValidateSizes(Definition);
 	if (Sizes.Error != EHtnValidationError::None)
@@ -141,7 +159,7 @@ FHtnDiagnostic FHtnDomainValidation::ValidateTables(const FHtnDomainDefinition& 
 	{
 		return Primitives;
 	}
-	const FHtnDiagnostic Methods = ValidateMethods(Definition);
+	const FHtnDiagnostic Methods = ValidateMethods(Definition, {});
 	if (Methods.Error != EHtnValidationError::None)
 	{
 		return Methods;
@@ -158,4 +176,4 @@ FHtnDiagnostic FHtnDomainValidation::ValidateTables(const FHtnDomainDefinition& 
 	}
 	return {};
 }
-}
+} // namespace Nexus::HTN

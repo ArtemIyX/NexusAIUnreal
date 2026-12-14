@@ -1,6 +1,6 @@
 #include "Perception/Beliefs/RecastBeliefNavigation.h"
 
-#include "BeliefHostTrace.h"
+#include "BeliefAdapterTrace.h"
 #include "BeliefRecastStorage.h"
 #include "Perception/Beliefs/BeliefRecastRequest.h"
 #include "CoreGlobals.h"
@@ -24,9 +24,9 @@ EBeliefRecastStatus FRecastBeliefNavigation::MeasurePreparation(
 
 EBeliefRecastStatus FRecastBeliefNavigation::Publish(const FBeliefRecastRequest& Request) noexcept
 {
-	NEXUS_BELIEFS_HOST_SCOPE(NexusBeliefsHost_ExtractRecast);
-	if (!IsInGameThread() || Request.World == nullptr || Request.Revision == 0
-		|| (Active && Request.Revision <= Active->Graph->Revision()))
+	NEXUS_BELIEFS_ADAPTER_SCOPE(NexusBeliefsAdapter_ExtractRecast);
+	if (!IsInGameThread() || Request.World == nullptr || Request.Key.Id == 0 || Request.Key.Revision == 0
+		|| (Active && Request.Key.Revision <= Active->Snapshot->Revision()))
 	{
 		return EBeliefRecastStatus::InvalidInput;
 	}
@@ -53,14 +53,15 @@ EBeliefRecastStatus FRecastBeliefNavigation::Publish(const FBeliefRecastRequest&
 	return Status;
 }
 
-RuntimeSupport::TShared<const Beliefs::IBeliefNavigation> FRecastBeliefNavigation::Acquire(
-	UWorld& World, const std::uint64_t ExpectedRevision) const noexcept
+EBeliefRecastStatus FRecastBeliefNavigation::Acquire(UWorld& World, std::uint64_t ExpectedRevision,
+	Beliefs::FBeliefNavigationLease& Out) const noexcept
 {
-	NEXUS_BELIEFS_HOST_SCOPE(NexusBeliefsHost_AcquireRecast);
+	NEXUS_BELIEFS_ADAPTER_SCOPE(NexusBeliefsAdapter_AcquireRecast);
 	if (!IsInGameThread() || !Active || !Active->CanAcquire(World, ExpectedRevision))
 	{
-		return {};
+		return EBeliefRecastStatus::Unknown;
 	}
-	return Active->Graph;
+	Out = Active->Snapshot;
+	return EBeliefRecastStatus::Ready;
 }
 }

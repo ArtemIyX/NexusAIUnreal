@@ -6,14 +6,20 @@
 #include "Blackboard/Data/Structs/BlackboardKeyMetadata.h"
 #include "Blackboard/Data/Structs/BlackboardLayoutDefinition.h"
 #include "Blackboard/Data/Structs/BlackboardLayoutDiagnostic.h"
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 #include <cstddef>
 #include <span>
 #include <string_view>
-#include <vector>
 
 namespace Nexus::Blackboard
 {
+struct FBlackboardPreparation
+{
+	std::size_t ReservedBytes = 0;
+	std::size_t AllocationCount = 0;
+};
+
 // Keep the sealed layout alive at a stable address for all boards, views, and resolved keys that use it.
 class FBlackboardLayout
 {
@@ -25,9 +31,13 @@ public:
 	FBlackboardLayout(FBlackboardLayout&&) = delete;
 	FBlackboardLayout& operator=(FBlackboardLayout&&) = delete;
 
+	[[nodiscard]] static NEXUSBLACKBOARD_API FBlackboardLayoutDiagnostic MeasurePreparation(
+		const FBlackboardLayoutDefinition& Definition, FBlackboardPreparation& OutPreparation) noexcept;
+	[[nodiscard]] NEXUSBLACKBOARD_API std::size_t GetPreparedStorageBytes() const noexcept;
+
 	// May allocate. Failure leaves the layout unprepared, or preserves the existing sealed layout.
 	[[nodiscard]] NEXUSBLACKBOARD_API FBlackboardLayoutDiagnostic Prepare(
-		const FBlackboardLayoutDefinition& Definition);
+		const FBlackboardLayoutDefinition& Definition) noexcept;
 	[[nodiscard]] bool IsPrepared() const noexcept { return bIsPrepared; }
 	[[nodiscard]] EBlackboardKind GetKind() const noexcept { return Kind; }
 	[[nodiscard]] FBlackboardSize GetStride() const noexcept { return Stride; }
@@ -52,20 +62,18 @@ private:
 	[[nodiscard]] static FBlackboardLayoutDiagnostic ValidateKey(
 		const FBlackboardKeyDefinition& Key, FBlackboardKeyId Index) noexcept;
 	[[nodiscard]] static EBlackboardLayoutError ValidateDefault(const FBlackboardKeyDefinition& Key) noexcept;
-	[[nodiscard]] static FBlackboardLayoutDiagnostic GatherKeys(
-		std::span<const FBlackboardKeyDefinition> Definitions, std::vector<FBlackboardKeyMetadata>& OutKeys);
+
 	[[nodiscard]] static bool SortsBefore(
 		const FBlackboardKeyMetadata& Left, const FBlackboardKeyMetadata& Right) noexcept;
 	[[nodiscard]] static std::size_t PackKeys(
 		std::span<FBlackboardKeyMetadata> PackedKeys, std::size_t StrideLimit) noexcept;
 	[[nodiscard]] static FBlackboardLayoutDiagnostic BuildNameIndex(
-		std::span<const FBlackboardKeyMetadata> PackedKeys, std::vector<FBlackboardKeyId>& OutIndex);
-	[[nodiscard]] static std::vector<std::byte> BuildDefaultBytes(
-		std::span<const FBlackboardKeyMetadata> PackedKeys, FBlackboardSize PackedStride);
+		std::span<const FBlackboardKeyMetadata> PackedKeys, RuntimeSupport::FBuffer<FBlackboardKeyId>& OutIndex) noexcept;
 
-	std::vector<FBlackboardKeyMetadata> Keys;
-	std::vector<FBlackboardKeyId> NameIndex;
-	std::vector<std::byte> DefaultBytes;
+	RuntimeSupport::FBuffer<FBlackboardKeyMetadata> Keys;
+	RuntimeSupport::FBuffer<FBlackboardKeyId> NameIndex;
+	RuntimeSupport::FBuffer<std::byte> DefaultBytes;
+	RuntimeSupport::FBuffer<char> Names;
 	EBlackboardKind Kind = EBlackboardKind::Agent;
 	FBlackboardSize Stride = 0;
 	FBlackboardLayoutHash Hash = 0;

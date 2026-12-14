@@ -4,7 +4,6 @@
 #include "SpatialNativeFactoryLookup.h"
 #include "Spatial/NexusSpatialNavFactory.h"
 #include "Spatial/NexusSpatialPhysicsFactory.h"
-#include "Spatial/NexusSpatialWorldSubsystem.h"
 #include "Spatial/SpatialTerrainTile.h"
 #include "Misc/AutomationTest.h"
 #include <algorithm>
@@ -16,20 +15,17 @@ namespace Nexus::Spatial::Tests
 class FSpatialProceduralRidge
 {
 public:
-	[[nodiscard]] static ESpatialStatus Build(const FSpatialRevision& Revision, double Elevation, FSpatialTerrainLease& Out)
+	using FInput = std::array<FSpatialTerrainSample, FSpatialTerrainLimits::MaxCells>;
+	static void Fill(double Elevation, FInput& Out)
 	{
-		std::array<FSpatialTerrainSample, FSpatialTerrainLimits::MaxCells> Input;
 		for (int Y = 0; Y < Axis; ++Y)
 		{
 			for (int X = 0; X < Axis; ++X)
 			{
-				const double Height = (std::max)(0.0, Elevation - 2.0 * std::abs(X - Axis / 2));
-				Input[static_cast<std::size_t>(Y * Axis + X)] = {Height, true};
+				Out[static_cast<std::size_t>(Y * Axis + X)] = {(std::max)(0.0, Elevation - 2.0 * std::abs(X - Axis / 2)), true};
 			}
 		}
-		return FSpatialTerrainTile::Build(Revision, Grid, Input, Out);
 	}
-
 	static constexpr int Axis = static_cast<int>(FSpatialTerrainLimits::MaxAxis);
 	static constexpr FSpatialTerrainGrid Grid{-128.0, -128.0, 4.0, 32.0, Axis, Axis};
 	static constexpr std::uint16_t East = 1u << 0;
@@ -41,6 +37,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpatialNativeTerrainTest, "NexusAI.Spatial.Nat
 
 bool FSpatialNativeTerrainTest::RunTest(const FString&)
 {
+	using namespace AIRuntime;
 	using FRidge = FSpatialProceduralRidge;
 	if (!FSpatialNativeFactoryLookup::Find<INexusSpatialNavFactory>()
 		|| !FSpatialNativeFactoryLookup::Find<INexusSpatialPhysicsFactory>())
@@ -55,73 +52,80 @@ bool FSpatialNativeTerrainTest::RunTest(const FString&)
 	}
 	FSpatialNativeWorld World;
 	FIntPoint XY;
-	if (!TestTrue(TEXT("Start a real provider-backed Game world"), World.Start() && World.FindWallTile(XY)))
-	{
-		return false;
-	}
-	UNexusSpatialWorldSubsystem& Host = *World.GetHost();
-	const FSpatialRevision Initial{{1, World.GetTileId(XY)}, 1, 1, 1};
-	FSpatialTileHandle Tile;
-	FSpatialTerrainLease Terrain;
-	FSpatialTerrainLease Reader;
-	constexpr double InitialElevation = 12.0;
-	constexpr double UpdatedElevation = 15.0;
-	if (!TestTrue(TEXT("Stream exact procedural terrain while cover is still queued"),
-		Host.RegisterTile(Initial.Key, Tile) == ESpatialStatus::Ready
-			&& Host.RequestTile(Tile, Initial) == ESpatialStatus::Pending
-			&& Host.AcquireTerrain(Tile, Initial, Reader) == ESpatialStatus::Unavailable && !Reader
-			&& FRidge::Build(Initial, InitialElevation, Terrain) == ESpatialStatus::Ready
-			&& Host.PublishTerrain(Tile, Terrain) == ESpatialStatus::Ready
-			&& Host.AcquireTerrain(Tile, Initial, Reader) == ESpatialStatus::Ready && Reader.get() == Terrain.get()))
-	{
-		return false;
-	}
-	const FSpatialTerrainCell* Crest = Reader->FindCell(2.0, 2.0);
-	const FSpatialTerrainCell* Shoulder = Reader->FindCell(6.0, 2.0);
+	if (!TestTrue(TEXT("Start a real provider-backed Game world"),
+		World.Start() && World.FindWallTile(XY) && World.StartRuntime())) { return false; }
+	const auto Client = World.GetClientSession();
+	FSpatialRevision Initial;
+	if (!World.FindSourceRevision({1, World.GetTileId(XY)}, Initial)) { return false; }
+	FSpatialClientTileToken Tile;
+	FRidge::FInput Input;
+	FRidge::Fill(12.0, Input);
+	FSpatialTerrainLease Reference;
+	FSpatialClientArtifactLease Reader;
+	if (!TestTrue(TEXT("Queue exact procedural terrain while cover is pending"), World.PublishSource(Initial)
+		&& Client->TryRegisterTile({Initial, World.GetCoverProviders()}, Tile).Status == ESpatialClientStatus::Queued
+		&& Client->AcquireOwnedPublication(Tile, ESpatialPublication::Terrain, Reader).Status != ESpatialClientStatus::Ready && !Reader
+		&& FSpatialTerrainTile::Build(Initial, FRidge::Grid, Input, Reference) == ESpatialStatus::Ready
+		&& Client->TryQueueTerrain(Tile, Initial, FRidge::Grid, Input).Status == ESpatialClientStatus::Queued
+		&& World.WaitForPublication(Tile, ESpatialPublication::Terrain, Initial, Reader) == ESpatialStatus::Ready)) { return false; }
+	FSpatialTerrainArtifactView View;
+	if (!Reader->GetTerrainView(View)) { return false; }
+	TestTrue(TEXT("Owned readback is canonical kernel terrain"),
+		View.ContentId == Reference->GetContentId() && std::ranges::equal(Reader->GetBytes(), Reference->GetBytes()));
+	const auto* Crest = View.FindCell(2.0, 2.0);
+	const auto* Shoulder = View.FindCell(6.0, 2.0);
 	constexpr std::uint16_t AxisMask = FRidge::East | FRidge::West;
-	if (!TestTrue(TEXT("A real-sized procedural ridge marks both faces and the descending shoulder"),
-		Crest && Shoulder && Crest->Height == InitialElevation && Crest->bHasSlope && Crest->SlopeDegrees == 0
-			&& (Crest->CrestFacing & AxisMask) == AxisMask && (Crest->HorizonComplete & AxisMask) == AxisMask
-			&& Crest->HorizonDegrees[0] < 0 && (Shoulder->MilitaryCrestFacing & FRidge::East) != 0))
+	if (!TestTrue(TEXT("Real-sized ridge marks both faces and descending shoulder"), Crest && Shoulder
+		&& Crest->Height == 12.0 && Crest->bHasSlope && Crest->SlopeDegrees == 0
+		&& (Crest->CrestFacing & AxisMask) == AxisMask && (Crest->HorizonComplete & AxisMask) == AxisMask
+		&& Crest->HorizonDegrees[0] < 0 && (Shoulder->MilitaryCrestFacing & FRidge::East) != 0)) { return false; }
+
+	FSpatialClientResult Completed;
+	const auto Equivalent = Client->TryQueueTerrain(Tile, Initial, FRidge::Grid, Input);
+	TestTrue(TEXT("Equivalent bytes are accepted idempotently"),
+		Equivalent.Status == ESpatialClientStatus::Queued && World.WaitForTileOperation(Tile, Equivalent.Operation, Completed)
+		&& Completed.Status == ESpatialClientStatus::Ready);
+	FRidge::Fill(15.0, Input);
+	const auto Changed = Client->TryQueueTerrain(Tile, Initial, FRidge::Grid, Input);
+	bool bChangedRejected = false;
+	for (int32 Index = 0; Changed.Status == ESpatialClientStatus::Queued && Index < 96; ++Index)
 	{
-		return false;
+		if (!World.AdvanceRuntimeIO()) { return false; }
+		FSpatialClientTileMirror Mirror;
+		if (Client->ReadTileMirror(Tile, Mirror).Status == ESpatialClientStatus::Ready
+			&& Mirror.Observation.TerrainStatus == ESpatialStatus::InvalidInput)
+		{
+			bChangedRejected = true;
+			break;
+		}
 	}
-	FSpatialTerrainLease Equivalent;
-	FSpatialTerrainLease Changed;
-	TestTrue(TEXT("Equivalent bytes are idempotent and changed content cannot reuse the same source tuple"),
-		FRidge::Build(Initial, InitialElevation, Equivalent) == ESpatialStatus::Ready
-			&& FRidge::Build(Initial, UpdatedElevation, Changed) == ESpatialStatus::Ready
-			&& Host.PublishTerrain(Tile, Equivalent) == ESpatialStatus::Ready
-			&& Host.PublishTerrain(Tile, Changed) == ESpatialStatus::InvalidInput
-			&& Host.AcquireTerrain(Tile, Initial, Reader) == ESpatialStatus::Ready
-			&& Reader.get() == Terrain.get());
+	TestTrue(TEXT("Changed content cannot reuse the same source tuple"), bChangedRejected && Crest->Height == 12.0
+		&& View.Source == Initial && View.ContentId == Reference->GetContentId()
+		&& std::ranges::equal(Reader->GetBytes(), Reference->GetBytes()));
 
 	FSpatialRevision Next = Initial;
 	++Next.Collision;
-	if (!TestTrue(TEXT("Revision turnover rejects old ingress and preserves the caller lease until new data publishes"),
-		Host.RequestTile(Tile, Next) == ESpatialStatus::Pending
-			&& Host.PublishTerrain(Tile, Terrain) == ESpatialStatus::StaleRevision
-			&& Host.AcquireTerrain(Tile, Initial, Reader) == ESpatialStatus::StaleRevision
-			&& Host.AcquireTerrain(Tile, Next, Reader) == ESpatialStatus::Unavailable
-			&& Reader.get() == Terrain.get() && Crest->Height == InitialElevation))
-	{
-		return false;
-	}
-	FSpatialTerrainLease Published;
-	if (!TestTrue(TEXT("Only matching replacement terrain can become visible to new readers"),
-		FRidge::Build(Next, UpdatedElevation, Changed) == ESpatialStatus::Ready
-			&& Host.PublishTerrain(Tile, Changed) == ESpatialStatus::Ready
-			&& Host.AcquireTerrain(Tile, Next, Published) == ESpatialStatus::Ready && Published.get() == Changed.get()
-			&& Reader->GetSource() == Initial && Published->GetSource() == Next
-			&& Published->GetContentId() != Reader->GetContentId()))
-	{
-		return false;
-	}
-	const FSpatialTerrainCell* NewCrest = Published->FindCell(2.0, 2.0);
-	TestTrue(TEXT("Retiring the real host tile does not destroy acquired terrain"),
-		NewCrest && NewCrest->Height == UpdatedElevation && Host.RetireTile(Tile) == ESpatialStatus::Ready
-			&& Host.AcquireTerrain(Tile, Next, Published) == ESpatialStatus::StaleRevision
-			&& Published.get() == Changed.get() && NewCrest->Height == UpdatedElevation && Crest->Height == InitialElevation);
+	if (!TestTrue(TEXT("Announce replacement revision"), World.PublishSource(Next)
+		&& Client->TryRequestRevision(Tile, Next, World.GetCoverProviders()).Status == ESpatialClientStatus::Queued)) { return false; }
+	const auto Stale = Client->TryQueueTerrain(Tile, Initial, FRidge::Grid, Input);
+	TestTrue(TEXT("Old ingress is rejected while retained reader remains valid"),
+		Stale.Status == ESpatialClientStatus::Queued && World.WaitForTileOperation(Tile, Stale.Operation, Completed)
+		&& Completed.Server.Spatial == ESpatialStatus::StaleRevision && View.Source == Initial && Crest->Height == 12.0);
+	FSpatialClientArtifactLease Published;
+	if (!TestTrue(TEXT("Only matching replacement terrain becomes visible to new readers"),
+		Client->TryQueueTerrain(Tile, Next, FRidge::Grid, Input).Status == ESpatialClientStatus::Queued
+		&& World.WaitForPublication(Tile, ESpatialPublication::Terrain, Next, Published) == ESpatialStatus::Ready)) { return false; }
+	FSpatialTerrainArtifactView NewView;
+	if (!Published->GetTerrainView(NewView)) { return false; }
+	const auto* NewCrest = NewView.FindCell(2.0, 2.0);
+	TestTrue(TEXT("Independent replacement content retains old reader"),
+		NewView.Source == Next && NewView.ContentId != View.ContentId && NewCrest && NewCrest->Height == 15.0 && Crest->Height == 12.0);
+	TestTrue(TEXT("Retire fences local access without destroying acquired terrain"),
+		Client->RequestRetireTile(Tile).Status == ESpatialClientStatus::Queued
+		&& Client->AcquireOwnedPublication(Tile, ESpatialPublication::Terrain, Published).Status == ESpatialClientStatus::StaleToken
+		&& NewCrest->Height == 15.0 && Crest->Height == 12.0);
+	World.Stop();
+	TestTrue(TEXT("Both caller-owned terrain artifacts survive teardown"), View.Source == Initial && NewView.Source == Next);
 	return true;
 }
 }

@@ -12,8 +12,7 @@ namespace Nexus::Attention
 FAttentionListener::FAttentionListener() noexcept = default;
 FAttentionListener::~FAttentionListener() = default;
 
-FAttentionResult FAttentionListener::Prepare(
-	const FAttention& Attention, const FAttentionListenerConfig& Config) noexcept
+FAttentionResult FAttentionListener::Prepare(const FAttention& Attention, const FAttentionListenerConfig& Config) noexcept
 {
 	if (!Attention.Prepared)
 	{
@@ -48,6 +47,20 @@ FAttentionResult FAttentionListener::Prepare(
 	return Result;
 }
 
+EAttentionStatus FAttentionListener::MeasurePreparation(const FAttentionProfile& Profile, const FAttentionListenerConfig& Config,
+														std::size_t& OutBytes) noexcept
+{
+	return FAttentionListenerStorage::MeasurePreparation(Profile, Config, OutBytes);
+}
+FAttentionResult FAttentionListener::ResetBinding(FAttentionListenerKey Next) noexcept
+{
+	return Storage ? Storage->ResetBinding(Next) : FAttentionResult{EAttentionStatus::Unprepared};
+}
+EAttentionStatus FAttentionListener::CancelCue(FAttentionBinding Binding, FAttentionCueKey Cue) noexcept
+{
+	return Storage ? Storage->CancelCue(Binding, Cue) : EAttentionStatus::Unprepared;
+}
+
 FAttentionResult FAttentionListener::Submit(const FAttentionSubmitRequest& Request) noexcept
 {
 	return Storage ? Storage->Submit(Request) : FAttentionResult{EAttentionStatus::Unprepared};
@@ -67,4 +80,4 @@ std::uint64_t FAttentionListener::GetStateDigest() const noexcept
 {
 	return Storage ? Storage->GetStateDigest() : 0;
 }
-}
+} // namespace Nexus::Attention

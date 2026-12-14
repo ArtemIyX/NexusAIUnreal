@@ -12,14 +12,20 @@
 #include "ConditionVM/Data/Structs/ConditionProgramDefinition.h"
 #include "ConditionVM/Data/Structs/ConditionTraceEntry.h"
 #include "ConditionVM/Data/Structs/ConditionTraceResult.h"
+#include "NexusRuntimeSupport/FallibleBuffer.h"
 
 #include <cstddef>
 #include <optional>
 #include <span>
-#include <vector>
 
 namespace Nexus::ConditionVM
 {
+struct FConditionPreparation
+{
+	std::size_t ReservedBytes = 0;
+	std::size_t AllocationCount = 0;
+};
+
 struct FConditionInstruction;
 template <typename T, bool bHasLaneDiagnostics> class TConditionBatchOutput;
 
@@ -32,9 +38,13 @@ public:
 	FConditionProgram(const FConditionProgram&) = delete;
 	FConditionProgram& operator=(const FConditionProgram&) = delete;
 
+	// Bounds the reserved decoded stream after header validation; Prepare performs bytecode verification.
+	[[nodiscard]] static NEXUSCONDITIONVM_API FConditionPrepareDiagnostic MeasurePreparation(
+		const FConditionProgramDefinition& Definition, FConditionPreparation& OutPreparation) noexcept;
+
 	// Preparation owns the decoded stream. Failure preserves the current program.
 	[[nodiscard]] NEXUSCONDITIONVM_API FConditionPrepareDiagnostic Prepare(
-		const FConditionProgramDefinition& Definition, const FConditionLayoutBindings& Bindings = {});
+		const FConditionProgramDefinition& Definition, const FConditionLayoutBindings& Bindings = {}) noexcept;
 
 	[[nodiscard]] bool IsPrepared() const noexcept { return bIsPrepared; }
 	[[nodiscard]] EConditionResultKind GetResultKind() const noexcept { return ResultKind; }
@@ -127,7 +137,7 @@ private:
 	[[nodiscard]] FConditionTraceResult EvaluateTracedTyped(
 		const FConditionContext& Context, T& OutResult, std::span<FConditionTraceEntry> Trace) const noexcept;
 
-	std::vector<FConditionInstruction> Instructions;
+	RuntimeSupport::FBuffer<FConditionInstruction> Instructions;
 	FConditionLayoutBindings Layouts;
 	FConditionInstructionIndex BatchFusionCount = 0;
 	FConditionInstructionIndex BatchColumnCount = 0;

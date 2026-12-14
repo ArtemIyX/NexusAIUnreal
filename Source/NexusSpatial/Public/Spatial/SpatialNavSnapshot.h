@@ -23,6 +23,7 @@ class NEXUSSPATIAL_API FSpatialNavSnapshot
 public:
 	explicit FSpatialNavSnapshot(FConstructionToken) noexcept;
 	[[nodiscard]] const FSpatialRevision& GetRevision() const noexcept { return Revision; }
+	[[nodiscard]] std::uint64_t GetRetainedStorageBytes() const noexcept;
 	[[nodiscard]] std::span<const FSpatialBoundary> GetBoundaries() const noexcept { return {Boundaries.data(), Boundaries.size()}; }
 
 	// Publish only an owned, validated snapshot. Boundaries are returned in ascending stable ID order.

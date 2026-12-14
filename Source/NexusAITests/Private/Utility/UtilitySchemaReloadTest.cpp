@@ -1,6 +1,6 @@
 #include "UtilityLiveProfileFixture.h"
 
-#include "UtilityWorldFixture.h"
+#include "UtilityManualFixture.h"
 #include "NexusRuntimeSupport/AllocationFailureScope.h"
 #include "Misc/AutomationTest.h"
 
@@ -14,12 +14,12 @@ bool FUtilitySchemaReloadTest::RunTest(const FString&)
 {
 	using FFixture = FUtilityLiveProfileFixture;
 	UNexusUtilityProfile& Asset = FFixture::Make();
-	FUtilityWorldFixture World;
+	FUtilityManualFixture World;
 	if (Asset.RecookAuthoring() || !World.Start())
 	{
 		return false;
 	}
-	UNexusUtilityAgentComponent* Agent = World.Spawn(Asset);
+	FUtilityManualAgent* Agent = World.Spawn(Asset);
 	if (!TestNotNull(TEXT("Agent registers"), Agent))
 	{
 		return false;
@@ -46,8 +46,8 @@ bool FUtilitySchemaReloadTest::RunTest(const FString&)
 	const FUtilityFactSample PendingHealth{NewHealth, EUtilityFactType::Float32, EUtilityFactSource::OwnBody, 0.2};
 	{
 		const RuntimeSupport::FAllocationFailureScope Fault(0);
-		TestTrue(TEXT("Staging OOM preserves the current provider frame"),
-			Agent->SetOwnBodyFacts(std::span{&PendingHealth, 1}, true).Status == EUtilityProfileStatus::AllocationFailure);
+		TestFalse(TEXT("Prepared staging remains allocation-free under allocation failure injection"),
+			static_cast<bool>(Agent->SetOwnBodyFacts(std::span{&PendingHealth, 1}, true)));
 	}
 	TestFalse(TEXT("New-schema body frame may stage before admission"),
 		static_cast<bool>(Agent->SetOwnBodyFacts(std::span{&PendingHealth, 1}, true)));
@@ -87,12 +87,12 @@ bool FUtilitySchemaExpiryTest::RunTest(const FString&)
 {
 	using FFixture = FUtilityLiveProfileFixture;
 	UNexusUtilityProfile& Asset = FFixture::Make();
-	FUtilityWorldFixture World;
+	FUtilityManualFixture World;
 	if (Asset.RecookAuthoring() || !World.Start())
 	{
 		return false;
 	}
-	UNexusUtilityAgentComponent* Agent = World.Spawn(Asset, true);
+	FUtilityManualAgent* Agent = World.Spawn(Asset, true);
 	if (!TestNotNull(TEXT("Far agent registers"), Agent))
 	{
 		return false;
@@ -125,7 +125,7 @@ bool FUtilitySchemaExpiryTest::RunTest(const FString&)
 	World.Step();
 	TestEqual(TEXT("Quiet publication does not repeat the forced removal wake"),
 		Agent->GetUtilityObservation().EvaluationCount, Suppressed.EvaluationCount);
-	for (FUtilityTick Step = 0; Step < UNexusUtilityWorldSubsystem::FarPeriod + Expiry; ++Step)
+	for (FUtilityTick Step = 0; Step < FUtilityManualFixture::FarPeriod + Expiry; ++Step)
 	{
 		if (Agent->SetOwnBodyFacts(std::span{&Health, 1}, false))
 		{

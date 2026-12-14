@@ -34,6 +34,7 @@ public:
 	// Reprepare invalidates handles and views. Samples at or before the previous clock are then expired.
 	[[nodiscard]] NEXUSBELIEFS_API EBeliefStatus Prepare(
 		FBeliefAudienceId Audience, const FBeliefSettings& Settings) noexcept;
+	[[nodiscard]] NEXUSBELIEFS_API EBeliefStatus ResetForAudience(FBeliefAudienceId Audience) noexcept;
 	// Failures preserve the prior clock, tracks, handles, and views.
 	[[nodiscard]] NEXUSBELIEFS_API EBeliefStatus Update(const FBeliefUpdate& Update) noexcept;
 

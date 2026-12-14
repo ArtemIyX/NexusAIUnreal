@@ -11,11 +11,13 @@
 
 namespace Nexus::Perception::Tests
 {
-FBeliefLiveWorld::~FBeliefLiveWorld()
+FBeliefLiveWorld::~FBeliefLiveWorld() { Reset(); }
+void FBeliefLiveWorld::Reset()
 {
 	if (World != nullptr)
 	{
 		World->DestroyWorld(false);
+		World = nullptr;
 	}
 }
 

@@ -30,6 +30,10 @@ public:
 	static constexpr double MaxCoordinate = 1.0e12;
 	explicit FSpatialExposureRaster(FConstructionToken) noexcept;
 	[[nodiscard]] const FSpatialRevision& GetSource() const noexcept { return Source; }
+	[[nodiscard]] const FSpatialExposureGrid& GetGrid() const noexcept { return Grid; }
+	[[nodiscard]] std::span<const FSpatialExposureCell> GetCells() const noexcept { return {Cells.data(), Cells.size()}; }
+	// Includes the shared control and actual cell capacity, excluding allocator metadata.
+	[[nodiscard]] std::size_t GetRetainedStorageBytes() const noexcept;
 
 	// The row-major input is copied. A hole contributes worst-case normalized exposure where traversed.
 	[[nodiscard]] static ESpatialStatus Build(const FSpatialRevision& Revision, const FSpatialExposureGrid& Grid,

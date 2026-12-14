@@ -42,41 +42,47 @@ FUtilityProfileError FUtilityAssetCompiler::Compile(const UNexusUtilityProfile& 
 		Settings.TopWindow = Asset.TopWindow;
 	}
 
-	TArray<FUtilityProfileFact> Facts;
+	RuntimeSupport::FBuffer<FUtilityProfileFact> Facts;
 	if (const FUtilityProfileError Error = CopyFacts(Asset, Facts))
 	{
 		return Error;
 	}
-	TArray<FUtilityProfileBucket> Buckets;
+	RuntimeSupport::FBuffer<FUtilityProfileBucket> Buckets;
 	if (const FUtilityProfileError Error = CopyBuckets(Asset, Buckets))
 	{
 		return Error;
 	}
-	TArray<FUtilityProfileOption> Options;
-	Options.Reserve(Asset.Options.Num());
+	RuntimeSupport::FBuffer<FUtilityProfileOption> Options;
+	if (!Options.TryResize(static_cast<FUtilityIndex>(Asset.Options.Num())))
+	{
+		return {EUtilityProfileStatus::AllocationFailure};
+	}
+	FUtilityIndex OptionIndex = 0;
 	for (const FNexusUtilityOption& Option : Asset.Options)
 	{
-		if (const FUtilityProfileError Error = CopyOption(Option, Options.AddDefaulted_GetRef()))
+		if (const FUtilityProfileError Error = CopyOption(Option, Options[OptionIndex++]))
 		{
 			return Error;
 		}
 	}
-	const FUtilityProfileDefinition Definition{Settings, {Facts.GetData(), static_cast<FUtilityIndex>(Facts.Num())},
-		{Buckets.GetData(), static_cast<FUtilityIndex>(Buckets.Num())},
-		{Options.GetData(), static_cast<FUtilityIndex>(Options.Num())}};
+	const FUtilityProfileDefinition Definition{Settings, {Facts.data(), Facts.size()},
+		{Buckets.data(), Buckets.size()}, {Options.data(), Options.size()}};
 	return FUtilityRuntimeProfile::Cook(Definition, Out);
 }
 
-FUtilityProfileError FUtilityAssetCompiler::CopyFacts(const UNexusUtilityProfile& Asset, TArray<FUtilityProfileFact>& Out)
+FUtilityProfileError FUtilityAssetCompiler::CopyFacts(const UNexusUtilityProfile& Asset, RuntimeSupport::FBuffer<FUtilityProfileFact>& Out)
 {
-	Out.Reserve(Asset.Facts.Num());
+	if (!Out.TryReserve(static_cast<FUtilityIndex>(Asset.Facts.Num())))
+	{
+		return {EUtilityProfileStatus::AllocationFailure};
+	}
 	for (const FNexusUtilityFact& Fact : Asset.Facts)
 	{
 		if (Fact.Id <= 0)
 		{
 			return {EUtilityProfileStatus::InvalidFact};
 		}
-		Out.Add({static_cast<std::uint32_t>(Fact.Id), static_cast<EUtilityFactType>(Fact.Type),
+		Out.push_back({static_cast<std::uint32_t>(Fact.Id), static_cast<EUtilityFactType>(Fact.Type),
 			static_cast<EUtilityFactUnit>(Fact.Unit), static_cast<EUtilityFactSource>(Fact.Source), Fact.bIsSafety,
 			Fact.bHasDefault, Fact.Minimum, Fact.Maximum, Fact.DefaultValue});
 	}
@@ -84,16 +90,19 @@ FUtilityProfileError FUtilityAssetCompiler::CopyFacts(const UNexusUtilityProfile
 }
 
 FUtilityProfileError FUtilityAssetCompiler::CopyBuckets(
-	const UNexusUtilityProfile& Asset, TArray<FUtilityProfileBucket>& Out)
+	const UNexusUtilityProfile& Asset, RuntimeSupport::FBuffer<FUtilityProfileBucket>& Out)
 {
-	Out.Reserve(Asset.Buckets.Num());
+	if (!Out.TryReserve(static_cast<FUtilityIndex>(Asset.Buckets.Num())))
+	{
+		return {EUtilityProfileStatus::AllocationFailure};
+	}
 	for (const FNexusUtilityBucket& Bucket : Asset.Buckets)
 	{
 		if (Bucket.Id <= 0 || Bucket.Rank < 0)
 		{
 			return {EUtilityProfileStatus::InvalidBucket};
 		}
-		Out.Add({static_cast<std::uint32_t>(Bucket.Id), static_cast<FUtilityBucketRank>(Bucket.Rank),
+		Out.push_back({static_cast<std::uint32_t>(Bucket.Id), static_cast<FUtilityBucketRank>(Bucket.Rank),
 			Bucket.ActivationThreshold});
 	}
 	return {};

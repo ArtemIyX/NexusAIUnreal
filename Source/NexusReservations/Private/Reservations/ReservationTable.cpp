@@ -6,17 +6,30 @@
 #include "ReservationValidation.h"
 
 #include <algorithm>
-#include <memory>
 #include <utility>
-#include <vector>
 
 namespace Nexus::Reservations
 {
-FReservationTable::FReservationTable() = default;
-FReservationTable::~FReservationTable() = default;
+FReservationTable::FReservationTable() noexcept = default;
+FReservationTable::~FReservationTable() noexcept = default;
 
-EReservationStatus FReservationTable::Initialize(
-	const FReservationConfig& Config, const std::span<const FReservationResourceDefinition> Definitions)
+EReservationStatus FReservationTable::MeasurePreparation(const FReservationConfig& Config,
+														 std::span<const FReservationResourceDefinition> Definitions,
+														 FReservationPreparation& OutPreparation) noexcept
+{
+	if (Config.Incarnation == 0)
+	{
+		return EReservationStatus::InvalidInput;
+	}
+	if (!FReservationValidation::IsSupportedConfig(Config) || !FReservationOwnerIndex::IsSupported(Config.OwnerLookup))
+	{
+		return EReservationStatus::UnsupportedConfiguration;
+	}
+	return FReservationProvisioner::Measure(Config, Definitions, OutPreparation);
+}
+
+EReservationStatus FReservationTable::Initialize(const FReservationConfig& Config,
+												 const std::span<const FReservationResourceDefinition> Definitions) noexcept
 {
 	if (Storage != nullptr && Storage->bIsWorkerPhase)
 	{
@@ -26,11 +39,18 @@ EReservationStatus FReservationTable::Initialize(
 	{
 		return EReservationStatus::InvalidInput;
 	}
-	if (!FReservationValidation::IsSupportedConfig(Config) || !FReservationOwnerIndex::IsSupported(Config.OwnerLookup))
+	FReservationPreparation Capacity;
+	const auto Measured = MeasurePreparation(Config, Definitions, Capacity);
+	if (Measured != EReservationStatus::Success)
 	{
-		return EReservationStatus::UnsupportedConfiguration;
+		return Measured;
 	}
-	std::unique_ptr<FReservationStorage> Pending = std::make_unique<FReservationStorage>();
+
+	auto Pending = RuntimeSupport::TryMakeUnique<FReservationStorage>();
+	if (!Pending)
+	{
+		return EReservationStatus::AllocationFailure;
+	}
 	const EReservationStatus Status = FReservationProvisioner::Prepare(Config, Definitions, *Pending);
 	if (Status == EReservationStatus::Success)
 	{
@@ -41,9 +61,12 @@ EReservationStatus FReservationTable::Initialize(
 
 FReservationResourceIndex FReservationTable::FindResource(const FReservationKey& Key) const noexcept
 {
-	const std::vector<FReservationKey>& Keys = Storage->Keys;
-	const std::vector<FReservationKey>::const_iterator Found =
-		std::lower_bound(Keys.begin(), Keys.end(), Key, FReservationValidation::LessKey);
+	const auto& Keys = Storage->Keys;
+	if (Keys.empty())
+	{
+		return FReservationLimits::InvalidResourceIndex;
+	}
+	const auto Found = std::lower_bound(Keys.begin(), Keys.end(), Key, FReservationValidation::LessKey);
 	return Found != Keys.end() && *Found == Key ? static_cast<FReservationResourceIndex>(Found - Keys.begin())
 												: FReservationLimits::InvalidResourceIndex;
 }
@@ -69,13 +92,11 @@ std::size_t FReservationTable::GetEstimatedStorageBytes() const noexcept
 	{
 		return sizeof(*this);
 	}
-	return sizeof(*this) + sizeof(FReservationStorage) + Storage->Keys.capacity() * sizeof(FReservationKey)
-		 + Storage->Records.capacity() * sizeof(FReservationRecord)
-		 + Storage->Slots.capacity() * sizeof(FReservationSlot)
-		 + Storage->Workers.capacity() * sizeof(FReservationWorkerArena)
-		 + Storage->ExpiryHeads.capacity() * sizeof(FReservationSlotIndex)
-		 + Storage->ExpiryEntries.capacity() * sizeof(FReservationExpiryEntry)
-		 + Storage->OwnerBuckets.capacity() * sizeof(FReservationOwnerBucket)
-		 + (Storage->Published == nullptr ? 0 : Storage->Keys.size() * sizeof(FReservationStorage::FPublishedIndex));
+	return sizeof(*this) + sizeof(FReservationStorage) + Storage->Keys.capacity() * sizeof(FReservationKey) +
+		   Storage->Records.capacity() * sizeof(FReservationRecord) + Storage->Slots.capacity() * sizeof(FReservationSlot) +
+		   Storage->Workers.capacity() * sizeof(FReservationWorkerArena) + Storage->ExpiryHeads.capacity() * sizeof(FReservationSlotIndex) +
+		   Storage->ExpiryEntries.capacity() * sizeof(FReservationExpiryEntry) +
+		   Storage->OwnerBuckets.capacity() * sizeof(FReservationOwnerBucket) +
+		   Storage->Published.capacity() * sizeof(FReservationStorage::FPublishedIndex);
 }
-}
+} // namespace Nexus::Reservations

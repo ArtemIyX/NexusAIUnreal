@@ -1,10 +1,8 @@
 #pragma once
 
-#include "Spatial/SpatialEditorPreviewSession.h"
-#include "Spatial/SpatialEditorPreviewTileLease.h"
+#include "Spatial/SpatialEditorPreviewController.h"
 #include "Spatial/SpatialPreviewMode.h"
 #include "Spatial/SpatialPreviewObservationSample.h"
-#include "Spatial/SpatialPreviewTileAddress.h"
 #include "GameFramework/Actor.h"
 #include <array>
 #include "NexusSpatialQueryPreview.generated.h"
@@ -31,8 +29,11 @@ public:
 	UFUNCTION(CallInEditor, Category = "Spatial preview")
 	void CancelPreview();
 
-	[[nodiscard]] const Nexus::Spatial::Editor::FSpatialEditorPreviewSession& GetPreview() const { return Preview; }
-	[[nodiscard]] bool IsRunningPreview() const { return bIsWaitingForTile || Preview.IsPending(); }
+	[[nodiscard]] Nexus::AIRuntime::FSpatialClientResult TryQueueTerrain(Nexus::Spatial::FSpatialTerrainGrid Grid,
+		std::span<const Nexus::Spatial::FSpatialTerrainSample> Samples);
+
+	[[nodiscard]] const Nexus::Spatial::Editor::FSpatialEditorPreviewSession& GetPreview() const { return Controller.GetPreview(); }
+	[[nodiscard]] bool IsRunningPreview() const { return Controller.IsPending(); }
 
 	UPROPERTY(EditInstanceOnly, Category = "Spatial preview")
 	ESpatialPreviewMode Mode = ESpatialPreviewMode::QueryAsset;
@@ -62,26 +63,17 @@ public:
 	FString PreviewStatus;
 
 private:
+	friend struct Nexus::Spatial::Editor::Tests::FSpatialEditorPreviewTestAccess;
 	void AdvancePreview();
-	void AdvancePreviewInternal();
 	void FinishPreview(Nexus::Spatial::ESpatialStatus Status, bool bPublished = false);
 	void ReleasePreview();
-	[[nodiscard]] Nexus::Spatial::ESpatialStatus FindPreviewTile(const FVector& Origin,
-		Nexus::Spatial::Editor::FSpatialPreviewTileAddress& Out) const;
-	[[nodiscard]] bool IsPreviewTileCurrent() const;
 	[[nodiscard]] Nexus::Spatial::ESpatialStatus PrepareContext(const FTransform& Transform);
 	[[nodiscard]] Nexus::Spatial::ESpatialStatus PrepareOverwatchContext(const FTransform& Transform);
-	[[nodiscard]] Nexus::Spatial::ESpatialStatus AcquireTile(UNexusSpatialWorldSubsystem& Host);
 
-	TWeakObjectPtr<UNexusSpatialWorldSubsystem> PreviewHost;
-	Nexus::Spatial::FSpatialEditorPreviewTileLease TileLease;
-	Nexus::Spatial::Editor::FSpatialPreviewTileAddress TileAddress;
-	int32 WaitingForTileTicks = 0;
 	uint64 PreviewEpoch = 0;
 	bool bIsAdvancing = false;
-	bool bIsWaitingForTile = false;
 	std::array<Nexus::Spatial::FSpatialObservationSample, Nexus::Spatial::FSpatialOverwatchDefinition::MaxSamples> CapturedSamples;
 	Nexus::Spatial::FSpatialCookedQueryLease WaitingDefinition;
-	Nexus::Spatial::FSpatialWorldQueryRequest Context;
-	Nexus::Spatial::Editor::FSpatialEditorPreviewSession Preview;
+	Nexus::AIRuntime::FSpatialRuntimeQueryRequest Context;
+	Nexus::Spatial::Editor::FSpatialEditorPreviewController Controller;
 };

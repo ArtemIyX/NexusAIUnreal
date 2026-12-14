@@ -11,15 +11,16 @@
 
 namespace Nexus::Foliage
 {
-bool FGridTransmittanceState::Resize(const FGridTransmittanceConfig& S) noexcept
+bool FGridTransmittanceState::Measure(const FGridTransmittanceConfig& S, FGridTransmittanceCapacity& Out) noexcept
 {
 	if (S.MaxOutstandingBatches == 0 || S.MaxQueriesPerBatch == 0 || S.MaxRetainedRevisions == 0
-		|| S.MaxProviderBytes < sizeof(*this) + sizeof(FGridTransmittancePort)
+		|| S.MaxProviderBytes > static_cast<std::size_t>((std::numeric_limits<std::ptrdiff_t>::max)())
+		|| S.MaxProviderBytes < sizeof(FGridTransmittanceState) + sizeof(FGridTransmittancePort)
 		|| !(S.March.FogStepMetres > 0.0 && std::isfinite(S.March.FogStepMetres)))
 	{
 		return false;
 	}
-	std::size_t Available = S.MaxProviderBytes - sizeof(*this) - sizeof(FGridTransmittancePort);
+	std::size_t Available = S.MaxProviderBytes - sizeof(FGridTransmittanceState) - sizeof(FGridTransmittancePort);
 	if (S.MaxOutstandingBatches > Available / sizeof(FGridTransmittanceBatch))
 	{
 		return false;
@@ -34,6 +35,14 @@ bool FGridTransmittanceState::Resize(const FGridTransmittanceConfig& S) noexcept
 	{
 		return false;
 	}
+	const auto ResultsBytes = S.MaxOutstandingBatches * S.MaxQueriesPerBatch * sizeof(FTransmittanceResult);
+	Out = {S.MaxProviderBytes - Available + ResultsBytes, 4};
+	return true;
+}
+bool FGridTransmittanceState::Resize(const FGridTransmittanceConfig& S) noexcept
+{
+	FGridTransmittanceCapacity Capacity;
+	if (!Measure(S, Capacity)) { return false; }
 	if (!Batches.TryResize(S.MaxOutstandingBatches) || !SequenceScratch.TryResize(S.MaxQueriesPerBatch)
 		|| !Results.TryResize(S.MaxOutstandingBatches * S.MaxQueriesPerBatch))
 	{
@@ -43,7 +52,7 @@ bool FGridTransmittanceState::Resize(const FGridTransmittanceConfig& S) noexcept
 	const std::array<std::size_t, 3> Counts{Batches.capacity(), Results.capacity(), SequenceScratch.capacity()};
 	constexpr std::array<std::size_t, 3> Sizes{
 		sizeof(FGridTransmittanceBatch), sizeof(FTransmittanceResult), sizeof(FFoliageSequence)};
-	Available = S.MaxProviderBytes - sizeof(*this) - sizeof(FGridTransmittancePort);
+	std::size_t Available = S.MaxProviderBytes - sizeof(FGridTransmittanceState) - sizeof(FGridTransmittancePort);
 	for (std::size_t Index = 0; Index < Sizes.size(); ++Index)
 	{
 		if (Counts[Index] > Available / Sizes[Index])

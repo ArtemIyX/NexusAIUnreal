@@ -4,8 +4,9 @@
 #include "Htn/Data/Structs/HtnDomainDefinition.h"
 #include "Htn/HtnApi.h"
 
-#include <memory>
-#include <vector>
+#include "Htn/Data/Structs/HtnPreparation.h"
+#include "NexusRuntimeSupport/FallibleBuffer.h"
+#include "NexusRuntimeSupport/FallibleOwner.h"
 
 namespace Nexus::HTN
 {
@@ -15,38 +16,69 @@ struct FHtnGuardMasks;
 class FHtnDomain
 {
 public:
-	NEXUSHTN_API FHtnDomain();
-	NEXUSHTN_API ~FHtnDomain();
+	NEXUSHTN_API FHtnDomain() noexcept;
+	NEXUSHTN_API ~FHtnDomain() noexcept;
 	FHtnDomain(const FHtnDomain&) = delete;
 	FHtnDomain& operator=(const FHtnDomain&) = delete;
 
-	// Preparation may allocate. After success, const access is safe across concurrent plans.
-	[[nodiscard]] NEXUSHTN_API FHtnDiagnostic Prepare(const FHtnDomainDefinition& Definition);
-	[[nodiscard]] bool IsPrepared() const noexcept { return bIsPrepared; }
-	[[nodiscard]] FHtnFactMask GetAllowedFacts() const noexcept { return AllowedFacts; }
-	[[nodiscard]] FHtnDepth GetMaxDepth() const noexcept { return MaxDepth; }
+	// Nonallocating envelope and byte validation; Prepare also verifies ownership and the complete task graph.
+	// Failure preserves output. Optional packed masks are selected only when their byte/peak reservation fits.
+	[[nodiscard]] static NEXUSHTN_API FHtnDiagnostic MeasurePreparation(const FHtnDomainDefinition& Definition,
+																		const FHtnPreparationLimits& Limits,
+																		FHtnPreparationCapacity& Out) noexcept;
+	// Preparation owns every definition. Failure preserves the domain; successful domains remain immutable.
+	[[nodiscard]] NEXUSHTN_API FHtnDiagnostic Prepare(const FHtnDomainDefinition& Definition,
+													  const FHtnPreparationLimits& Limits = {}) noexcept;
+	[[nodiscard]] NEXUSHTN_API std::size_t GetPreparedStorageBytes() const noexcept;
+	[[nodiscard]] bool IsPrepared() const noexcept
+	{
+		return bIsPrepared;
+	}
+	[[nodiscard]] FHtnFactMask GetAllowedFacts() const noexcept
+	{
+		return AllowedFacts;
+	}
+	[[nodiscard]] FHtnDepth GetMaxDepth() const noexcept
+	{
+		return MaxDepth;
+	}
 	[[nodiscard]] NEXUSHTN_API bool IsValidTask(const FHtnTaskRef& Task) const noexcept;
-	[[nodiscard]] std::span<const FHtnPrimitive> GetPrimitives() const noexcept { return Primitives; }
-	[[nodiscard]] std::span<const FHtnCompound> GetCompounds() const noexcept { return Compounds; }
-	[[nodiscard]] std::span<const FHtnMethod> GetMethods() const noexcept { return Methods; }
-	[[nodiscard]] std::span<const FHtnTaskRef> GetSubtasks() const noexcept { return Subtasks; }
-	[[nodiscard]] std::span<const FHtnMethodId> GetRankedMethods() const noexcept { return RankedMethods; }
+	[[nodiscard]] std::span<const FHtnPrimitive> GetPrimitives() const noexcept
+	{
+		return Primitives;
+	}
+	[[nodiscard]] std::span<const FHtnCompound> GetCompounds() const noexcept
+	{
+		return Compounds;
+	}
+	[[nodiscard]] std::span<const FHtnMethod> GetMethods() const noexcept
+	{
+		return Methods;
+	}
+	[[nodiscard]] std::span<const FHtnTaskRef> GetSubtasks() const noexcept
+	{
+		return Subtasks;
+	}
+	[[nodiscard]] std::span<const FHtnMethodId> GetRankedMethods() const noexcept
+	{
+		return RankedMethods;
+	}
 
 private:
 	friend class FHtnPlannerSearch;
 
 	[[nodiscard]] static bool HasVectorWidth(const FHtnCompound& Compound) noexcept;
-	[[nodiscard]] static std::unique_ptr<FHtnGuardMasks> BuildGuardMasks(
-		const FHtnDomainDefinition& Definition, std::span<const FHtnMethodId> Ranked);
+	[[nodiscard]] static RuntimeSupport::TUnique<FHtnGuardMasks> BuildGuardMasks(const FHtnDomainDefinition& Definition,
+																				 std::span<const FHtnMethodId> Ranked) noexcept;
 
-	std::vector<FHtnPrimitive> Primitives;
-	std::vector<FHtnCompound> Compounds;
-	std::vector<FHtnMethod> Methods;
-	std::vector<FHtnTaskRef> Subtasks;
-	std::vector<FHtnMethodId> RankedMethods;
+	RuntimeSupport::FBuffer<FHtnPrimitive> Primitives;
+	RuntimeSupport::FBuffer<FHtnCompound> Compounds;
+	RuntimeSupport::FBuffer<FHtnMethod> Methods;
+	RuntimeSupport::FBuffer<FHtnTaskRef> Subtasks;
+	RuntimeSupport::FBuffer<FHtnMethodId> RankedMethods;
 	FHtnFactMask AllowedFacts = 0;
 	FHtnDepth MaxDepth = 0;
 	bool bIsPrepared = false;
-	std::unique_ptr<FHtnGuardMasks> GuardMasks;
+	RuntimeSupport::TUnique<FHtnGuardMasks> GuardMasks;
 };
-}
+} // namespace Nexus::HTN

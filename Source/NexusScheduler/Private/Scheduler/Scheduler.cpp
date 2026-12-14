@@ -1,152 +1,55 @@
 #include "Scheduler/Scheduler.h"
 #include "SchedulerTickPlan.h"
-#include "Scheduler/Data/Structs/FSchedulerConfig.h"
-#include "Scheduler/SchedulerLimits.h"
-
 #include <algorithm>
+#include <cstdlib>
 #include <utility>
 
 namespace Nexus::Scheduler
 {
 FScheduler::FScheduler() noexcept = default;
 FScheduler::~FScheduler() = default;
-FScheduler::FScheduler(FScheduler&& Other) noexcept = default;
-FScheduler& FScheduler::operator=(FScheduler&& Other) noexcept = default;
-
-FScheduler::FScheduler(const FScheduler& Other)
-	: Slices(Other.Slices)
-	, Backend(Other.Backend)
-	, bUseSimdIdSort(Other.bUseSimdIdSort)
-	, bUseSimdCandidateSort(Other.bUseSimdCandidateSort)
-	, bUseSimdFilters(Other.bUseSimdFilters)
-	, bIsAutomaticSort(Other.bIsAutomaticSort)
-	, MaxRequests(Other.MaxRequests)
-	, AgingWaitTicks(Other.AgingWaitTicks)
-	, Degradation(Other.Degradation)
-	, State(Other.State)
-	, bIsInitialized(Other.bIsInitialized)
+FScheduler::FScheduler(FScheduler&& Other) noexcept
+	: FScheduler()
 {
+	*this = std::move(Other);
 }
 
-FScheduler& FScheduler::operator=(const FScheduler& Other)
+FScheduler& FScheduler::operator=(FScheduler&& Other) noexcept
 {
 	if (this != &Other)
 	{
-		FScheduler Copy(Other);
-		*this = std::move(Copy);
+		Slices = std::move(Other.Slices);
+		TickScratch = std::move(Other.TickScratch);
+		Preparation = std::exchange(Other.Preparation, {});
+		Backend = std::exchange(Other.Backend, ESchedulerBackend::ScalarFast);
+		bUseSimdIdSort = std::exchange(Other.bUseSimdIdSort, false);
+		bUseSimdCandidateSort = std::exchange(Other.bUseSimdCandidateSort, false);
+		bUseSimdFilters = std::exchange(Other.bUseSimdFilters, false);
+		bIsAutomaticSort = std::exchange(Other.bIsAutomaticSort, false);
+		MaxRequests = std::exchange(Other.MaxRequests, 0);
+		AgingWaitTicks = std::exchange(Other.AgingWaitTicks, 0);
+		Degradation = std::exchange(Other.Degradation, {});
+		State = std::exchange(Other.State, {});
+		bIsInitialized = std::exchange(Other.bIsInitialized, false);
 	}
 	return *this;
 }
 
-bool FScheduler::SortBySliceId(const FSchedulerSliceDefinition& First, const FSchedulerSliceDefinition& Second) noexcept
+FScheduler::FScheduler(const FScheduler& Other)
 {
-	return First.SliceId < Second.SliceId;
+	if (Other.TryClone(*this) != ESchedulerStatus::Success)
+	{
+		std::abort();
+	}
 }
 
-bool FScheduler::IsPolicyValid(const FSchedulerSliceDefinition& Slice, const FSchedulerLevel LevelCount) noexcept
+FScheduler& FScheduler::operator=(const FScheduler& Other)
 {
-	if (Slice.OptionalPolicies.size() != LevelCount)
+	if (Other.TryClone(*this) != ESchedulerStatus::Success)
 	{
-		return false;
+		std::abort();
 	}
-	const FSchedulerOptionalPolicy& First = Slice.OptionalPolicies.front();
-	if (!First.bIsEnabled || First.PeriodTicks != Slice.BasePeriodTicks)
-	{
-		return false;
-	}
-	for (const FSchedulerOptionalPolicy& Policy : Slice.OptionalPolicies)
-	{
-		if (Policy.PeriodTicks == 0)
-		{
-			return false;
-		}
-	}
-	return true;
-}
-
-ESchedulerStatus FScheduler::ValidateConfig(const FSchedulerConfig& Config) noexcept
-{
-	if (Config.MaxRequests > FSchedulerLimits::MaxRequests || Config.Slices.size() > FSchedulerLimits::MaxSlices)
-	{
-		return ESchedulerStatus::InvalidLimit;
-	}
-	const FSchedulerDegradationConfig& Degradation = Config.Degradation;
-	if (Degradation.LevelCount == 0 || Degradation.LevelCount > FSchedulerLimits::MaxLevels
-		|| Degradation.ExitPermille >= Degradation.EnterPermille
-		|| Degradation.EnterPermille > FSchedulerDegradationConfig::PermilleScale || Degradation.RecoveryTicks == 0)
-	{
-		return ESchedulerStatus::InvalidDegradation;
-	}
-	for (const FSchedulerSliceDefinition& Slice : Config.Slices)
-	{
-		if (Slice.BasePeriodTicks == 0)
-		{
-			return ESchedulerStatus::InvalidSlice;
-		}
-		if (!FScheduler::IsPolicyValid(Slice, Degradation.LevelCount))
-		{
-			return ESchedulerStatus::InvalidSlicePolicy;
-		}
-	}
-	return ESchedulerStatus::Success;
-}
-
-ESchedulerStatus FScheduler::Initialize(const FSchedulerConfig& Config)
-{
-	const ESchedulerStatus Status = FScheduler::ValidateConfig(Config);
-	if (Status != ESchedulerStatus::Success)
-	{
-		return Status;
-	}
-
-	std::vector<FSchedulerSliceDefinition> Candidate;
-	Candidate.reserve(Config.Slices.size());
-	for (const FSchedulerSliceDefinition& Slice : Config.Slices)
-	{
-		Candidate.push_back(Slice);
-	}
-	std::ranges::sort(Candidate, FScheduler::SortBySliceId);
-	for (std::size_t Index = 1; Index < Candidate.size(); ++Index)
-	{
-		if (Candidate[Index - 1].SliceId == Candidate[Index].SliceId)
-		{
-			return ESchedulerStatus::DuplicateSlice;
-		}
-	}
-
-	if (!IsBackendAvailable(Config.Backend))
-	{
-		return ESchedulerStatus::UnsupportedBackend;
-	}
-
-	const bool bIsAutoBackend = Config.Backend == ESchedulerBackend::Auto;
-	const bool bHasExplicitSorts = Config.bUseSimdIdSort || Config.bUseSimdCandidateSort;
-	ESchedulerBackend Selected = Config.Backend;
-	if (bIsAutoBackend)
-	{
-		Selected = ESchedulerBackend::ScalarFast;
-		if (IsBackendAvailable(ESchedulerBackend::AVX512))
-		{
-			Selected = ESchedulerBackend::AVX512;
-		}
-		else if (bHasExplicitSorts && IsBackendAvailable(ESchedulerBackend::AVX2))
-		{
-			Selected = ESchedulerBackend::AVX2;
-		}
-	}
-	Slices = std::move(Candidate);
-	Backend = Selected;
-	bIsAutomaticSort = bIsAutoBackend && !bHasExplicitSorts;
-	bUseSimdIdSort = bIsAutomaticSort || Config.bUseSimdIdSort;
-	bUseSimdCandidateSort = bIsAutomaticSort || Config.bUseSimdCandidateSort;
-	bUseSimdFilters = !bIsAutoBackend && Config.bUseSimdFilters;
-	MaxRequests = Config.MaxRequests;
-	AgingWaitTicks = Config.AgingWaitTicks;
-	Degradation = Config.Degradation;
-	State = {};
-	TickScratch.reset();
-	bIsInitialized = true;
-	return ESchedulerStatus::Success;
+	return *this;
 }
 
 ESchedulerBackend FScheduler::SortBackend(const std::size_t Count, const bool bIsEnabled) const noexcept
@@ -171,8 +74,8 @@ std::size_t FScheduler::FindSliceIndex(const FSchedulerSliceId SliceId) const no
 	{
 		return Offset;
 	}
-	const std::vector<FSchedulerSliceDefinition>::const_iterator Search =
-		std::ranges::lower_bound(Slices, SliceId, {}, &FSchedulerSliceDefinition::SliceId);
+	const auto Search =
+		std::ranges::lower_bound(Slices, SliceId, {}, &FStoredSchedulerSlice::SliceId);
 	if (Search == Slices.end() || Search->SliceId != SliceId)
 	{
 		return Slices.size();

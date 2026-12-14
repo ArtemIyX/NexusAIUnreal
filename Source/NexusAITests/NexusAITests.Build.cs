@@ -47,6 +47,9 @@ public class NexusAITests : ModuleRules
         PrivateDependencyModuleNames.Add("NexusVision");
         PrivateDependencyModuleNames.Add("NexusFoliage");
         PrivateDependencyModuleNames.Add("NexusRuntimeSupport");
+        PrivateDependencyModuleNames.Add("NexusAIRuntime");
+        PrivateDependencyModuleNames.Add("NexusAITransport");
+        PrivateIncludePaths.Add(System.IO.Path.GetFullPath(System.IO.Path.Combine(ModuleDirectory, "../../Examples/Portable")));
         bool EnableVisionInsights = Target.Configuration != UnrealTargetConfiguration.Shipping
             && System.Environment.GetEnvironmentVariable("NEXUSVISION_INSIGHTS") == "1";
         PrivateDefinitions.Add("NEXUSVISION_INSIGHTS=" + (EnableVisionInsights ? "1" : "0"));
