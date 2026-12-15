@@ -32,7 +32,7 @@ EUtilityFitApplyStatus FUtilityWeightFitter::Apply(UNexusUtilityProfile& Profile
 		return EUtilityFitApplyStatus::InvalidProposal;
 	}
 	// A synchronous Modify listener may replace the caller's proposal while Apply is in progress.
-	const TSharedPtr<const FUtilityFitEvidence> PinnedEvidence = Proposal.Evidence;
+	const auto PinnedEvidence = Proposal.Evidence;
 	const FUtilityFitEvidence& Evidence = *PinnedEvidence;
 	TArray<FUtilityFitCase> Cases;
 	if (Evidence.Asset.Get() != &Profile || FUtilityFitModel::CollectCases(Profile, Sets, Cases) != EUtilityFitReason::None

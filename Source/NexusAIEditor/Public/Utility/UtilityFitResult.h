@@ -5,7 +5,7 @@
 #include "Utility/UtilityFitWeight.h"
 #include "Utility/Profile/UtilityProfileError.h"
 #include "Containers/Array.h"
-#include "Templates/SharedPointer.h"
+#include "NexusRuntimeSupport/FallibleOwner.h"
 
 namespace Nexus::Utility
 {
@@ -27,6 +27,6 @@ struct FUtilityFitResult
 
 private:
 	friend class FUtilityWeightFitter;
-	TSharedPtr<const FUtilityFitEvidence> Evidence;
+	RuntimeSupport::TShared<const FUtilityFitEvidence> Evidence;
 };
 }

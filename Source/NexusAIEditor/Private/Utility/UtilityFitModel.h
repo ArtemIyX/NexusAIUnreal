@@ -47,6 +47,8 @@ struct FUtilityFitSetSnapshot
 class FUtilityFitEvidence
 {
 public:
+	FUtilityFitEvidence() noexcept = default;
+
 	TWeakObjectPtr<const UNexusUtilityProfile> Asset;
 	FUtilityRuntimeProfileLease Source;
 	FUtilityRuntimeProfileLease Active;
