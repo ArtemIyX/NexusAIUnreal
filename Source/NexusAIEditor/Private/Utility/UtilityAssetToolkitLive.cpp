@@ -54,11 +54,11 @@ FReply FUtilityAssetToolkit::RecordLive()
 	if (Agent && Agent->RequestUtilityCapture())
 	{
 		Recording = Agent;
-		Status = NSLOCTEXT("NexusUtility", "CaptureQueued", "Recording requested for the selected agent's next admitted decision.");
+		SetStatus(NSLOCTEXT("NexusUtility", "CaptureQueued", "Recording requested for the selected agent's next admitted decision."));
 	}
 	else
 	{
-		Status = NSLOCTEXT("NexusUtility", "CaptureUnavailable", "Select one active Game or PIE Utility agent using this profile.");
+		SetStatus(NSLOCTEXT("NexusUtility", "CaptureUnavailable", "Select one active Game or PIE Utility agent using this profile."), EStatusTone::Warning);
 	}
 	return FReply::Handled();
 }
@@ -70,14 +70,14 @@ FReply FUtilityAssetToolkit::FreezeLive()
 	{
 		ShowPreview(Session.Replay());
 		const FUtilityDecisionCapture& Capture = Session.GetFrozen();
-		Status = FText::FromString(FString::Printf(TEXT("Frozen tick %llu · seed %llu · cooked revision %llu"),
-			Capture.Tick, Capture.Seed, Capture.Profile->GetCooked().GetRevision()));
+		SetStatus(FText::FromString(FString::Printf(TEXT("Frozen tick %llu · seed %llu · cooked revision %llu"),
+			Capture.Tick, Capture.Seed, Capture.Profile->GetCooked().GetRevision())), EStatusTone::Success);
 	}
 	else
 	{
-		Status = Agent
+		SetStatus(Agent
 			? NSLOCTEXT("NexusUtility", "CapturePending", "The selected agent has not completed an admitted decision yet.")
-			: NSLOCTEXT("NexusUtility", "CaptureNoAgent", "Record from an active agent first.");
+			: NSLOCTEXT("NexusUtility", "CaptureNoAgent", "Record from an active agent first."), EStatusTone::Warning);
 	}
 	return FReply::Handled();
 }
@@ -95,9 +95,12 @@ FReply FUtilityAssetToolkit::TweakFrozen()
 		{
 			DraftDetails->ForceRefresh();
 		}
+		RefreshPreviewInputs();
+		bUseFixtureInput = false;
+		RebuildFixtures();
 		return PreviewDraft();
 	}
-	Status = NSLOCTEXT("NexusUtility", "CaptureCannotEdit", "These recorded inputs cannot be represented in a fixture. Replay the frozen capture.");
+	SetStatus(NSLOCTEXT("NexusUtility", "CaptureCannotEdit", "These recorded inputs cannot be represented in a fixture. Replay the frozen capture."), EStatusTone::Warning);
 	return FReply::Handled();
 }
 
@@ -106,7 +109,7 @@ FReply FUtilityAssetToolkit::ReplayFrozen()
 	if (HasFrozen())
 	{
 		ShowPreview(Session.Replay());
-		Status = NSLOCTEXT("NexusUtility", "ReplayComplete", "Replayed the frozen inputs with their original profile revision.");
+		SetStatus(NSLOCTEXT("NexusUtility", "ReplayComplete", "Replayed the frozen inputs with their original profile revision."), EStatusTone::Success);
 	}
 	return FReply::Handled();
 }

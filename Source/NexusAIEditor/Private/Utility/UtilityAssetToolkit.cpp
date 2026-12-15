@@ -1,7 +1,9 @@
 #include "UtilityAssetToolkit.h"
 #include "NexusUtilityPreviewInput.h"
+#include "UtilityEditorStyle.h"
 #include "Utility/NexusUtilityProfile.h"
 #include "Editor.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/App.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -10,7 +12,6 @@ namespace Nexus::Utility
 {
 const FName FUtilityAssetToolkit::AuthoringTab(TEXT("NexusUtility.Authoring"));
 const FName FUtilityAssetToolkit::FixtureTab(TEXT("NexusUtility.Fixtures"));
-const FName FUtilityAssetToolkit::ReviewTab(TEXT("NexusUtility.Review"));
 
 bool FUtilityEditorSession::CanOpenToolkit()
 {
@@ -65,13 +66,12 @@ bool FUtilityAssetToolkit::Initialize(UNexusUtilityProfile& InProfile, UNexusUti
 	RebuildNavigation();
 	RebuildFixtures();
 	Cooked = InProfile.AcquireRevision();
-	Status = NSLOCTEXT("NexusUtility", "InitialCookStatus", "Validate Cook to check authoring and inspect compiled curves.");
-	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout(TEXT("NexusUtilityEditor_v1"))
-		->AddArea(FTabManager::NewPrimaryArea()->SetOrientation(Orient_Horizontal)
-			->Split(FTabManager::NewStack()->SetSizeCoefficient(0.47F)
-				->AddTab(AuthoringTab, ETabState::OpenedTab)->AddTab(FixtureTab, ETabState::OpenedTab)->SetForegroundTab(AuthoringTab))
-			->Split(FTabManager::NewStack()->SetSizeCoefficient(0.53F)
-				->AddTab(ReviewTab, ETabState::OpenedTab)->SetHideTabWell(true)));
+	SetStatus(NSLOCTEXT("NexusUtility", "InitialCookStatus", "Choose an item to edit, or run a preview with sample inputs."));
+	bUseFixtureInput = HasFixture();
+	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout(TEXT("NexusUtilityEditor_v4"))
+		->AddArea(FTabManager::NewPrimaryArea()
+			->Split(FTabManager::NewStack()->AddTab(AuthoringTab, ETabState::OpenedTab)
+				->AddTab(FixtureTab, ETabState::OpenedTab)->SetForegroundTab(AuthoringTab)));
 	InitAssetEditor(EToolkitMode::Standalone, {}, GetToolkitFName(), Layout, true, true, Editable);
 	if (GEditor)
 	{
@@ -112,33 +112,41 @@ FString FUtilityAssetToolkit::GetWorldCentricTabPrefix() const
 
 FLinearColor FUtilityAssetToolkit::GetWorldCentricTabColorScale() const
 {
-	return {0.18F, 0.62F, 0.74F};
+	return FUtilityEditorStyle::Color(TEXT("Accent"));
 }
 
 void FUtilityAssetToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& Manager)
 {
 	FAssetEditorToolkit::RegisterTabSpawners(Manager);
 	Manager->RegisterTabSpawner(AuthoringTab, FOnSpawnTab::CreateSP(this, &FUtilityAssetToolkit::SpawnAuthoring))
-		.SetDisplayName(NSLOCTEXT("NexusUtility", "AuthoringTab", "Profile"));
+		.SetDisplayName(NSLOCTEXT("NexusUtility", "ProfileWorkspace", "Utility Profile"));
 	Manager->RegisterTabSpawner(FixtureTab, FOnSpawnTab::CreateSP(this, &FUtilityAssetToolkit::SpawnFixtures))
 		.SetDisplayName(NSLOCTEXT("NexusUtility", "FixtureTab", "Fixture Set"));
-	Manager->RegisterTabSpawner(ReviewTab, FOnSpawnTab::CreateSP(this, &FUtilityAssetToolkit::SpawnReview))
-		.SetDisplayName(NSLOCTEXT("NexusUtility", "ReviewTab", "Preview and Fit"));
 }
 
 void FUtilityAssetToolkit::UnregisterTabSpawners(const TSharedRef<FTabManager>& Manager)
 {
 	Manager->UnregisterTabSpawner(AuthoringTab);
 	Manager->UnregisterTabSpawner(FixtureTab);
-	Manager->UnregisterTabSpawner(ReviewTab);
 	FAssetEditorToolkit::UnregisterTabSpawners(Manager);
+}
+
+bool FUtilityAssetToolkit::MatchesContext(const FTransactionContext&,
+	const TArray<TPair<UObject*, FTransactionObjectEvent>>& Objects) const
+{
+	return Objects.ContainsByPredicate([this](const TPair<UObject*, FTransactionObjectEvent>& Entry)
+	{
+		return Entry.Key && (Entry.Key == Profile.Get() || Entry.Key == FixtureSet.Get() || Entry.Key == Draft.Get());
+	});
 }
 
 void FUtilityAssetToolkit::PostUndo(bool bSuccess)
 {
 	if (bSuccess)
 	{
+		RebuildFixtures();
 		InvalidateAuthoring();
+		RequestAuthoringForm();
 	}
 }
 

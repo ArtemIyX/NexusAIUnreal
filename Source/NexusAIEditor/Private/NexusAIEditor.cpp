@@ -1,12 +1,14 @@
 #include "NexusAIEditor.h"
 #include "Spatial/NexusSpatialPreviewScene.h"
 #include "Spatial/SpatialPreviewVisualizer.h"
+#include "Utility/UtilityEditorStyle.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Misc/CoreDelegates.h"
 #include "UnrealEdGlobals.h"
 
 void FNexusAIEditorModule::StartupModule()
 {
+	Nexus::Utility::FUtilityEditorStyle::Register();
 	if (GUnrealEd)
 	{
 		RegisterPreviewVisualizer();
@@ -24,6 +26,7 @@ void FNexusAIEditorModule::ShutdownModule()
 	{
 		GUnrealEd->UnregisterComponentVisualizer(UNexusSpatialPreviewScene::StaticClass()->GetFName());
 	}
+	Nexus::Utility::FUtilityEditorStyle::Unregister();
 }
 
 void FNexusAIEditorModule::RegisterPreviewVisualizer()
