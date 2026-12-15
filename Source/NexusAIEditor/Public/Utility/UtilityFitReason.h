@@ -22,5 +22,6 @@ enum class EUtilityFitReason : uint8
 	ConflictingConstraints,
 	WorkLimit,
 	RuntimeVerification,
+	AllocationFailure,
 };
 }

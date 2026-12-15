@@ -1,158 +1,139 @@
 #include "AITransport/OwnedMessageLane.h"
+#include "Budget.h"
 
 #include <algorithm>
+#include <initializer_list>
 #include <limits>
 
 namespace Nexus::AITransport
 {
+using FOwnedMessageQueue = TSpscChannel<FEnvelope, MaxOwnedMessageBytes>;
 struct FOwnedMessageLaneState
 {
-	TSpscChannel<FEnvelope, MaxOwnedMessageBytes> Channel;
+	FOwnedMessageQueue Channel;
 	FOwnedMessageLaneDescription Description;
+	bool IsClosed() const noexcept
+	{
+		FChannelCutoff Cutoff;
+		return Channel.CaptureCutoff(Cutoff) != Status::Success || Cutoff.IsClosed();
+	}
 };
 
-namespace
+static Status DescribeLane(const LaneRef& Lane, FOwnedMessageLaneDescription& Out) noexcept
 {
-std::atomic_uint64_t NextLaneId{1};
-
-std::uint64_t AcquireLaneId() noexcept
-{
-	std::uint64_t Candidate = NextLaneId.load(std::memory_order_relaxed);
-	while (Candidate != (std::numeric_limits<std::uint64_t>::max)())
+	if (!Lane)
 	{
-		if (NextLaneId.compare_exchange_weak(Candidate, Candidate + 1, std::memory_order_relaxed))
-		{
-			return Candidate;
-		}
+		return Status::NotPrepared;
 	}
-	return 0;
+	Out = Lane->Description;
+	return Status::Success;
 }
 
-bool Valid(FEndpointHandle Endpoint) noexcept
+static Size RetainedLaneBytes(const LaneRef& Lane) noexcept
 {
-	return Endpoint.Registry != 0 && Endpoint.Id != 0 && Endpoint.Generation != 0;
+	return Lane ? Lane->Description.RetainedStorageBytes : 0;
 }
 
-FChannelConfig ChannelConfig(const FOwnedMessageLaneConfig& Config) noexcept
+static Status PlanLane(
+	const FOwnedMessageLaneConfig& Config, FChannelCapacity& Out, FChannelConfig& QueueConfig) noexcept
 {
-	const auto Budget = static_cast<std::size_t>((std::min)(Config.MaxReservedBytes,
-		static_cast<std::uint64_t>((std::numeric_limits<std::ptrdiff_t>::max)())));
-	return {Config.QueueSlots, Config.MaxPayloadBytes, Budget - RuntimeSupport::SharedAllocationSize<FOwnedMessageLaneState>()};
-}
-}
-
-FOwnedMessageLane::~FOwnedMessageLane() noexcept
-{
-	Close();
-}
-
-ETransportStatus FOwnedMessageLane::Measure(const FOwnedMessageLaneConfig& Config, FChannelCapacity& Out) noexcept
-{
-	constexpr auto StateBytes = RuntimeSupport::SharedAllocationSize<FOwnedMessageLaneState>();
-	const auto Budget = (std::min)(Config.MaxReservedBytes,
-		static_cast<std::uint64_t>((std::numeric_limits<std::ptrdiff_t>::max)()));
+	constexpr Size StateBytes = RuntimeSupport::SharedAllocationSize<FOwnedMessageLaneState>();
+	const auto Budget = (std::min)(Config.MaxReservedBytes, U64(PTRDIFF_MAX));
 	if (Budget < StateBytes)
 	{
-		return ETransportStatus::CapacityExceeded;
+		return Status::CapacityExceeded;
 	}
-	FChannelCapacity Channel;
-	const auto Status = TSpscChannel<FEnvelope, MaxOwnedMessageBytes>::Measure(ChannelConfig(Config), Channel);
-	if (Status != ETransportStatus::Success)
+	QueueConfig = {Config.QueueSlots, Config.MaxPayloadBytes, Size(Budget - StateBytes)};
+	const auto Result = FOwnedMessageQueue::Measure(QueueConfig, Out);
+	if (Result == Status::Success)
 	{
-		return Status;
+		++Out.AllocationCount;
+		Out.ReservedBytes += StateBytes;
 	}
-	Out = {StateBytes + Channel.ReservedBytes, Channel.AllocationCount + 1};
-	return ETransportStatus::Success;
+	return Result;
 }
 
-ETransportStatus FOwnedMessageLane::Prepare(const FOwnedMessageLaneConfig& Config, FEndpointHandle Source, FEndpointHandle Destination) noexcept
+Status FOwnedMessageLane::Measure(const FOwnedMessageLaneConfig& Config, FChannelCapacity& Out) noexcept
+{
+	FChannelConfig QueueConfig;
+	return PlanLane(Config, Out, QueueConfig);
+}
+Status FOwnedMessageLane::Prepare(
+	const FOwnedMessageLaneConfig& Config, FEndpointHandle Source, FEndpointHandle Destination) noexcept
 {
 	if (State && !State.IsUnique())
 	{
-		return ETransportStatus::Busy;
+		return Status::Busy;
 	}
-	if (!Valid(Source) || !Valid(Destination) || Source == Destination)
+	if (Source == Destination)
 	{
-		return ETransportStatus::InvalidConfiguration;
+		return Status::InvalidConfiguration;
 	}
+	for (const FEndpointHandle Endpoint : {Source, Destination})
+	{
+		if (!Endpoint.Id || !Endpoint.Generation || !Endpoint.Registry)
+		{
+			return Status::InvalidConfiguration;
+		}
+	}
+	FChannelConfig QueueConfig;
 	FChannelCapacity Capacity;
-	const auto Measured = Measure(Config, Capacity);
-	if (Measured != ETransportStatus::Success)
+	auto Result = PlanLane(Config, Capacity, QueueConfig);
+	if (Result != Status::Success)
 	{
-		return Measured;
+		return Result;
 	}
 	auto Candidate = RuntimeSupport::TryMakeShared<FOwnedMessageLaneState>();
 	if (!Candidate)
 	{
-		return ETransportStatus::AllocationFailure;
+		return Status::AllocationFailure;
 	}
-	const auto Prepared = Candidate->Channel.Prepare(ChannelConfig(Config));
-	if (Prepared != ETransportStatus::Success)
+	Result = Candidate->Channel.Prepare(QueueConfig);
+	if (Result != Status::Success)
 	{
-		return Prepared;
+		return Result;
 	}
-	const auto Identity = AcquireLaneId();
-	if (Identity == 0)
+	static std::atomic_uint64_t NextLaneId{1};
+	FOwnedMessageLaneId LaneId;
+	LaneId.Value = Detail::Issue(NextLaneId);
+	if (!LaneId.IsValid())
 	{
-		return ETransportStatus::IdentityExhausted;
+		return Status::IdentityExhausted;
 	}
-	Candidate->Description.Source = Source;
-	Candidate->Description.Destination = Destination;
-	Candidate->Description.QueueSlots = Config.QueueSlots;
-	Candidate->Description.MaxPayloadBytes = Config.MaxPayloadBytes;
-	Candidate->Description.RetainedStorageBytes = Capacity.ReservedBytes;
-	Candidate->Description.LaneId.Value = Identity;
-	State.swap(Candidate);
+	Candidate->Description = {
+		Source, Destination, Config.QueueSlots, Config.MaxPayloadBytes, Capacity.ReservedBytes, LaneId};
 	bRolesOpened = false;
-	return ETransportStatus::Success;
+	State.swap(Candidate);
+	return Result;
 }
-
-ETransportStatus FOwnedMessageLane::OpenRoles(FOwnedMessageProducer& OutProducer, FOwnedMessageConsumer& OutConsumer) noexcept
+Status FOwnedMessageLane::OpenRoles(FOwnedMessageProducer& OutProducer, FOwnedMessageConsumer& OutConsumer) noexcept
 {
 	if (!State)
 	{
-		return ETransportStatus::NotPrepared;
+		return Status::NotPrepared;
 	}
 	if (bRolesOpened)
 	{
-		return ETransportStatus::RolesAlreadyOpened;
+		return Status::RolesAlreadyOpened;
 	}
-	if (OutProducer.State || OutConsumer.State)
+	if (OutConsumer.State || OutProducer.State)
 	{
-		return ETransportStatus::InvalidConfiguration;
+		return Status::InvalidConfiguration;
 	}
-	FChannelCutoff Cutoff;
-	const auto Status = State->Channel.CaptureCutoff(Cutoff);
-	if (Status != ETransportStatus::Success)
+	if (State->IsClosed())
 	{
-		return Status;
+		return Status::Closed;
 	}
-	if (Cutoff.IsClosed())
-	{
-		return ETransportStatus::Closed;
-	}
-	OutProducer.State = State;
-	OutProducer.bHasPublished = false;
-	OutConsumer.State = State;
 	bRolesOpened = true;
-	return ETransportStatus::Success;
+	OutProducer.bHasPublished = false;
+	OutProducer.State = State;
+	OutConsumer.State = State;
+	return Status::Success;
 }
-
-ETransportStatus FOwnedMessageLane::Describe(FOwnedMessageLaneDescription& Out) const noexcept
+FOwnedMessageLane::~FOwnedMessageLane() noexcept
 {
-	if (!State)
-	{
-		return ETransportStatus::NotPrepared;
-	}
-	Out = State->Description;
-	return ETransportStatus::Success;
+	Close();
 }
-
-std::size_t FOwnedMessageLane::GetRetainedStorageBytes() const noexcept
-{
-	return State ? State->Description.RetainedStorageBytes : 0;
-}
-
 void FOwnedMessageLane::Close() noexcept
 {
 	if (State)
@@ -160,71 +141,61 @@ void FOwnedMessageLane::Close() noexcept
 		State->Channel.Close();
 	}
 }
-
-ETransportStatus FOwnedMessageProducer::TrySend(std::uint32_t Schema, std::span<const std::byte> Payload) noexcept
+bool FOwnedMessageProducer::IsClosed() const noexcept
+{
+	return !State || State->IsClosed();
+}
+Status FOwnedMessageProducer::TrySend(U32 Schema, ByteView Payload) noexcept
 {
 	if (!State)
 	{
-		return ETransportStatus::NotPrepared;
+		return Status::NotPrepared;
 	}
-	if (Schema == 0 || Payload.size() > State->Description.MaxPayloadBytes)
+	const auto& Description = State->Description;
+	if (!Schema || Payload.size() > Description.MaxPayloadBytes)
 	{
-		return ETransportStatus::InvalidPayload;
+		return Status::InvalidPayload;
 	}
 	FOwnedMessage Message;
-	Message.Header = {State->Description.Source, State->Description.Destination, Schema};
-	Message.PayloadBytes = static_cast<std::uint32_t>(Payload.size());
-	std::copy(Payload.begin(), Payload.end(), Message.Payload.begin());
-	const auto Status = State->Channel.TryPush(Message);
-	if (Status == ETransportStatus::Success)
+	Message.Header = {Description.Source, Description.Destination, Schema};
+	Detail::Fill(Message, Payload);
+	const auto Result = State->Channel.TryPush(Message);
+	if (Result == Status::Success)
 	{
 		bHasPublished = true;
 	}
-	return Status;
+	return Result;
 }
-
-bool FOwnedMessageProducer::IsClosed() const noexcept
+Status FOwnedMessageConsumer::TryReceive(FOwnedMessage& Out) noexcept
 {
 	if (!State)
 	{
-		return true;
+		return Status::NotPrepared;
 	}
-	FChannelCutoff Cutoff;
-	return State->Channel.CaptureCutoff(Cutoff) != ETransportStatus::Success || Cutoff.IsClosed();
+	return State->Channel.TryPop(Out);
 }
-
-ETransportStatus FOwnedMessageProducer::Describe(FOwnedMessageLaneDescription& Out) const noexcept
+Status FOwnedMessageConsumer::Describe(FOwnedMessageLaneDescription& Out) const noexcept
 {
-	if (!State)
-	{
-		return ETransportStatus::NotPrepared;
-	}
-	Out = State->Description;
-	return ETransportStatus::Success;
+	return DescribeLane(State, Out);
 }
-
-std::size_t FOwnedMessageProducer::GetRetainedStorageBytes() const noexcept
+Size FOwnedMessageConsumer::GetRetainedStorageBytes() const noexcept
 {
-	return State ? State->Description.RetainedStorageBytes : 0;
+	return RetainedLaneBytes(State);
 }
-
-ETransportStatus FOwnedMessageConsumer::TryReceive(FOwnedMessage& Out) noexcept
+Status FOwnedMessageProducer::Describe(FOwnedMessageLaneDescription& Out) const noexcept
 {
-	return State ? State->Channel.TryPop(Out) : ETransportStatus::NotPrepared;
+	return DescribeLane(State, Out);
 }
-
-ETransportStatus FOwnedMessageConsumer::Describe(FOwnedMessageLaneDescription& Out) const noexcept
+Size FOwnedMessageProducer::GetRetainedStorageBytes() const noexcept
 {
-	if (!State)
-	{
-		return ETransportStatus::NotPrepared;
-	}
-	Out = State->Description;
-	return ETransportStatus::Success;
+	return RetainedLaneBytes(State);
 }
-
-std::size_t FOwnedMessageConsumer::GetRetainedStorageBytes() const noexcept
+Status FOwnedMessageLane::Describe(FOwnedMessageLaneDescription& Out) const noexcept
 {
-	return State ? State->Description.RetainedStorageBytes : 0;
+	return DescribeLane(State, Out);
+}
+Size FOwnedMessageLane::GetRetainedStorageBytes() const noexcept
+{
+	return RetainedLaneBytes(State);
 }
 }

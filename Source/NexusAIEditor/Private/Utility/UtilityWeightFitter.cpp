@@ -50,7 +50,12 @@ FUtilityFitResult FUtilityWeightFitter::Fit(const UNexusUtilityProfile& Profile,
 		return Result;
 	}
 
-	TSharedRef<FUtilityFitEvidence> Evidence = MakeShared<FUtilityFitEvidence>();
+	auto Evidence = RuntimeSupport::TryMakeShared<FUtilityFitEvidence>();
+	if (!Evidence)
+	{
+		Result.Reason = EUtilityFitReason::AllocationFailure;
+		return Result;
+	}
 	Evidence->Asset = &Profile;
 	Evidence->Active = Profile.AcquireRevision();
 	Result.Error = Profile.CookAuthoring(Evidence->Source);
@@ -78,7 +83,7 @@ FUtilityFitResult FUtilityWeightFitter::Fit(const UNexusUtilityProfile& Profile,
 	{
 		Evidence->Sets.Add({Set, Set->SetId, Set->Fixtures});
 	}
-	Result.Evidence = Evidence;
+	Result.Evidence = MoveTemp(Evidence);
 	Result.Status = EUtilityFitStatus::VerifiedProposal;
 	Result.Reason = EUtilityFitReason::None;
 	return Result;

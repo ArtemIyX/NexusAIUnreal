@@ -1,9 +1,6 @@
 #pragma once
 
-#include "AITransport/EndpointTypes.h"
-#include "AITransport/SnapshotStore.h"
-#include "AITransport/RequestPorts.h"
-#include "NexusRuntimeSupport/FallibleOwner.h"
+#include "AITransport/EndpointRegistry.h"
 
 namespace Nexus::AITransport
 {
@@ -16,66 +13,23 @@ struct FPairState
 	FEndpointHandle B;
 	FWireChannel Forward;
 	FWireChannel Reverse;
-	std::size_t PayloadLimit = 0;
+	Size PayloadLimit = 0;
 	FSnapshotStore ForwardSnapshots;
 	FSnapshotStore ReverseSnapshots;
 	FRequestChannel ForwardRequests;
 	FRequestChannel ReverseRequests;
 	bool bRequestsEnabled = false;
-	std::uint32_t QueueSlots = 0;
+	U32 QueueSlots = 0;
 
-	[[nodiscard]] bool HasExternalSnapshots() noexcept
-	{
-		if (ForwardRequests.HasExternalReferences() || ReverseRequests.HasExternalReferences())
-		{
-			return true;
-		}
-		// Ledger leases belong to this retired pair; drop them before testing child-pool uniqueness.
-		ForwardRequests.ClearQuiescentLeases();
-		ReverseRequests.ClearQuiescentLeases();
-		return ForwardSnapshots.HasExternalReferences() || ReverseSnapshots.HasExternalReferences();
-	}
-	void Close() noexcept
-	{
-		Forward.Close();
-		Reverse.Close();
-		ForwardRequests.RequestClose();
-		ReverseRequests.RequestClose();
-		ForwardSnapshots.Close();
-		ReverseSnapshots.Close();
-	}
-	[[nodiscard]] ETransportStatus ResetQuiescent() noexcept
-	{
-		if (HasExternalSnapshots())
-		{
-			return ETransportStatus::Busy;
-		}
-		if (bRequestsEnabled)
-		{
-			const auto ForwardRequest = ForwardRequests.ResetQuiescent();
-			const auto ReverseRequest = ReverseRequests.ResetQuiescent();
-			if (ForwardRequest != ETransportStatus::Success || ReverseRequest != ETransportStatus::Success)
-			{
-				return ForwardRequest != ETransportStatus::Success ? ForwardRequest : ReverseRequest;
-			}
-		}
-		const ETransportStatus First = ForwardSnapshots.ResetQuiescent();
-		if (First != ETransportStatus::Success && First != ETransportStatus::NotPrepared)
-		{
-			return First;
-		}
-		const ETransportStatus Second = ReverseSnapshots.ResetQuiescent();
-		if (Second != ETransportStatus::Success && Second != ETransportStatus::NotPrepared)
-		{
-			return Second;
-		}
-		static_cast<void>(Forward.ResetQuiescent());
-		static_cast<void>(Reverse.ResetQuiescent());
-		Handle = {};
-		A = {};
-		B = {};
-		return ETransportStatus::Success;
-	}
+	FWireChannel& Messages(bool bForward) noexcept { return bForward ? Forward : Reverse; }
+	FSnapshotStore& Snapshots(bool bForward) noexcept { return bForward ? ForwardSnapshots : ReverseSnapshots; }
+	FRequestChannel& Requests(bool bForward) noexcept { return bForward ? ForwardRequests : ReverseRequests; }
+	FEndpointHandle Endpoint(bool bForward) const noexcept { return bForward ? A : B; }
+	bool Includes(FEndpointHandle HandleToMatch) const noexcept { return A == HandleToMatch || B == HandleToMatch; }
+	[[nodiscard]] bool HasExternalSnapshots() noexcept;
+	void Close() noexcept;
+	[[nodiscard]] ETransportStatus ResetQuiescent() noexcept;
+	ETransportStatus Setup(const FEndpointRegistryConfig& Config, FPairHandle Seed) noexcept;
 };
 
 enum class EPairStorage : std::uint8_t
@@ -87,9 +41,11 @@ enum class EPairStorage : std::uint8_t
 
 struct FPairEntry
 {
-	RuntimeSupport::TShared<FPairState> Anchor;
+	PairRef Anchor;
 	EPairStorage Status = EPairStorage::Free;
-	std::uint64_t Generation = 0;
+	U64 Generation = 0;
+
+	bool HasExternalReferences() const noexcept { return !Anchor.IsUnique() || Anchor->HasExternalSnapshots(); }
 };
 
 struct FEndpointRegistryState
@@ -98,7 +54,10 @@ struct FEndpointRegistryState
 	FChannelCapacity Capacity;
 	RuntimeSupport::FBuffer<FEndpointHandle> Endpoints;
 	RuntimeSupport::FBuffer<FPairEntry> Pairs;
-	std::uint32_t ActivePairs = 0;
+	U32 ActivePairs = 0;
 	bool bShutdown = false;
+
+	void Retire(FPairEntry& Entry) noexcept;
+	Status Collect(U32& Count) noexcept;
 };
 }

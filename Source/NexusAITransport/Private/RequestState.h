@@ -1,22 +1,28 @@
 #pragma once
-
 #include "AITransport/RequestPorts.h"
+
 #include <atomic>
+#include <limits>
 
 namespace Nexus::AITransport
 {
-enum class ERequestPhase : std::uint64_t
+enum class ERequestPhase : U64
 {
-	Free, Reserved, Queued, Owned, Terminal, Abandoned
+	Free,
+	Reserved,
+	Queued,
+	Owned,
+	Terminal,
+	Abandoned
 };
-inline constexpr std::uint64_t RequestPhaseBits = 4;
-inline constexpr std::uint64_t RequestPhaseMask = (1ULL << RequestPhaseBits) - 1;
-inline constexpr std::uint64_t MaxRequestGeneration = (std::numeric_limits<std::uint64_t>::max)() >> RequestPhaseBits;
-[[nodiscard]] inline std::uint64_t RequestWord(std::uint64_t Generation, ERequestPhase Phase) noexcept
+inline constexpr U64 RequestPhaseBits = 4;
+inline constexpr U64 RequestPhaseMask = (U64{1} << RequestPhaseBits) - 1;
+inline constexpr U64 MaxRequestGeneration = (std::numeric_limits<U64>::max)() >> RequestPhaseBits;
+[[nodiscard]] inline U64 RequestWord(U64 Generation, ERequestPhase Phase) noexcept
 {
-	return (Generation << RequestPhaseBits) | static_cast<std::uint64_t>(Phase);
+	return (Generation << RequestPhaseBits) | static_cast<U64>(Phase);
 }
-[[nodiscard]] inline ERequestPhase RequestPhase(std::uint64_t Word) noexcept
+[[nodiscard]] inline ERequestPhase RequestPhase(U64 Word) noexcept
 {
 	return static_cast<ERequestPhase>(Word & RequestPhaseMask);
 }
@@ -24,13 +30,18 @@ struct FRequestSlot
 {
 	std::atomic_uint64_t Control{0};
 	FRequestMetadata Metadata;
-	std::uint32_t PayloadBytes = 0;
+	U32 PayloadBytes = 0;
 	std::array<std::byte, MaxInlinePayloadBytes> Payload{};
 	FSnapshotLease InputSnapshot;
-	std::uint32_t SnapshotClonesTaken = 0;
-	std::optional<std::uint64_t> CancelTick;
+	U32 SnapshotClonesTaken = 0;
+	std::optional<U64> CancelTick;
 	bool bTraceReserved = false;
 	FRequestReply Reply;
+	bool Transition(U64 Generation, ERequestPhase From, ERequestPhase To, std::memory_order Order) noexcept
+	{
+		auto Expected = RequestWord(Generation, From);
+		return Control.compare_exchange_strong(Expected, RequestWord(Generation, To), Order);
+	}
 };
 using FRequestQueue = TSpscChannel<FRequestTicket, 0>;
 struct FRequestState
@@ -46,8 +57,21 @@ struct FRequestState
 	std::atomic_uint32_t Records{0};
 	bool bRolesOpened = false;
 	std::atomic_bool bServerClosed{false};
+	auto Bank(Size Index) noexcept
+	{
+		const Size CloneCount = Limits.InputSnapshotClones;
+		return std::span<FSnapshotLease>(SnapshotClones.data(), SnapshotClones.size())
+			.subspan(Index * CloneCount, CloneCount);
+	}
+	void DropInput(Size Index) noexcept
+	{
+		Slots[Index].InputSnapshot.Reset();
+		for (auto& Clone : Bank(Index))
+		{
+			Clone.Reset();
+		}
+	}
 };
-
 #if defined(NEXUS_TRANSPORT_TEST_SEAMS)
 namespace Tests
 {
@@ -58,27 +82,16 @@ struct FRequestPublicationSeam
 	std::atomic_bool Release{false};
 	void Pause() noexcept
 	{
-		if (Enabled.load(std::memory_order_acquire))
+		if (!Enabled.load(std::memory_order_acquire))
 		{
-			Reached.store(true, std::memory_order_release);
-			Reached.notify_all();
-			while (!Release.load(std::memory_order_acquire))
-			{
-				Release.wait(false, std::memory_order_acquire);
-			}
+			return;
 		}
+		Reached.store(true, std::memory_order_release);
+		Reached.notify_all();
+		Release.wait(false, std::memory_order_acquire);
 	}
 };
-extern FRequestPublicationSeam RequestBeforePublish;
-extern FRequestPublicationSeam RequestPublished;
-extern FRequestPublicationSeam ReplyPublished;
+extern FRequestPublicationSeam RequestBeforePublish, RequestPublished, ReplyPublished;
 }
 #endif
-
-[[nodiscard]] std::uint64_t NextRequestFlow() noexcept;
-[[nodiscard]] bool MatchesTicket(const FRequestState& State, FRequestTicket Ticket) noexcept;
-[[nodiscard]] bool ReserveRequestCredit(std::atomic_uint32_t& Count, std::uint32_t Limit) noexcept;
-void CloseRequestIngress(FRequestState& State) noexcept;
-void ClearRequestLeases(FRequestState& State) noexcept;
-void ClearRequestCloneBank(FRequestState& State, std::size_t Slot) noexcept;
 }

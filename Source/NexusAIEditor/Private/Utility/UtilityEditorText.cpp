@@ -159,6 +159,7 @@ const TCHAR* FUtilityEditorText::Describe(EUtilityFitReason Reason)
 	case EUtilityFitReason::ConflictingConstraints: return TEXT("conflicting fit constraints");
 	case EUtilityFitReason::WorkLimit: return TEXT("work limit");
 	case EUtilityFitReason::RuntimeVerification: return TEXT("runtime verification");
+	case EUtilityFitReason::AllocationFailure: return TEXT("allocation failed");
 	}
 	return TEXT("unknown fit reason");
 }

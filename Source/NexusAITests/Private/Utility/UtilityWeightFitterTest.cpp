@@ -1,6 +1,7 @@
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "NexusRuntimeSupport/AllocationFailureScope.h"
 #include "UtilityFixtureVerification.h"
 #include "Utility/UtilityFixtureRunner.h"
 #include "Utility/UtilityWeightFitter.h"
@@ -81,6 +82,16 @@ bool FUtilityFitFeasibleTest::RunTest(const FString&)
 	FNexusUtilityDecisionFixture& Second = Set.Fixtures.Add_GetRef(FFixture::Passing(13));
 	Second.Cooldowns.Add({FFixture::Rest, 5});
 	Set.Fixtures.Swap(0, 1);
+
+	{
+		const RuntimeSupport::FAllocationFailureScope Fault(0);
+		const FUtilityFitResult Failed = FFit::Fit(Profile, Set);
+		TestTrue(TEXT("Evidence allocation failure yields no proposal"),
+			Failed.Status == EUtilityFitStatus::Invalid && Failed.Reason == EUtilityFitReason::AllocationFailure
+			&& Failed.Weights.IsEmpty());
+		TestTrue(TEXT("Apply rejects a proposal with failed evidence allocation"),
+			FFit::Apply(Profile, Set, Failed) == EUtilityFitApplyStatus::InvalidProposal);
+	}
 
 	const FUtilityFitResult First = FFit::Fit(Profile, Set);
 	const FUtilityFitResult Repeat = FFit::Fit(Profile, Set);
