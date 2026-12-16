@@ -74,6 +74,16 @@ void SUtilityChoicePicker::Construct(const FArguments& Arguments)
 	];
 }
 
+bool SUtilityChoicePicker::SupportsKeyboardFocus() const
+{
+	return true;
+}
+
+FReply SUtilityChoicePicker::OnFocusReceived(const FGeometry&, const FFocusEvent& Event)
+{
+	return FReply::Handled().SetUserFocus(Trigger.ToSharedRef(), Event.GetCause());
+}
+
 void SUtilityChoicePicker::RefreshChoices()
 {
 	TArray<FUtilityPickerChoice> Gathered;

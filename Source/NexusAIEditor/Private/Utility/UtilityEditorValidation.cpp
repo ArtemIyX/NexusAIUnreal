@@ -1,5 +1,6 @@
 #include "Utility/UtilityEditorPresentation.h"
 #include "Utility/NexusUtilityProfile.h"
+#include "Utility/UtilityEditorFallback.h"
 #include "Utility/Profile/UtilityProfileLimits.h"
 
 namespace Nexus::Utility
@@ -39,7 +40,7 @@ FUtilityEditorDiagnostic SelectionDiagnostic(const UNexusUtilityProfile& Asset)
 	}
 	if (Asset.FallbackOptionId <= 0)
 	{
-		return {NSLOCTEXT("NexusUtilityValidation", "MissingFallback", "Choose a fallback option."),
+		return {FUtilityEditorFallback::DescribeIssue(Asset),
 			EItem::Profile, INDEX_NONE, GET_MEMBER_NAME_CHECKED(UNexusUtilityProfile, FallbackOptionId)};
 	}
 	if (Asset.Selection != ENexusUtilitySelectionMode::Best && Asset.Selection != ENexusUtilitySelectionMode::WeightedTopN)
@@ -182,6 +183,57 @@ FUtilityEditorDiagnostic CapacityDiagnostic(const UNexusUtilityProfile& Asset)
 }
 }
 
+FText FUtilityEditorDiagnostic::GetFieldLabel() const
+{
+	const FName Field = RuleProperty.IsNone() ? Property : RuleProperty;
+	if (Field == TEXT("BucketId"))
+	{
+		return NSLOCTEXT("NexusUtilityValidation", "BucketLabel", "Bucket");
+	}
+	if (Field == TEXT("FallbackOptionId") || Field == TEXT("PersonalityFactId"))
+	{
+		return Field == TEXT("FallbackOptionId") ? NSLOCTEXT("NexusUtilityValidation", "FallbackLabel", "Fallback option")
+			: NSLOCTEXT("NexusUtilityValidation", "PersonalityLabel", "Personality fact");
+	}
+	if (Field == TEXT("GateClauses") || Field == TEXT("EnterGate"))
+	{
+		return Field == TEXT("EnterGate") ? NSLOCTEXT("NexusUtilityValidation", "GateLabel", "Entry rule")
+			: NSLOCTEXT("NexusUtilityValidation", "GateClausesLabel", "Conditions");
+	}
+	if (Field == TEXT("FactId"))
+	{
+		return Property == TEXT("Considerations") ? NSLOCTEXT("NexusUtilityValidation", "InputFactLabel", "Input fact")
+			: NSLOCTEXT("NexusUtilityValidation", "ConditionFactLabel", "Fact");
+	}
+	if (Property == TEXT("Considerations") && (Field == TEXT("Minimum") || Field == TEXT("Maximum")))
+	{
+		return Field == TEXT("Minimum") ? NSLOCTEXT("NexusUtilityValidation", "InputMinimumLabel", "Input minimum")
+			: NSLOCTEXT("NexusUtilityValidation", "InputMaximumLabel", "Input maximum");
+	}
+	if (Field == TEXT("Operand"))
+	{
+		return NSLOCTEXT("NexusUtilityValidation", "OperandLabel", "Compare to");
+	}
+	if (Field == TEXT("Curve"))
+	{
+		return NSLOCTEXT("NexusUtilityValidation", "CurveLabel", "Custom curve");
+	}
+	if (Field == TEXT("Rank"))
+	{
+		return NSLOCTEXT("NexusUtilityValidation", "PriorityRankLabel", "Priority rank");
+	}
+	if (Field == TEXT("MinWeight") || Field == TEXT("MaxWeight"))
+	{
+		return Field == TEXT("MinWeight") ? NSLOCTEXT("NexusUtilityValidation", "MinWeightLabel", "Minimum weight")
+			: NSLOCTEXT("NexusUtilityValidation", "MaxWeightLabel", "Maximum weight");
+	}
+	if (Field == TEXT("Id"))
+	{
+		return NSLOCTEXT("NexusUtilityValidation", "StableIdLabel", "Stable ID");
+	}
+	return Field.IsNone() ? FText::GetEmpty() : FText::FromString(FName::NameToDisplayString(Field.ToString(), false));
+}
+
 FUtilityEditorDiagnostic FUtilityEditorPresentation::DescribeValidation(
 	const UNexusUtilityProfile& Asset, FUtilityProfileError Error)
 {
@@ -248,11 +300,54 @@ FUtilityEditorDiagnostic FUtilityEditorPresentation::DescribeValidation(
 	case EUtilityProfileStatus::InvalidOption:
 		return OptionDiagnostic(Asset, Error.Id);
 	case EUtilityProfileStatus::InvalidFallback:
-		return {NSLOCTEXT("NexusUtilityValidation", "InvalidFallback", "Choose an unconditional fallback in its own lowest-ranked bucket with a zero threshold."),
+		return {FUtilityEditorFallback::DescribeIssue(Asset),
 			EItem::Profile, INDEX_NONE, GET_MEMBER_NAME_CHECKED(UNexusUtilityProfile, FallbackOptionId)};
 	case EUtilityProfileStatus::InvalidGate:
 	{
 		const int32 Index = FindUniqueId(Asset.Options, Error.Id);
+		if (Asset.Options.IsValidIndex(Index))
+		{
+			const FNexusUtilityOption& Option = Asset.Options[Index];
+			if (Option.EnterGate > ENexusUtilityGateMode::Any)
+			{
+				return {NSLOCTEXT("NexusUtilityValidation", "InvalidGateMode", "Choose a valid entry rule."),
+					EItem::Option, Index, TEXT("EnterGate")};
+			}
+			if (Option.EnterGate != ENexusUtilityGateMode::Always && Option.GateClauses.IsEmpty())
+			{
+				return {NSLOCTEXT("NexusUtilityValidation", "MissingGateClauses", "Add a condition or choose Always as the entry rule."),
+					EItem::Option, Index, TEXT("GateClauses")};
+			}
+			if (Option.EnterGate == ENexusUtilityGateMode::Always && !Option.GateClauses.IsEmpty())
+			{
+				return {NSLOCTEXT("NexusUtilityValidation", "AlwaysWithClauses", "Choose a conditional entry rule or remove the saved conditions."),
+					EItem::Option, Index, TEXT("EnterGate")};
+			}
+			for (int32 Rule = 0; Rule < Option.GateClauses.Num(); ++Rule)
+			{
+				const FNexusUtilityGateClause& Clause = Option.GateClauses[Rule];
+				const FNexusUtilityFact* Fact = Asset.Facts.FindByPredicate([&Clause](const FNexusUtilityFact& Candidate)
+				{
+					return Candidate.Id > 0 && Candidate.Id == Clause.FactId;
+				});
+				if (!Fact || (Fact->Source == ENexusUtilityFactSource::SanitizedTarget && Option.Target == ENexusUtilityTargetBinding::None))
+				{
+					return {NSLOCTEXT("NexusUtilityValidation", "InvalidConditionFact", "Choose a fact this option can read."),
+						EItem::Option, Index, TEXT("GateClauses"), Rule, TEXT("FactId")};
+				}
+				if (Clause.Comparison > ENexusUtilityGateComparison::GreaterEqual
+					|| (Fact->Type == ENexusUtilityFactType::Bool && Clause.Comparison > ENexusUtilityGateComparison::NotEqual))
+				{
+					return {NSLOCTEXT("NexusUtilityValidation", "InvalidClauseComparison", "Choose a comparison supported by this fact type."),
+						EItem::Option, Index, TEXT("GateClauses"), Rule, TEXT("Comparison")};
+				}
+				if (!(Clause.Operand >= Fact->Minimum && Clause.Operand <= Fact->Maximum))
+				{
+					return {NSLOCTEXT("NexusUtilityValidation", "InvalidClauseOperand", "Enter a comparison value within the fact's range."),
+						EItem::Option, Index, TEXT("GateClauses"), Rule, TEXT("Operand")};
+				}
+			}
+		}
 		return {NSLOCTEXT("NexusUtilityValidation", "InvalidGate", "Check the gate mode, referenced facts, and comparison values."),
 			EItem::Option, Index, Index == INDEX_NONE ? GET_MEMBER_NAME_CHECKED(UNexusUtilityProfile, Options)
 				: GET_MEMBER_NAME_CHECKED(FNexusUtilityOption, GateClauses)};
@@ -260,6 +355,40 @@ FUtilityEditorDiagnostic FUtilityEditorPresentation::DescribeValidation(
 	case EUtilityProfileStatus::InvalidConsideration:
 	{
 		const int32 Index = FindUniqueId(Asset.Options, Error.Id);
+		if (Asset.Options.IsValidIndex(Index))
+		{
+			const FNexusUtilityOption& Option = Asset.Options[Index];
+			for (int32 Rule = 0; Rule < Option.Considerations.Num(); ++Rule)
+			{
+				const FNexusUtilityConsideration& Consideration = Option.Considerations[Rule];
+				const FNexusUtilityFact* Fact = Asset.Facts.FindByPredicate([&Consideration](const FNexusUtilityFact& Candidate)
+				{
+					return Candidate.Id > 0 && Candidate.Id == Consideration.FactId;
+				});
+				if (!Fact || Fact->bIsSafety || Fact->Type == ENexusUtilityFactType::Bool
+					|| (Fact->Source == ENexusUtilityFactSource::SanitizedTarget && Option.Target == ENexusUtilityTargetBinding::None))
+				{
+					return {NSLOCTEXT("NexusUtilityValidation", "InvalidConsiderationFact", "Choose a readable numeric fact without the Safety flag."),
+						EItem::Option, Index, TEXT("Considerations"), Rule, TEXT("FactId")};
+				}
+				if (!(Consideration.Minimum < Consideration.Maximum))
+				{
+					return {NSLOCTEXT("NexusUtilityValidation", "InvalidConsiderationRange", "Set Input minimum below Input maximum."),
+						EItem::Option, Index, TEXT("Considerations"), Rule, TEXT("Minimum")};
+				}
+				if (Consideration.Minimum < Fact->Minimum || Consideration.Maximum > Fact->Maximum)
+				{
+					return {NSLOCTEXT("NexusUtilityValidation", "ConsiderationFactBounds", "Enter an input value within the fact's range."),
+						EItem::Option, Index, TEXT("Considerations"), Rule,
+						Consideration.Minimum < Fact->Minimum ? TEXT("Minimum") : TEXT("Maximum")};
+				}
+				if (Consideration.CurveShape > ENexusUtilityCurveShape::Custom)
+				{
+					return {NSLOCTEXT("NexusUtilityValidation", "InvalidCurveShape", "Choose a valid curve shape."),
+						EItem::Option, Index, TEXT("Considerations"), Rule, TEXT("CurveShape")};
+				}
+			}
+		}
 		return {NSLOCTEXT("NexusUtilityValidation", "InvalidConsideration", "Check that each consideration uses a readable numeric fact, a valid input range, and a curve between 0 and 1."),
 			EItem::Option, Index, Index == INDEX_NONE ? GET_MEMBER_NAME_CHECKED(UNexusUtilityProfile, Options)
 				: GET_MEMBER_NAME_CHECKED(FNexusUtilityOption, Considerations)};

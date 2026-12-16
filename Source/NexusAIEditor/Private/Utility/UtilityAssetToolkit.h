@@ -13,6 +13,7 @@ class IDetailsView;
 class IPropertyRowGenerator;
 class IPropertyHandle;
 class FActiveTimerHandle;
+class SBox;
 class SScrollBox;
 class ITableRow;
 class SSearchBox;
@@ -65,6 +66,7 @@ private:
 		bool bExpanded = true;
 	};
 	[[nodiscard]] TSharedRef<SDockTab> SpawnAuthoring(const FSpawnTabArgs& Args);
+	[[nodiscard]] TSharedRef<SWidget> MakeAuthoringHeader();
 	[[nodiscard]] TSharedRef<SDockTab> SpawnFixtures(const FSpawnTabArgs& Args);
 	[[nodiscard]] TSharedRef<SWidget> MakeDecisionPreview();
 	[[nodiscard]] TSharedRef<SWidget> MakeFixtureSelector();
@@ -75,6 +77,7 @@ private:
 	[[nodiscard]] TSharedRef<SWidget> MakePreviewResults();
 	void RefreshPreviewResults();
 	void RefreshPreviewInputs();
+	[[nodiscard]] FReply CreateFallback();
 	[[nodiscard]] FReply AddProfileEntry(EUtilityEditorItemKind Kind);
 	[[nodiscard]] FReply CreateReferenceItem(EUtilityEditorItemKind Kind, TSharedRef<IPropertyHandle> Handle);
 	int32 AppendProfileEntry(EUtilityEditorItemKind Kind, const TSharedPtr<IPropertyHandle>& Reference = nullptr);
@@ -83,6 +86,11 @@ private:
 	EActiveTimerReturnType RebuildAuthoringForm(double CurrentTime, float DeltaTime);
 	[[nodiscard]] FText GetStatus() const;
 	[[nodiscard]] FSlateColor GetStatusColor() const;
+	[[nodiscard]] EStatusTone GetHeaderTone() const;
+	[[nodiscard]] bool ShowsValidationIssue() const;
+	[[nodiscard]] FText GetHeaderTitle() const;
+	[[nodiscard]] FText GetHeaderDetail() const;
+	[[nodiscard]] FText GetHeaderAction() const;
 	void SetStatus(FText Message, EStatusTone Tone = EStatusTone::Neutral);
 	[[nodiscard]] FReply RevealStatusTarget();
 	[[nodiscard]] FString GetFixtureSetPath() const;
@@ -107,6 +115,7 @@ private:
 	void RebuildFixtures();
 	void RefreshCurve();
 	void Navigate(FNavigationItem Item, ESelectInfo::Type SelectInfo);
+	void ActivateAuthoringTab();
 	void SelectFixture(int32 Index);
 	void SelectFixtureSet(const FAssetData& Asset);
 	void HandleAuthoringChanged(const FPropertyChangedEvent& Event);
@@ -123,6 +132,8 @@ private:
 	void SetValidationDiagnostic(FUtilityProfileError Error);
 	void ShowResults(const FString& Text, TOptional<FUtilityEditorPreviewView> Output = {});
 	[[nodiscard]] FReply ValidateCook();
+	[[nodiscard]] FReply ImportProfileJson();
+	[[nodiscard]] FReply ExportProfileJson();
 	[[nodiscard]] FReply RunPreview();
 	[[nodiscard]] FReply PreviewDraft();
 	[[nodiscard]] FReply PreviewFixture();
@@ -142,8 +153,7 @@ private:
 	TWeakObjectPtr<UNexusUtilityAgentComponent> Recording;
 	TStrongObjectPtr<UNexusUtilityPreviewInput> Draft;
 	TSharedPtr<SScrollBox> AuthoringScroll;
-	TSharedPtr<SVerticalBox> AuthoringBody;
-	TSharedPtr<SUtilityEditorFade> AuthoringFade;
+	TSharedPtr<SBox> AuthoringBody;
 	TWeakPtr<FActiveTimerHandle> AuthoringCookTimer;
 	double AuthoringCookDue = 0.0;
 	EUtilityEditorItemKind DisplayedAuthoringKind = EUtilityEditorItemKind::None;
@@ -183,6 +193,9 @@ private:
 	bool bUseUtilityMotion = true;
 	FString ResultText;
 	FUtilityEditorDiagnostic ValidationDiagnostic;
+	FText ValidationTitle;
+	FText ValidationAction;
+	FText FallbackCreationNotice;
 	FText PreviewIssue;
 	TOptional<FUtilityEditorPreviewView> PreviewOutput;
 	TOptional<FNexusUtilityDecisionFixture> CurveInputs;

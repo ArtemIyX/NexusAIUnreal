@@ -7,6 +7,7 @@
 #include "IDetailsView.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
+#include "Widgets/Layout/SBox.h"
 
 namespace Nexus::Utility
 {
@@ -93,7 +94,8 @@ void FUtilityAssetToolkit::InvalidatePreview(bool bRefreshCurve)
 void FUtilityAssetToolkit::InvalidateAuthoring(EUtilityEditorItemKind ChangedKind)
 {
 	Proposal = {};
-	ValidationDiagnostic = {};
+	SetValidationDiagnostic({});
+	FallbackCreationNotice = FText::GetEmpty();
 	bCookedCurveStale = true;
 	InvalidatePreview(false);
 	if (ChangedKind != EUtilityEditorItemKind::Profile)
@@ -219,6 +221,32 @@ void FUtilityAssetToolkit::SetValidationDiagnostic(FUtilityProfileError Error)
 	{
 		ValidationDiagnostic = FUtilityEditorPresentation::DescribeValidation(*Asset, Error);
 	}
+	ValidationAction = FText::GetEmpty();
+	if (ValidationDiagnostic.Message.IsEmpty())
+	{
+		ValidationTitle = FText::GetEmpty();
+		return;
+	}
+	ValidationTitle = NSLOCTEXT("NexusUtility", "ValidationIssue", "Profile validation issue");
+	if (const FNavigationItem* Target = NavigationItems.FindByPredicate([this](const FNavigationItem& Item)
+	{
+		return ValidationDiagnostic.MatchesItem(Item->Kind, Item->Index);
+	}))
+	{
+		const FText Field = ValidationDiagnostic.GetFieldLabel();
+		FText TargetName = (*Target)->Label;
+		if (ValidationDiagnostic.RuleIndex != INDEX_NONE)
+		{
+			TargetName = FText::Format(ValidationDiagnostic.Property == TEXT("Considerations")
+				? NSLOCTEXT("NexusUtility", "ConsiderationTarget", "{0} · Consideration {1}")
+				: NSLOCTEXT("NexusUtility", "ConditionTarget", "{0} · Condition {1}"),
+				TargetName, FText::AsNumber(ValidationDiagnostic.RuleIndex + 1));
+		}
+		ValidationTitle = Field.IsEmpty() ? TargetName : FText::Format(
+			NSLOCTEXT("NexusUtility", "ValidationFieldTitle", "{0} · {1}"), TargetName, Field);
+		ValidationAction = Field.IsEmpty() ? NSLOCTEXT("NexusUtility", "GoToItem", "Go to item") : FText::Format(
+			NSLOCTEXT("NexusUtility", "GoToProperty", "Go to {0}"), Field);
+	}
 }
 
 void FUtilityAssetToolkit::ShowPreview(FUtilityEditorPreview Preview, const FNexusUtilityDecisionFixture* Inputs)
@@ -276,10 +304,7 @@ FReply FUtilityAssetToolkit::ValidateCook()
 		}
 		else
 		{
-			const FUtilityRuntimeProfileLease Active = Asset->AcquireRevision();
-			const uint64 ActiveRevision = Active ? Active->GetCooked().GetRevision() : 0;
-			SetStatus(FText::FromString(FString::Printf(TEXT("Cook validated · authored revision %llu · active revision %llu"),
-				Cooked->GetCooked().GetRevision(), ActiveRevision)), EStatusTone::Success);
+			SetStatus(NSLOCTEXT("NexusUtility", "ValidationPassed", "Validation found no issues."), EStatusTone::Success);
 		}
 	}
 	return FReply::Handled();

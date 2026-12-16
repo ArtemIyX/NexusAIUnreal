@@ -34,7 +34,7 @@ FReferencePickerText ReferenceText(EReference Reference)
 	{
 	case EReference::Fallback:
 		return {EUtilityEditorItemKind::Option, LOCTEXT("ChooseOption", "Choose an option"),
-			LOCTEXT("NoOptions", "Add an option before choosing a fallback."), LOCTEXT("CreateOption", "Add and assign an option")};
+			LOCTEXT("NoOptions", "Use Create fallback to add and assign a ready-to-use option."), FText::GetEmpty()};
 	case EReference::Bucket:
 		return {EUtilityEditorItemKind::Bucket, LOCTEXT("ChooseBucket", "Choose a bucket"),
 			LOCTEXT("NoBuckets", "Add a bucket before assigning this option."), LOCTEXT("CreateBucket", "Add and assign a bucket")};

@@ -1,5 +1,6 @@
 #include "UtilityAssetToolkit.h"
 #include "Utility/NexusUtilityProfile.h"
+#include "Utility/UtilityEditorFallback.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "UObject/UnrealType.h"
@@ -13,19 +14,19 @@ namespace
 using EKind = EUtilityEditorItemKind;
 
 template <typename ItemType>
-int32 NextId(const TArray<ItemType>& Items)
+int32 NextId(const TArray<ItemType>& Items, int32 ItemType::*Member = &ItemType::Id)
 {
 	int32 Highest = 0;
 	for (const ItemType& Item : Items)
 	{
-		Highest = FMath::Max(Highest, Item.Id);
+		Highest = FMath::Max(Highest, Item.*Member);
 	}
 	if (Highest < MAX_int32)
 	{
 		return Highest + 1;
 	}
 	int32 Unused = 1;
-	while (Items.ContainsByPredicate([Unused](const ItemType& Item) { return Item.Id == Unused; }))
+	while (Items.ContainsByPredicate([Unused, Member](const ItemType& Item) { return Item.*Member == Unused; }))
 	{
 		++Unused;
 	}
@@ -179,6 +180,126 @@ int32 FUtilityAssetToolkit::AppendProfileEntry(EKind Kind, const TSharedPtr<IPro
 	}
 }
 
+FText FUtilityEditorFallback::DescribeIssue(const UNexusUtilityProfile& Asset)
+{
+	const FNexusUtilityOption* Option = Asset.Options.FindByPredicate([Id = Asset.FallbackOptionId](const FNexusUtilityOption& Candidate)
+	{
+		return Id > 0 && Candidate.Id == Id;
+	});
+	if (!Option)
+	{
+		return LOCTEXT("ChooseFallback", "Choose a fallback option or click Create fallback to set one up.");
+	}
+	const FNexusUtilityBucket* Bucket = Asset.Buckets.FindByPredicate([Id = Option->BucketId](const FNexusUtilityBucket& Candidate)
+	{
+		return Id > 0 && Candidate.Id == Id;
+	});
+	if (!Bucket || Asset.Options.ContainsByPredicate([Option](const FNexusUtilityOption& Other)
+	{
+		return &Other != Option && Other.BucketId == Option->BucketId;
+	}))
+	{
+		return LOCTEXT("FallbackNeedsOwnBucket", "Put the fallback option in a bucket by itself.");
+	}
+	if (Asset.Buckets.ContainsByPredicate([Bucket](const FNexusUtilityBucket& Other)
+	{
+		return &Other != Bucket && Other.Rank <= Bucket->Rank;
+	}))
+	{
+		return LOCTEXT("FallbackLowestPriority", "Give the fallback bucket a smaller priority rank than every other bucket.");
+	}
+	if (Bucket->ActivationThreshold != 0.0)
+	{
+		return LOCTEXT("FallbackThreshold", "Set the fallback bucket's Activation threshold to 0 so it can always qualify.");
+	}
+	if (Option->EnterGate != ENexusUtilityGateMode::Always || !Option->GateClauses.IsEmpty() || !Option->Considerations.IsEmpty())
+	{
+		return LOCTEXT("FallbackEntryRule", "Set the fallback Entry rule to Always and remove its conditions and considerations.");
+	}
+	if (Option->Target != ENexusUtilityTargetBinding::None || Option->PersonalityFactId != 0 || Option->CooldownTicks != 0)
+	{
+		return LOCTEXT("FallbackDependencies", "Clear the fallback option's target and personality fact, and set its cooldown to 0.");
+	}
+	if (!(Option->Weight > 0.0F))
+	{
+		return LOCTEXT("FallbackWeight", "Give the fallback option a positive weight.");
+	}
+	return FText::GetEmpty();
+}
+
+FText FUtilityEditorFallback::CreateAndAssign(UNexusUtilityProfile& Asset)
+{
+	if (DescribeIssue(Asset).IsEmpty())
+	{
+		return LOCTEXT("FallbackAlreadyReady", "This profile already has a fallback option that is ready to use.");
+	}
+	if (Asset.Buckets.Num() >= FUtilityProfileLimits::MaxBuckets || Asset.Options.Num() >= FUtilityProfileLimits::MaxOptions)
+	{
+		return LOCTEXT("FallbackCapacity", "Create fallback needs one free bucket and one free option. Remove an unused entry or choose an existing fallback.");
+	}
+
+	TSet<int32> Ranks;
+	for (const FNexusUtilityBucket& Bucket : Asset.Buckets)
+	{
+		if (Bucket.Rank < 0 || Ranks.Contains(Bucket.Rank))
+		{
+			return LOCTEXT("FallbackInvalidRanks", "Give existing buckets unique, nonnegative priority ranks before creating a fallback.");
+		}
+		Ranks.Add(Bucket.Rank);
+	}
+	int32 FirstUnusedRank = 0;
+	while (Ranks.Contains(FirstUnusedRank))
+	{
+		++FirstUnusedRank;
+	}
+
+	FNexusUtilityBucket Bucket;
+	Bucket.Id = NextId(Asset.Buckets);
+	Bucket.Name = FName(*FString::Printf(TEXT("Fallback Bucket %d"), Bucket.Id));
+	FNexusUtilityOption Option;
+	Option.Id = NextId(Asset.Options);
+	Option.Name = FName(*FString::Printf(TEXT("Fallback Option %d"), Option.Id));
+	Option.BucketId = Bucket.Id;
+	Option.HfsmStateId = NextId(Asset.Options, &FNexusUtilityOption::HfsmStateId);
+
+	const FScopedTransaction Transaction(LOCTEXT("CreateFallbackTransaction", "Create Utility Fallback"));
+	Asset.Modify();
+	Asset.PreEditChange(nullptr);
+	// Shift the occupied run from zero toward the first gap, preserving every bucket's priority order.
+	for (FNexusUtilityBucket& Existing : Asset.Buckets)
+	{
+		if (Existing.Rank < FirstUnusedRank)
+		{
+			++Existing.Rank;
+		}
+	}
+	Asset.Buckets.Add(MoveTemp(Bucket));
+	Asset.FallbackOptionId = Option.Id;
+	Asset.Options.Add(MoveTemp(Option));
+	FPropertyChangedEvent Event(nullptr, EPropertyChangeType::ValueSet);
+	Asset.PostEditChangeProperty(Event);
+	Asset.MarkPackageDirty();
+	return FText::GetEmpty();
+}
+
+FReply FUtilityAssetToolkit::CreateFallback()
+{
+	if (UNexusUtilityProfile* Asset = Profile.Get())
+	{
+		const TGuardValue<bool> Guard(bCreatingReference, true);
+		FallbackCreationNotice = FUtilityEditorFallback::CreateAndAssign(*Asset);
+		if (!FallbackCreationNotice.IsEmpty())
+		{
+			SetStatus(FallbackCreationNotice, EStatusTone::Warning);
+			return FReply::Handled();
+		}
+		InvalidateAuthoring();
+		RequestAuthoringForm(TEXT("FallbackOptionId"));
+		SetStatus(LOCTEXT("FallbackCreated", "Created and assigned a fallback. Undo restores the previous assignment and priorities."), EStatusTone::Success);
+	}
+	return FReply::Handled();
+}
+
 FReply FUtilityAssetToolkit::AddProfileEntry(EKind Kind)
 {
 	const int32 NewIndex = AppendProfileEntry(Kind);
@@ -198,7 +319,6 @@ FReply FUtilityAssetToolkit::AddProfileEntry(EKind Kind)
 		RevealNavigationItem(Added, TEXT("Name"));
 		SetStatus(FText::Format(LOCTEXT("Added", "Added {0}. Enter a name in Details."), Added->Label), EStatusTone::Success);
 	}
-	PlayNavigationFeedback(Kind);
 	return FReply::Handled();
 }
 
@@ -214,7 +334,6 @@ FReply FUtilityAssetToolkit::CreateReferenceItem(EKind Kind, TSharedRef<IPropert
 	InvalidateAuthoring(Kind);
 	RequestAuthoringForm(Field);
 	SetStatus(LOCTEXT("Assigned", "Created and assigned the reference. You can undo both changes together."), EStatusTone::Success);
-	PlayNavigationFeedback(Kind);
 	return FReply::Handled();
 }
 

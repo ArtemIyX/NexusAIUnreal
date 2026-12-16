@@ -327,6 +327,17 @@ TSharedRef<ITableRow> FUtilityAssetToolkit::MakeProfileRow(FNavigationItem Item,
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0F, 0.0F, 4.0F, 0.0F)
 			[
+				SNew(STextBlock).Text(LOCTEXT("ValidationMark", "!"))
+				.ColorAndOpacity(FUtilityEditorStyle::Color(TEXT("Error")))
+				.Visibility_Lambda([this, Item]
+				{
+					return ValidationDiagnostic.MatchesItem(Item->Kind, Item->Index)
+						? EVisibility::HitTestInvisible : EVisibility::Hidden;
+				})
+				.ToolTipText_Lambda([this] { return ValidationDiagnostic.Message; })
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0F, 0.0F, 4.0F, 0.0F)
+			[
 				SNew(SBox).WidthOverride(DeleteWidth)
 				[
 					SNew(SButton).ButtonStyle(FUtilityEditorStyle::DangerButton()).ContentPadding(2.0F).IsFocusable(false)
@@ -571,16 +582,21 @@ void FUtilityAssetToolkit::Navigate(FNavigationItem Item, ESelectInfo::Type Sele
 	}
 	Navigation = MoveTemp(Item);
 	AuthoringFocus = NAME_None;
-	if (AuthoringScroll)
-	{
-		AuthoringScroll->ScrollToStart();
-	}
 	SynchronizeNavigationSelection();
-	if (GetTabManager())
-	{
-		GetTabManager()->TryInvokeTab(AuthoringTab);
-	}
+	ActivateAuthoringTab();
 	RequestAuthoringForm();
+}
+
+void FUtilityAssetToolkit::ActivateAuthoringTab()
+{
+	if (const TSharedPtr<FTabManager> Manager = GetTabManager())
+	{
+		const TSharedPtr<SDockTab> Tab = Manager->FindExistingLiveTab(AuthoringTab);
+		if (!Tab || !Tab->IsForeground())
+		{
+			Manager->TryInvokeTab(AuthoringTab);
+		}
+	}
 }
 
 void FUtilityAssetToolkit::RevealNavigationItem(FNavigationItem Item, FName FocusField)
@@ -591,9 +607,9 @@ void FUtilityAssetToolkit::RevealNavigationItem(FNavigationItem Item, FName Focu
 	}
 	const bool bSameItem = Navigation == Item;
 	Navigate(Item, ESelectInfo::OnNavigation);
-	if (bSameItem && GetTabManager())
+	if (bSameItem)
 	{
-		GetTabManager()->TryInvokeTab(AuthoringTab);
+		ActivateAuthoringTab();
 	}
 
 	const int32 Group = CategoryIndex(Item->Kind);
@@ -611,7 +627,7 @@ void FUtilityAssetToolkit::RevealNavigationItem(FNavigationItem Item, FName Focu
 		}
 		if (const TSharedPtr<SUtilityEditorFade> Fade = Category.Fade.Pin())
 		{
-			Fade->SetContentExpanded(!Category.VisibleItems.IsEmpty(), true);
+			Fade->SetContentExpanded(!Category.VisibleItems.IsEmpty(), false);
 		}
 		SynchronizeNavigationSelection();
 		if (Category.List)
@@ -643,7 +659,7 @@ FReply FUtilityAssetToolkit::JumpToValidationField()
 	{
 		if (const FNavigationItem* Item = NavigationItems.FindByPredicate([&Diagnostic = ValidationDiagnostic](const FNavigationItem& Entry)
 		{
-			return Entry->Kind == Diagnostic.ItemKind && Entry->Index == Diagnostic.ItemIndex;
+			return Diagnostic.MatchesItem(Entry->Kind, Entry->Index);
 		}))
 		{
 			RevealNavigationItem(*Item, ValidationDiagnostic.Property);

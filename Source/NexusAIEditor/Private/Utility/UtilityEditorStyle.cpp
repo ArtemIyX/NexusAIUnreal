@@ -34,7 +34,9 @@ void FUtilityEditorStyle::Register()
 		{TEXT("Field"), FColor(25, 28, 36)},
 		{TEXT("Selection"), FColor(52, 48, 75)},
 		{TEXT("Outline"), FColor(54, 59, 73)},
-		{TEXT("SuccessPanel"), FColor(37, 52, 46)}
+		{TEXT("SuccessPanel"), FColor(37, 52, 46)},
+		{TEXT("ValidationPanel"), FColor(48, 35, 33)},
+		{TEXT("ImportWarningPanel"), FColor(52, 40, 32)}
 	};
 	for (const FSurface& Surface : Surfaces)
 	{
@@ -79,6 +81,8 @@ void FUtilityEditorStyle::Register()
 	Style->Set(TEXT("SecondaryButton"), Secondary);
 
 	const FLinearColor DangerText = Style->GetColor(TEXT("Error"));
+	Style->Set(TEXT("ValidationField"), new FSlateRoundedBoxBrush(Style->GetColor(TEXT("ValidationPanel")), ButtonRadius,
+		FLinearColor::FromSRGBColor(FColor(148, 84, 71)), 1.0F));
 	const FLinearColor DangerSurface = FLinearColor::FromSRGBColor(FColor(62, 33, 39));
 	const FLinearColor DangerHover = FLinearColor::FromSRGBColor(FColor(87, 43, 48));
 	FButtonStyle Danger = Secondary;
@@ -112,7 +116,7 @@ void FUtilityEditorStyle::Register()
 		.SetTextColor(Style->GetColor(TEXT("Text"))).SetSelectedTextColor(Accent);
 	Style->Set(TEXT("StructureRow"), ListRow);
 	FSlateFontInfo Title = FAppStyle::GetFontStyle(TEXT("NormalFontBold"));
-	Title.Size = 26;
+	Title.Size = 20;
 	Style->Set(TEXT("AssetTitle"), Title);
 	Title.Size = 19;
 	Style->Set(TEXT("ItemTitle"), Title);

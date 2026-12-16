@@ -1,5 +1,4 @@
 #include "UtilityAssetToolkit.h"
-#include "SUtilityEditorFade.h"
 #include "UtilityEditorStyle.h"
 #include "UtilityProfileDetails.h"
 #include "Utility/NexusUtilityProfile.h"
@@ -10,6 +9,7 @@
 #include "PropertyEditorModule.h"
 #include "PropertyHandle.h"
 #include "Styling/AppStyle.h"
+#include "Styling/StyleDefaults.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SNumericEntryBox.h"
@@ -131,8 +131,13 @@ struct FProfileForm
 	IPropertyRowGenerator& Generator;
 	FOnUtilityPickerCreate CreateReference;
 	FName Focus;
+	int32 FocusRuleIndex;
+	FName FocusRuleProperty;
+	TFunction<FText(FName, FName, int32)> GetIssue;
 	TSharedPtr<SWidget> FocusRow;
 	TSharedPtr<SWidget> FocusInput;
+	FName RuleSection;
+	int32 RuleIndex = INDEX_NONE;
 
 	FHandle Property(const FHandle& Parent, FName Name) const
 	{
@@ -178,18 +183,19 @@ struct FProfileForm
 			Value = FUtilityProfileDetails::MakeValue(Handle.ToSharedRef(), CreateReference);
 		}
 
-		const TSharedRef<SWidget> Row = SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.0F, 0.0F, 0.0F, 5.0F)
-			[
-				SNew(STextBlock)
-				.Text(Label)
-				.ColorAndOpacity(FUtilityEditorStyle::Color(Name == Focus ? TEXT("Accent") : TEXT("Muted")))
-			]
+		const auto Issue = [Resolve = GetIssue, Name, Section = RuleSection, Index = RuleIndex]
+		{
+			return Resolve(Name, Section, Index);
+		};
+		const TSharedRef<SWidget> Caption = SNew(STextBlock).Text(Label)
+			.ColorAndOpacity_Lambda([Issue]
+			{
+				return FUtilityEditorStyle::Color(Issue().IsEmpty() ? TEXT("Text") : TEXT("Error"));
+			});
+		const TSharedRef<SVerticalBox> Control = SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()
 			[
-				SNew(SBorder)
-				.BorderImage(FUtilityEditorStyle::Brush(Name == Focus ? TEXT("Selection") : TEXT("Field")))
-				.Padding(FMargin(5.0F, 1.0F))
+				SNew(SBorder).BorderImage(FUtilityEditorStyle::Brush(TEXT("Field"))).Padding(FMargin(5.0F, 1.0F))
 				[
 					SNew(SBox).MinDesiredHeight(30.0F).VAlign(VAlign_Center)
 					[
@@ -199,11 +205,45 @@ struct FProfileForm
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.0F, 4.0F, 0.0F, 0.0F)
 			[
-				SNew(STextBlock).Text(Hint).AutoWrapText(true)
-				.Visibility(Hint.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
-				.ColorAndOpacity(FUtilityEditorStyle::Color(TEXT("Muted")))
+				SNew(STextBlock).AutoWrapText(true)
+				.Text_Lambda([Issue, Hint] { const FText Message = Issue(); return Message.IsEmpty() ? Hint : Message; })
+				.Visibility_Lambda([Issue, Hint]
+				{
+					return Hint.IsEmpty() && Issue().IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
+				})
+				.ColorAndOpacity_Lambda([Issue]
+				{
+					return FUtilityEditorStyle::Color(Issue().IsEmpty() ? TEXT("Muted") : TEXT("Error"));
+				})
 			];
-		if (Name == Focus && !FocusRow)
+
+		TSharedPtr<SWidget> Content;
+		if (Name == TEXT("Name") || Name == TEXT("BucketId"))
+		{
+			Content = SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0.0F, 6.0F, 10.0F, 0.0F)
+				[
+					SNew(SBox).WidthOverride(100.0F)[Caption]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.0F)[Control];
+		}
+		else
+		{
+			Content = SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.0F, 0.0F, 0.0F, 5.0F)[Caption]
+				+ SVerticalBox::Slot().AutoHeight()[Control];
+		}
+		const TSharedRef<SWidget> Row = SNew(SBorder)
+			.BorderImage_Lambda([Issue]
+			{
+				return Issue().IsEmpty() ? FStyleDefaults::GetNoBrush() : FUtilityEditorStyle::Brush(TEXT("ValidationField"));
+			})
+			.Padding(FMargin(9.0F, 6.0F))
+			[
+				Content.ToSharedRef()
+			];
+		if (!FocusRow && (RuleSection.IsNone() ? Name == Focus
+			: RuleSection == Focus && RuleIndex == FocusRuleIndex && Name == FocusRuleProperty))
 		{
 			FocusRow = Row;
 			FocusInput = Value;
@@ -244,13 +284,27 @@ struct FProfileForm
 		{
 			return;
 		}
-		if (PropertyName == Focus)
+		const auto SectionIssue = [Resolve = GetIssue, PropertyName] { return Resolve(PropertyName, NAME_None, INDEX_NONE); };
+		const TSharedRef<SWidget> IssueRow = SNew(SBorder)
+			.BorderImage(FUtilityEditorStyle::Brush(TEXT("ValidationField"))).Padding(8.0F)
+			.Visibility_Lambda([SectionIssue]
+			{
+				return SectionIssue().IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
+			})
+			[
+				SNew(STextBlock).Text_Lambda(SectionIssue).AutoWrapText(true)
+				.ColorAndOpacity(FUtilityEditorStyle::Color(TEXT("Error")))
+			];
+		Box->AddSlot().AutoHeight()[IssueRow];
+		if (PropertyName == Focus && FocusRuleIndex == INDEX_NONE)
 		{
-			FocusRow = Box;
+			FocusRow = IssueRow;
 		}
+		RuleSection = PropertyName;
 		for (uint32 Index = 0; Index < Count; ++Index)
 		{
 			const int32 ItemIndex = static_cast<int32>(Index);
+			RuleIndex = ItemIndex;
 			const TSharedRef<IPropertyHandle> Item = Array->GetElement(ItemIndex);
 			const TSharedRef<SVerticalBox> Entry = SNew(SVerticalBox);
 			if (bCurves)
@@ -296,6 +350,8 @@ struct FProfileForm
 				]
 			];
 		}
+		RuleSection = NAME_None;
+		RuleIndex = INDEX_NONE;
 		const uint32 Limit = bCurves ? FUtilityProfileLimits::MaxConsiderations : FUtilityProfileLimits::MaxGateClauses;
 		if (Count >= Limit)
 		{
@@ -366,40 +422,21 @@ EActiveTimerReturnType FUtilityAssetToolkit::RebuildAuthoringForm(double, float)
 	TSharedPtr<IPropertyRowGenerator> NewGenerator;
 	const auto PublishForm = [&]
 	{
-		const bool bAnimate = bSelectionChanged && DisplayedAuthoringKind != EUtilityEditorItemKind::None;
-		AuthoringBody->ClearChildren();
-		AuthoringBody->AddSlot().AutoHeight()[Replacement];
+		AuthoringBody->SetContent(Replacement);
+		if (bSelectionChanged)
+		{
+			AuthoringScroll->ScrollToStart();
+		}
 		AuthoringGenerator = MoveTemp(NewGenerator);
 		Curves = MoveTemp(NewCurves);
 		DisplayedAuthoringKind = Kind;
 		DisplayedAuthoringIndex = Index;
 		DisplayedAuthoringId = Id;
 		RefreshCurve();
-		if (bAnimate && AuthoringFade)
-		{
-			AuthoringFade->PlayFeedback();
-		}
 	};
-	FText Intro = Kind == EUtilityEditorItemKind::Profile ? LOCTEXT("ProfileGuide", "Choose how this profile selects an option.")
-		: Kind == EUtilityEditorItemKind::Fact ? LOCTEXT("FactGuide", "Define an input the profile can use to score options.")
-		: Kind == EUtilityEditorItemKind::Bucket ? LOCTEXT("BucketGuide", "Set the priority and minimum score for this group of options.")
-		: LOCTEXT("OptionGuide", "Define when this option qualifies and how it scores.");
-	FText Crumb = LOCTEXT("ProfileCrumb", "Utility Profile");
-	if (Navigation->bIsOption && Asset->Options.IsValidIndex(Navigation->Index))
-	{
-		const FNexusUtilityOption& Option = Asset->Options[Navigation->Index];
-		if (!Option.Intent.IsEmpty())
-		{
-			Intro = Option.Intent;
-		}
-		if (const FNexusUtilityBucket* Bucket = Asset->Buckets.FindByPredicate([&Option](const FNexusUtilityBucket& Entry)
-		{
-			return Entry.Id == Option.BucketId;
-		}); Bucket && !Bucket->Name.IsNone())
-		{
-			Crumb = FText::Format(LOCTEXT("OptionCrumb", "Options / {0}"), FText::FromName(Bucket->Name));
-		}
-	}
+	const FText Crumb = Kind == EUtilityEditorItemKind::Fact ? LOCTEXT("FactCrumb", "Facts")
+		: Kind == EUtilityEditorItemKind::Bucket ? LOCTEXT("BucketCrumb", "Buckets")
+		: Kind == EUtilityEditorItemKind::Option ? LOCTEXT("OptionCrumb", "Options") : FText::GetEmpty();
 
 	TSharedRef<SVerticalBox> Form = SNew(SVerticalBox);
 	Replacement->AddSlot().AutoHeight().Padding(0.0F, 0.0F, 0.0F, 15.0F)
@@ -408,39 +445,31 @@ EActiveTimerReturnType FUtilityAssetToolkit::RebuildAuthoringForm(double, float)
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.0F, 0.0F, 0.0F, 5.0F)
 		[
 			SNew(STextBlock).Text(Crumb)
+			.Visibility(Crumb.IsEmpty() || bGroup ? EVisibility::Collapsed : EVisibility::Visible)
 			.ColorAndOpacity(FUtilityEditorStyle::Color(TEXT("Muted")))
 		]
 		+ SVerticalBox::Slot().AutoHeight()
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().FillWidth(1.0F)
-			[
-				SNew(STextBlock).Text(Navigation->Label).Font(FUtilityEditorStyle::Font(TEXT("ItemTitle"))).AutoWrapText(true)
-			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(FText::Format(LOCTEXT("IdBadge", "ID {0}"), FText::AsNumber(Navigation->Id)))
-				.Visibility(Navigation->Index == INDEX_NONE ? EVisibility::Collapsed : EVisibility::Visible)
-				.ColorAndOpacity(FUtilityEditorStyle::Color(TEXT("Muted")))
-			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12.0F, 0.0F, 0.0F, 0.0F)
-			[
-				SNew(SButton).ButtonStyle(FUtilityEditorStyle::DangerButton()).Text(LOCTEXT("Delete", "Delete item"))
-				.Visibility(Index == INDEX_NONE ? EVisibility::Collapsed : EVisibility::Visible)
-				.OnClicked(this, &FUtilityAssetToolkit::RemoveSelectedProfileEntry)
-			]
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.0F, 6.0F, 0.0F, 0.0F)
-		[
-			SNew(STextBlock).Text(Intro).AutoWrapText(true)
-			.ColorAndOpacity(FUtilityEditorStyle::Color(TEXT("Muted")))
+			SNew(STextBlock).Text(Navigation->Label).Font(FUtilityEditorStyle::Font(TEXT("ItemTitle")))
+			.OverflowPolicy(ETextOverflowPolicy::Ellipsis).ToolTipText(Navigation->Label)
 		]
 	];
 	Replacement->AddSlot().AutoHeight()[Form];
 
 	if (bGroup)
 	{
+		Form->AddSlot().AutoHeight().Padding(0.0F, 0.0F, 0.0F, 9.0F)
+		[
+			SNew(SBorder).BorderImage(FUtilityEditorStyle::Brush(TEXT("ValidationField"))).Padding(8.0F)
+			.Visibility_Lambda([this, Kind]
+			{
+				return ValidationDiagnostic.MatchesItem(Kind, INDEX_NONE) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+			})
+			[
+				SNew(STextBlock).Text_Lambda([this] { return ValidationDiagnostic.Message; }).AutoWrapText(true)
+				.ColorAndOpacity(FUtilityEditorStyle::Color(TEXT("Error")))
+			]
+		];
 		Form->AddSlot().AutoHeight().HAlign(HAlign_Left)
 		[
 			SNew(SButton).ButtonStyle(FUtilityEditorStyle::PrimaryButton())
@@ -517,7 +546,20 @@ EActiveTimerReturnType FUtilityAssetToolkit::RebuildAuthoringForm(double, float)
 			return EActiveTimerReturnType::Stop;
 		}
 	}
-	FProfileForm Builder{*NewGenerator, FOnUtilityPickerCreate::CreateSP(this, &FUtilityAssetToolkit::CreateReferenceItem), AuthoringFocus, {}, {}};
+	const bool bFocusRule = ValidationDiagnostic.MatchesItem(Kind, Index) && AuthoringFocus == ValidationDiagnostic.Property;
+	FProfileForm Builder{
+		*NewGenerator,
+		FOnUtilityPickerCreate::CreateSP(this, &FUtilityAssetToolkit::CreateReferenceItem),
+		AuthoringFocus,
+		bFocusRule ? ValidationDiagnostic.RuleIndex : INDEX_NONE,
+		bFocusRule ? ValidationDiagnostic.RuleProperty : NAME_None,
+		[this, Kind, Index](FName Name, FName Section, int32 Rule)
+		{
+			const FUtilityEditorDiagnostic& Issue = ValidationDiagnostic;
+			return Issue.MatchesItem(Kind, Index) && Issue.MatchesField(Name, Section, Rule)
+				? Issue.Message : FText::GetEmpty();
+		}
+	};
 	if (Item)
 	{
 		Builder.Add(Form, Item, TEXT("Name"), LOCTEXT("Name", "Name"));
@@ -526,7 +568,26 @@ EActiveTimerReturnType FUtilityAssetToolkit::RebuildAuthoringForm(double, float)
 	switch (Kind)
 	{
 	case EUtilityEditorItemKind::Profile:
-		Builder.Pair(Form, {}, TEXT("ProfileId"), LOCTEXT("ProfileId", "Profile ID"), TEXT("FallbackOptionId"), LOCTEXT("Fallback", "Fallback option"));
+		Builder.Add(Form, {}, TEXT("ProfileId"), LOCTEXT("ProfileId", "Profile ID"));
+		Builder.Add(Form, {}, TEXT("FallbackOptionId"), LOCTEXT("Fallback", "Fallback option"),
+			LOCTEXT("FallbackGuide", "Used when no higher-priority option qualifies. Create fallback adds a bucket just for this option, at the lowest priority, with an activation threshold of 0."));
+		Form->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(9.0F, 0.0F, 0.0F, 12.0F)
+		[
+			SNew(SButton).ButtonStyle(FUtilityEditorStyle::PrimaryButton())
+			.Text(LOCTEXT("CreateFallback", "Create fallback"))
+			.ToolTipText(LOCTEXT("CreateFallbackTip", "Creates and assigns an Always option. If priority 0 is taken, existing buckets keep their order and move up as needed."))
+			.OnClicked(this, &FUtilityAssetToolkit::CreateFallback)
+		];
+		Form->AddSlot().AutoHeight().Padding(9.0F, 0.0F, 0.0F, 12.0F)
+		[
+			SNew(STextBlock).AutoWrapText(true)
+			.Text_Lambda([this] { return FallbackCreationNotice; })
+			.Visibility_Lambda([this]
+			{
+				return FallbackCreationNotice.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
+			})
+			.ColorAndOpacity(FUtilityEditorStyle::Color(TEXT("Warning")))
+		];
 		Builder.Pair(Form, {}, TEXT("Selection"), LOCTEXT("Selection", "Selection"), TEXT("SwitchMargin"), LOCTEXT("SwitchMargin", "Switch margin"));
 		if (Asset->Selection == ENexusUtilitySelectionMode::WeightedTopN)
 		{
@@ -553,7 +614,9 @@ EActiveTimerReturnType FUtilityAssetToolkit::RebuildAuthoringForm(double, float)
 		break;
 	case EUtilityEditorItemKind::Option:
 	{
-		Builder.Pair(Form, Item, TEXT("BucketId"), LOCTEXT("Bucket", "Bucket"), TEXT("Weight"), LOCTEXT("Weight", "Weight"),
+		Builder.Add(Form, Item, TEXT("BucketId"), LOCTEXT("Bucket", "Bucket"),
+			LOCTEXT("BucketHint", "The priority group this option belongs to."));
+		Builder.Add(Form, Item, TEXT("Weight"), LOCTEXT("Weight", "Weight"),
 			LOCTEXT("WeightHint", "Scales this option’s score."));
 		const TSharedRef<SVerticalBox> Response = SNew(SVerticalBox);
 		Builder.AddRules(Response, Item, true);
@@ -573,7 +636,8 @@ EActiveTimerReturnType FUtilityAssetToolkit::RebuildAuthoringForm(double, float)
 		Form->AddSlot().AutoHeight().Padding(0.0F, 0.0F, 0.0F, 10.0F)[Section(LOCTEXT("ResponseCurve", "Response Curves"), Response)];
 		const TSharedRef<SVerticalBox> Eligibility = SNew(SVerticalBox);
 		Builder.Add(Eligibility, Item, TEXT("EnterGate"), LOCTEXT("EntryRule", "Entry rule"), LOCTEXT("EntryRuleHint", "Checked before scoring."));
-		if (Asset->Options[Navigation->Index].EnterGate != ENexusUtilityGateMode::Always)
+		if (const FNexusUtilityOption& Option = Asset->Options[Index];
+			Option.EnterGate != ENexusUtilityGateMode::Always || !Option.GateClauses.IsEmpty())
 		{
 			Builder.AddRules(Eligibility, Item, false);
 		}
@@ -588,7 +652,8 @@ EActiveTimerReturnType FUtilityAssetToolkit::RebuildAuthoringForm(double, float)
 		Builder.Pair(Advanced, Item, TEXT("MinPersonalityMultiplier"), LOCTEXT("MinMultiplier", "Minimum multiplier"),
 			TEXT("MaxPersonalityMultiplier"), LOCTEXT("MaxMultiplier", "Maximum multiplier"));
 		const bool bShowAdvanced = Builder.FocusRow && AuthoringFocus != TEXT("BucketId") && AuthoringFocus != TEXT("Weight")
-			&& AuthoringFocus != TEXT("GateClauses") && AuthoringFocus != TEXT("Considerations") && AuthoringFocus != TEXT("Name");
+			&& AuthoringFocus != TEXT("GateClauses") && AuthoringFocus != TEXT("Considerations")
+			&& AuthoringFocus != TEXT("EnterGate") && AuthoringFocus != TEXT("Name") && AuthoringFocus != TEXT("Id");
 		Form->AddSlot().AutoHeight().Padding(0.0F, 0.0F, 0.0F, 9.0F)
 		[
 			SNew(SExpandableArea).InitiallyCollapsed(!(bShowAdvanced || bAdvancedOptionExpanded))
@@ -608,6 +673,11 @@ EActiveTimerReturnType FUtilityAssetToolkit::RebuildAuthoringForm(double, float)
 		const TSharedRef<SVerticalBox> Identity = SNew(SVerticalBox);
 		Builder.Add(Identity, Item, TEXT("Id"), LOCTEXT("EntryId", "Stable ID"),
 			LOCTEXT("StableIdHint", "Other assets and fields can reference this ID."));
+		Identity->AddSlot().AutoHeight().HAlign(HAlign_Left)
+		[
+			SNew(SButton).ButtonStyle(FUtilityEditorStyle::DangerButton()).Text(LOCTEXT("Delete", "Delete item"))
+			.OnClicked(this, &FUtilityAssetToolkit::RemoveSelectedProfileEntry)
+		];
 		Form->AddSlot().AutoHeight()
 		[
 			SNew(SExpandableArea).InitiallyCollapsed(!(AuthoringFocus == TEXT("Id") || bIdentityExpanded))
@@ -621,7 +691,7 @@ EActiveTimerReturnType FUtilityAssetToolkit::RebuildAuthoringForm(double, float)
 	PublishForm();
 	if (Builder.FocusRow)
 	{
-		AuthoringScroll->ScrollDescendantIntoView(Builder.FocusRow, bUseUtilityMotion, EDescendantScrollDestination::IntoView);
+		AuthoringScroll->ScrollDescendantIntoView(Builder.FocusRow, false, EDescendantScrollDestination::IntoView);
 	}
 	if (Builder.FocusInput && Builder.FocusInput->SupportsKeyboardFocus() && FSlateApplication::IsInitialized())
 	{

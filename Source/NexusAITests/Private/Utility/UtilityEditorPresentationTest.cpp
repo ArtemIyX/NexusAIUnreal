@@ -2,7 +2,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "UtilityFixtureVerification.h"
+#include "Utility/UtilityEditorFallback.h"
 #include "Utility/UtilityEditorPresentation.h"
+#include "Utility/Profile/UtilityProfileLimits.h"
 #include "Utility/UtilityEditorSession.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
@@ -80,7 +82,12 @@ bool FUtilityEditorValidationTargetTest::RunTest(const FString&)
 	const FUtilityEditorDiagnostic Consideration = FUtilityEditorPresentation::DescribeValidation(Asset, ConsiderationError);
 	TestTrue(TEXT("A broken consideration navigates to its owning option"), !Consideration.Message.IsEmpty()
 		&& Consideration.ItemKind == EUtilityEditorItemKind::Option && Consideration.ItemIndex == 0
-		&& Consideration.Property == GET_MEMBER_NAME_CHECKED(FNexusUtilityOption, Considerations));
+		&& Consideration.Property == GET_MEMBER_NAME_CHECKED(FNexusUtilityOption, Considerations)
+		&& Consideration.MatchesField(TEXT("FactId"), TEXT("Considerations"), 0));
+	TestFalse(TEXT("The sibling consideration's fact picker stays unmarked"),
+		Consideration.MatchesField(TEXT("FactId"), TEXT("Considerations"), 1));
+	TestFalse(TEXT("An identically named condition property stays unmarked"),
+		Consideration.MatchesField(TEXT("FactId"), TEXT("GateClauses"), 0));
 
 	Asset.Options[0].Considerations[0].FactId = OriginalFactId;
 	Asset.Facts.Add(FNexusUtilityFact(Asset.Facts[0]));
@@ -91,6 +98,16 @@ bool FUtilityEditorValidationTargetTest::RunTest(const FString&)
 		&& Duplicate.Property == GET_MEMBER_NAME_CHECKED(UNexusUtilityProfile, Facts));
 
 	Asset.Facts.Pop();
+	const int32 OriginalBucketId = Asset.Options[0].BucketId;
+	Asset.Options[0].BucketId = 9999;
+	const FUtilityEditorDiagnostic Bucket = FUtilityEditorPresentation::DescribeValidation(Asset, Asset.CookAuthoring(Validated));
+	TestTrue(TEXT("A missing bucket highlights only the owning option's bucket field"),
+		Bucket.MatchesItem(EUtilityEditorItemKind::Option, 0) && !Bucket.MatchesItem(EUtilityEditorItemKind::Option, 1)
+		&& !Bucket.MatchesItem(EUtilityEditorItemKind::Bucket, 0) && Bucket.RuleIndex == INDEX_NONE
+		&& Bucket.Property == GET_MEMBER_NAME_CHECKED(FNexusUtilityOption, BucketId)
+		&& Bucket.GetFieldLabel().ToString() == TEXT("Bucket"));
+	Asset.Options[0].BucketId = OriginalBucketId;
+
 	Asset.Options[0].Weight = 2.0F;
 	const FUtilityProfileError WeightError = Asset.CookAuthoring(Validated);
 	const FUtilityEditorDiagnostic Weight = FUtilityEditorPresentation::DescribeValidation(Asset, WeightError);
@@ -104,6 +121,50 @@ bool FUtilityEditorValidationTargetTest::RunTest(const FString&)
 	const FUtilityEditorDiagnostic Fallback = FUtilityEditorPresentation::DescribeValidation(Asset, FallbackError);
 	TestTrue(TEXT("Missing fallback navigates to the profile field"), Fallback.ItemKind == EUtilityEditorItemKind::Profile
 		&& Fallback.Property == GET_MEMBER_NAME_CHECKED(UNexusUtilityProfile, FallbackOptionId));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUtilityEditorCreateFallbackTest, "NexusAI.Utility.Editor.CreateFallback",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUtilityEditorCreateFallbackTest::RunTest(const FString&)
+{
+	UNexusUtilityProfile& Asset = *NewObject<UNexusUtilityProfile>(GetTransientPackage(), NAME_None, RF_Transactional);
+	FUtilityFixtureVerification::AuthorProfile(Asset);
+	Asset.FallbackOptionId = 0;
+
+	const int32 OriginalBucketCount = Asset.Buckets.Num();
+	const int32 OriginalOptionCount = Asset.Options.Num();
+	const int32 ExistingHighRank = Asset.Buckets[0].Rank;
+	const int32 ExistingLowRank = Asset.Buckets[1].Rank;
+	Asset.Options[0].HfsmStateId = Asset.Options.Last().Id + 1;
+	const int32 OccupiedState = Asset.Options[0].HfsmStateId;
+
+	if (!TestTrue(TEXT("Create and assign succeeds"), FUtilityEditorFallback::CreateAndAssign(Asset).IsEmpty()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("One bucket created"), Asset.Buckets.Num(), OriginalBucketCount + 1);
+	TestEqual(TEXT("One option created"), Asset.Options.Num(), OriginalOptionCount + 1);
+	TestEqual(TEXT("Prior rank above the gap stays the same"), Asset.Buckets[0].Rank, ExistingHighRank);
+	TestEqual(TEXT("Rank zero moves up to make room"), Asset.Buckets[1].Rank, ExistingLowRank + 1);
+	const FNexusUtilityBucket& Bucket = Asset.Buckets.Last();
+	const FNexusUtilityOption& Option = Asset.Options.Last();
+	TestTrue(TEXT("New fallback is the sole option in the lowest bucket with zero threshold"),
+		Bucket.Rank == 0 && Bucket.ActivationThreshold == 0.0 && Asset.FallbackOptionId == Option.Id
+		&& Option.BucketId == Bucket.Id && Option.EnterGate == ENexusUtilityGateMode::Always
+		&& Option.HfsmStateId != OccupiedState);
+
+	FUtilityRuntimeProfileLease Cooked;
+	TestFalse(TEXT("Generated fallback passes the normal profile cook"), static_cast<bool>(Asset.CookAuthoring(Cooked)));
+	TestFalse(TEXT("An existing ready fallback keeps its assignment"), FUtilityEditorFallback::CreateAndAssign(Asset).IsEmpty());
+	TestEqual(TEXT("Repeat creates no extra option"), Asset.Options.Num(), OriginalOptionCount + 1);
+
+	Asset.FallbackOptionId = 0;
+	Asset.Options.SetNum(FUtilityProfileLimits::MaxOptions);
+	TestFalse(TEXT("At capacity the action gives feedback"), FUtilityEditorFallback::CreateAndAssign(Asset).IsEmpty());
+	TestEqual(TEXT("Failure creates no bucket"), Asset.Buckets.Num(), OriginalBucketCount + 1);
+	TestEqual(TEXT("Failure preserves the assignment"), Asset.FallbackOptionId, 0);
 	return true;
 }
 

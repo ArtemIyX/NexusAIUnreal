@@ -36,6 +36,21 @@ struct FUtilityEditorDiagnostic
 	EUtilityEditorItemKind ItemKind = EUtilityEditorItemKind::None;
 	int32 ItemIndex = INDEX_NONE;
 	FName Property;
+	int32 RuleIndex = INDEX_NONE;
+	FName RuleProperty;
+
+	[[nodiscard]] bool MatchesItem(EUtilityEditorItemKind Kind, int32 Index) const
+	{
+		return ItemKind != EUtilityEditorItemKind::None && ItemKind == Kind && ItemIndex == Index;
+	}
+
+	[[nodiscard]] bool MatchesField(FName Name, FName Section = NAME_None, int32 SectionIndex = INDEX_NONE) const
+	{
+		return Section.IsNone() ? RuleIndex == INDEX_NONE && Property == Name
+			: Property == Section && RuleIndex == SectionIndex && RuleProperty == Name;
+	}
+
+	[[nodiscard]] NEXUSAIEDITOR_API FText GetFieldLabel() const;
 };
 
 struct FUtilityEditorPreviewRow

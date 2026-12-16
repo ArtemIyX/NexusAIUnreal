@@ -1,7 +1,6 @@
 #include "UtilityAssetToolkit.h"
 #include "NexusUtilityPreviewInput.h"
 #include "SUtilityChoicePicker.h"
-#include "SUtilityEditorFade.h"
 #include "SUtilityPreviewFacts.h"
 #include "UtilityEditorStyle.h"
 #include "Utility/NexusUtilityProfile.h"
@@ -61,6 +60,118 @@ TSharedRef<SWidget> MakeWorkspacePanel(const FText& Title, const FText& Context,
 }
 }
 
+TSharedRef<SWidget> FUtilityAssetToolkit::MakeAuthoringHeader()
+{
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SBorder).BorderImage(FUtilityEditorStyle::Brush(TEXT("Chrome"))).Padding(FMargin(20.0F, 14.0F))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0F, 0.0F, 12.0F, 0.0F)
+				[
+					SNew(SBox).WidthOverride(38.0F).HeightOverride(38.0F)
+					[
+						SNew(SBorder).BorderImage(FUtilityEditorStyle::Brush(TEXT("Selection")))
+						.HAlign(HAlign_Center).VAlign(VAlign_Center)
+						[
+							SNew(STextBlock).Text(LOCTEXT("ProfileIcon", "▥"))
+							.ColorAndOpacity(FUtilityEditorStyle::Color(TEXT("Accent")))
+							.Font(FUtilityEditorStyle::Font(TEXT("ItemTitle")))
+						]
+					]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.0F).VAlign(VAlign_Center).Padding(0.0F, 0.0F, 16.0F, 0.0F)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock).Text_Lambda([this]
+						{
+							const UNexusUtilityProfile* Asset = Profile.Get();
+							return Asset ? FText::FromString(Asset->GetName()) : GetBaseToolkitName();
+						})
+						.Font(FUtilityEditorStyle::Font(TEXT("AssetTitle"))).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0F, 3.0F, 0.0F, 0.0F)
+					[
+						SNew(STextBlock).Text(LOCTEXT("AssetType", "Utility Profile"))
+						.ColorAndOpacity(FUtilityEditorStyle::Color(TEXT("Muted")))
+					]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0F, 0.0F, 6.0F, 0.0F)
+				[
+					SNew(SButton).ButtonStyle(FUtilityEditorStyle::Button())
+					.Text(LOCTEXT("ImportJson", "Import JSON…")).OnClicked(this, &FUtilityAssetToolkit::ImportProfileJson)
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0F, 0.0F, 12.0F, 0.0F)
+				[
+					SNew(SButton).ButtonStyle(FUtilityEditorStyle::Button())
+					.Text(LOCTEXT("ExportJson", "Export JSON…")).OnClicked(this, &FUtilityAssetToolkit::ExportProfileJson)
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					SNew(SButton).ButtonStyle(FUtilityEditorStyle::PrimaryButton())
+					.Text(LOCTEXT("ValidateProfile", "Validate profile")).OnClicked(this, &FUtilityAssetToolkit::ValidateCook)
+				]
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.0F, 1.0F, 0.0F, 12.0F)
+		[
+			SNew(SBox).HeightOverride(62.0F)
+			[
+				SNew(SBorder).Padding(FMargin(20.0F, 8.0F))
+				.BorderImage_Lambda([this]
+				{
+					const EStatusTone Tone = GetHeaderTone();
+					return FUtilityEditorStyle::Brush(Tone == EStatusTone::Error ? TEXT("ValidationPanel")
+						: Tone == EStatusTone::Success ? TEXT("SuccessPanel") : TEXT("Chrome"));
+				})
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0F, 0.0F, 12.0F, 0.0F)
+					[
+						SNew(SBox).WidthOverride(18.0F)
+						[
+							SNew(STextBlock).Text_Lambda([this]
+							{
+								const EStatusTone Tone = GetHeaderTone();
+								return Tone == EStatusTone::Success ? LOCTEXT("ValidMark", "✓")
+									: Tone == EStatusTone::Neutral ? LOCTEXT("ReadyMark", "·") : LOCTEXT("IssueMark", "!");
+							})
+							.Font(FAppStyle::GetFontStyle(TEXT("NormalFontBold")))
+							.ColorAndOpacity(this, &FUtilityAssetToolkit::GetStatusColor)
+						]
+					]
+					+ SHorizontalBox::Slot().FillWidth(1.0F).VAlign(VAlign_Center)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(STextBlock).Text(this, &FUtilityAssetToolkit::GetHeaderTitle)
+							.Font(FAppStyle::GetFontStyle(TEXT("NormalFontBold")))
+							.ColorAndOpacity(this, &FUtilityAssetToolkit::GetStatusColor).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0F, 3.0F, 0.0F, 0.0F)
+						[
+							SNew(STextBlock).Text(this, &FUtilityAssetToolkit::GetHeaderDetail)
+							.ColorAndOpacity(FUtilityEditorStyle::Color(TEXT("Muted"))).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+							.ToolTipText(this, &FUtilityAssetToolkit::GetHeaderDetail)
+						]
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12.0F, 0.0F, 0.0F, 0.0F)
+					[
+						SNew(SButton).ButtonStyle(FUtilityEditorStyle::Button())
+						.Text(this, &FUtilityAssetToolkit::GetHeaderAction)
+						.ForegroundColor(this, &FUtilityAssetToolkit::GetStatusColor)
+						.Visibility_Lambda([this] { return GetHeaderAction().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+						.OnClicked(this, &FUtilityAssetToolkit::RevealStatusTarget)
+					]
+				]
+			]
+		];
+}
+
 TSharedRef<SDockTab> FUtilityAssetToolkit::SpawnAuthoring(const FSpawnTabArgs&)
 {
 	const bool bResumeCook = bAuthoringCookPending;
@@ -68,11 +179,7 @@ TSharedRef<SDockTab> FUtilityAssetToolkit::SpawnAuthoring(const FSpawnTabArgs&)
 	const TSharedRef<SWidget> Form = SAssignNew(AuthoringScroll, SScrollBox)
 		+ SScrollBox::Slot().Padding(19.0F, 16.0F, 19.0F, 13.0F)
 		[
-			SAssignNew(AuthoringFade, SUtilityEditorFade)
-			.MotionEnabled_Lambda([this] { return bUseUtilityMotion; })
-			[
-				SAssignNew(AuthoringBody, SVerticalBox)
-			]
+			SAssignNew(AuthoringBody, SBox)
 		];
 	const TSharedRef<SDockTab> Tab = SNew(SDockTab).TabRole(ETabRole::PanelTab)
 	[
@@ -81,66 +188,7 @@ TSharedRef<SDockTab> FUtilityAssetToolkit::SpawnAuthoring(const FSpawnTabArgs&)
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()
 			[
-				SNew(SBorder).BorderImage(FUtilityEditorStyle::Brush(TEXT("Chrome"))).Padding(FMargin(20.0F, 9.0F))
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0F, 0.0F, 10.0F, 0.0F)
-					[
-						SNew(STextBlock).Text(LOCTEXT("Brand", "NEXUS"))
-						.Font(FAppStyle::GetFontStyle(TEXT("NormalFontBold")))
-						.ColorAndOpacity(FUtilityEditorStyle::Color(TEXT("Accent")))
-					]
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0F, 0.0F, 16.0F, 0.0F)
-					[
-						SNew(STextBlock).Text(LOCTEXT("UtilityEditor", "Utility Editor"))
-						.ColorAndOpacity(FUtilityEditorStyle::Color(TEXT("Muted")))
-					]
-					+ SHorizontalBox::Slot().AutoWidth()
-					[
-						SNew(SButton).ButtonStyle(FUtilityEditorStyle::Button())
-						.Text(LOCTEXT("ValidateProfile", "Validate Profile")).OnClicked(this, &FUtilityAssetToolkit::ValidateCook)
-					]
-					+ SHorizontalBox::Slot().FillWidth(1.0F).HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(12.0F, 0.0F, 0.0F, 0.0F)
-					[
-						SNew(STextBlock).Text(this, &FUtilityAssetToolkit::GetStatus).AutoWrapText(true)
-						.ColorAndOpacity(this, &FUtilityAssetToolkit::GetStatusColor)
-					]
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.0F, 0.0F, 0.0F, 0.0F)
-					[
-						SNew(SButton).ButtonStyle(FUtilityEditorStyle::Button())
-						.Text_Lambda([this]
-						{
-							return StatusTarget || bStatusTargetsFixtureSet ? LOCTEXT("StatusReference", "Show reference")
-								: LOCTEXT("StatusField", "Go to field");
-						})
-						.Visibility_Lambda([this]
-						{
-							return StatusTarget || bStatusTargetsFixtureSet
-								|| (StatusTone == EStatusTone::Error && ValidationDiagnostic.ItemKind != EUtilityEditorItemKind::None)
-								? EVisibility::Visible : EVisibility::Collapsed;
-						})
-						.OnClicked(this, &FUtilityAssetToolkit::RevealStatusTarget)
-					]
-				]
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(20.0F, 16.0F, 20.0F, 13.0F)
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()
-				[
-					SNew(STextBlock)
-					.Text_Lambda([this]
-					{
-						const UNexusUtilityProfile* Asset = Profile.Get();
-						return Asset ? FText::FromString(Asset->GetName()) : GetBaseToolkitName();
-					})
-					.Font(FUtilityEditorStyle::Font(TEXT("AssetTitle")))
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0.0F, 4.0F, 0.0F, 0.0F)
-				[
-					SNew(STextBlock).Text(LOCTEXT("AssetType", "Utility Profile"))
-					.ColorAndOpacity(FUtilityEditorStyle::Color(TEXT("Muted")))
-				]
+				MakeAuthoringHeader()
 			]
 			+ SVerticalBox::Slot().FillHeight(1.0F).Padding(20.0F, 0.0F)
 			[
@@ -251,25 +299,6 @@ TSharedRef<SWidget> FUtilityAssetToolkit::MakeDecisionPreview()
 			[
 				SNew(SButton).ButtonStyle(FUtilityEditorStyle::PrimaryButton())
 				.Text(LOCTEXT("RunPreview", "Run Preview")).OnClicked(this, &FUtilityAssetToolkit::RunPreview)
-			]
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				SNew(SBorder).BorderImage(FUtilityEditorStyle::Brush(TEXT("Field"))).Padding(9.0F)
-				.Visibility_Lambda([this] { return ValidationDiagnostic.Message.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0F, 0.0F, 0.0F, 4.0F)
-					[
-						SNew(STextBlock).Text_Lambda([this] { return ValidationDiagnostic.Message; })
-						.ColorAndOpacity(FUtilityEditorStyle::Color(TEXT("Error"))).AutoWrapText(true)
-					]
-					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)
-					[
-						SNew(SButton).ButtonStyle(FUtilityEditorStyle::Button()).Text(LOCTEXT("GoToField", "Go to Field"))
-						.OnClicked(this, &FUtilityAssetToolkit::JumpToValidationField)
-						.IsEnabled_Lambda([this] { return ValidationDiagnostic.ItemKind != EUtilityEditorItemKind::None; })
-					]
-				]
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.0F, 6.0F, 0.0F, 8.0F)[MakePreviewResults()]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.0F, 8.0F, 0.0F, 5.0F)

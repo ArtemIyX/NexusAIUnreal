@@ -39,6 +39,8 @@ public:
 
 	void Construct(const FArguments& Arguments);
 	void RefreshChoices();
+	bool SupportsKeyboardFocus() const override;
+	FReply OnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event) override;
 
 private:
 	using FChoice = TSharedPtr<FUtilityPickerChoice>;
