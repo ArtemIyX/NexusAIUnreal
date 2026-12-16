@@ -1,6 +1,11 @@
 #include "UtilityEditorStyle.h"
 
 #include "Brushes/SlateColorBrush.h"
+#include "Brushes/SlateImageBrush.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/Paths.h"
+#include "Utility/NexusUtilityFixtureSet.h"
+#include "Utility/NexusUtilityProfile.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateStyle.h"
@@ -20,6 +25,19 @@ void FUtilityEditorStyle::Register()
 
 	Style = MakeShared<FSlateStyleSet>(TEXT("Nexus.UtilityEditor"));
 	Style->SetParentStyleName(FAppStyle::GetAppStyleSetName());
+
+	if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("NexusAI")))
+	{
+		const auto RegisterAssetIcon = [&Plugin](const UClass& AssetClass, const TCHAR* FileName)
+		{
+			const FString ImagePath = FPaths::Combine(Plugin->GetBaseDir(), TEXT("Resources"), FileName);
+			const FString ClassName = AssetClass.GetName();
+			Style->Set(FName(*(TEXT("ClassIcon.") + ClassName)), new FSlateVectorImageBrush(ImagePath, FVector2D(16.0, 16.0)));
+			Style->Set(FName(*(TEXT("ClassThumbnail.") + ClassName)), new FSlateVectorImageBrush(ImagePath, FVector2D(64.0, 64.0)));
+		};
+		RegisterAssetIcon(*UNexusUtilityProfile::StaticClass(), TEXT("UtilityProfile.svg"));
+		RegisterAssetIcon(*UNexusUtilityFixtureSet::StaticClass(), TEXT("UtilityFixtureSet.svg"));
+	}
 
 	struct FSurface
 	{

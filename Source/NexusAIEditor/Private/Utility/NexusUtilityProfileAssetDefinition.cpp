@@ -1,4 +1,5 @@
 #include "NexusUtilityProfileAssetDefinition.h"
+#include "NexusAIAssetCategory.h"
 #include "Utility/NexusUtilityProfile.h"
 #include "Utility/UtilityEditorSession.h"
 
@@ -15,6 +16,11 @@ TSoftClassPtr<UObject> UNexusUtilityProfileAssetDefinition::GetAssetClass() cons
 FLinearColor UNexusUtilityProfileAssetDefinition::GetAssetColor() const
 {
 	return {0.18F, 0.62F, 0.74F};
+}
+
+TConstArrayView<FAssetCategoryPath> UNexusUtilityProfileAssetDefinition::GetAssetCategories() const
+{
+	return GetNexusAIAssetCategories();
 }
 
 FAssetOpenSupport UNexusUtilityProfileAssetDefinition::GetAssetOpenSupport(const FAssetOpenSupportArgs& Args) const

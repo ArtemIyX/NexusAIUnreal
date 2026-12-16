@@ -28,6 +28,8 @@ public class NexusAIEditor : ModuleRules
                 "AssetRegistry",
                 "UnrealEd",
                 "AssetDefinition",
+                "AssetTools",
+                "Projects",
                 "PropertyEditor",
                 "DesktopPlatform",
                 "Json",

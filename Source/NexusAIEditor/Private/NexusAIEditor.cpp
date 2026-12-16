@@ -1,4 +1,6 @@
 #include "NexusAIEditor.h"
+#include "NexusAIAssetCategory.h"
+#include "AssetToolsModule.h"
 #include "Spatial/NexusSpatialPreviewScene.h"
 #include "Spatial/SpatialPreviewVisualizer.h"
 #include "Utility/UtilityEditorStyle.h"
@@ -9,6 +11,10 @@
 void FNexusAIEditorModule::StartupModule()
 {
 	Nexus::Utility::FUtilityEditorStyle::Register();
+	// The creation menu snapshots the advanced categories before it queries the factories.
+	const FAssetCategoryPath& Category = GetNexusAIAssetCategories()[0];
+	FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get().RegisterAdvancedAssetCategory(
+		Category.GetCategory(), Category.GetCategoryText());
 	if (GUnrealEd)
 	{
 		RegisterPreviewVisualizer();
