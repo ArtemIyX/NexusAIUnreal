@@ -3,6 +3,8 @@
 #include "UtilityEditorStyle.h"
 #include "Framework/Application/SlateApplication.h"
 #include "InputCoreTypes.h"
+#include "Styling/AppStyle.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -66,8 +68,8 @@ void SUtilityChoicePicker::Construct(const FArguments& Arguments)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.0F, 0.0F, 0.0F, 0.0F)
 			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("PickerChevron", "▾"))
+				SNew(SImage)
+				.Image(FAppStyle::GetBrush(TEXT("Icons.ChevronDown")))
 				.ColorAndOpacity(FUtilityEditorStyle::Color(TEXT("Accent")))
 			]
 		]
@@ -208,8 +210,8 @@ TSharedRef<ITableRow> SUtilityChoicePicker::MakeChoiceRow(FChoice Choice, const 
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6.0F, 0.0F, 0.0F, 0.0F)
 			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("SelectedMark", "✓"))
+				SNew(SImage)
+				.Image(FAppStyle::GetBrush(TEXT("Icons.Check")))
 				.ColorAndOpacity(FUtilityEditorStyle::Color(TEXT("Accent")))
 				.Visibility(bSelected ? EVisibility::Visible : EVisibility::Hidden)
 			]
