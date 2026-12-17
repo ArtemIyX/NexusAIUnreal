@@ -4,6 +4,7 @@
 #include "Brushes/SlateImageBrush.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
+#include "Spatial/NexusSpatialQueryProgram.h"
 #include "Utility/NexusUtilityFixtureSet.h"
 #include "Utility/NexusUtilityProfile.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -37,6 +38,7 @@ void FUtilityEditorStyle::Register()
 		};
 		RegisterAssetIcon(*UNexusUtilityProfile::StaticClass(), TEXT("UtilityProfile.svg"));
 		RegisterAssetIcon(*UNexusUtilityFixtureSet::StaticClass(), TEXT("UtilityFixtureSet.svg"));
+		RegisterAssetIcon(*UNexusSpatialQueryProgram::StaticClass(), TEXT("CustomSpatialQuery.svg"));
 	}
 
 	struct FSurface
