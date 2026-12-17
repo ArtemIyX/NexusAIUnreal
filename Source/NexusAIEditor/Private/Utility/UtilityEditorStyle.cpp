@@ -4,6 +4,7 @@
 #include "Brushes/SlateImageBrush.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
+#include "Spatial/NexusSpatialQuery.h"
 #include "Spatial/NexusSpatialQueryProgram.h"
 #include "Utility/NexusUtilityFixtureSet.h"
 #include "Utility/NexusUtilityProfile.h"
@@ -38,6 +39,7 @@ void FUtilityEditorStyle::Register()
 		};
 		RegisterAssetIcon(*UNexusUtilityProfile::StaticClass(), TEXT("UtilityProfile.svg"));
 		RegisterAssetIcon(*UNexusUtilityFixtureSet::StaticClass(), TEXT("UtilityFixtureSet.svg"));
+		RegisterAssetIcon(*UNexusSpatialQuery::StaticClass(), TEXT("SpatialQuery.svg"));
 		RegisterAssetIcon(*UNexusSpatialQueryProgram::StaticClass(), TEXT("CustomSpatialQuery.svg"));
 	}
 

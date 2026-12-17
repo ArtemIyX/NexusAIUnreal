@@ -10,6 +10,8 @@ class UNexusSpatialQueryFactory final : public UFactory
 
 public:
 	UNexusSpatialQueryFactory();
+	virtual FText GetDisplayName() const override;
+	virtual uint32 GetMenuCategories() const override;
 	UObject* FactoryCreateNew(UClass* Class, UObject* Parent, FName Name, EObjectFlags Flags,
 		UObject* Context, FFeedbackContext* Warn) override;
 };
