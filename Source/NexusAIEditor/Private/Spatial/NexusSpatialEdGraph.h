@@ -17,6 +17,8 @@ public:
 	FSimpleDelegate OnAuthoringChanged;
 	bool bRebuildingProjection = false;
 	bool bBatchEditing = false;
+	bool bShowAllReferenceWires = false;
+	uint64 CaptionRevision = 0;
 	TMap<FGuid, UEdGraphNode*> ProjectedNodes;
 
 	void RebuildProjection();
@@ -70,6 +72,8 @@ public:
 	virtual void BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphPin* TargetPin) const override;
 	virtual void BreakNodeLinks(UEdGraphNode& TargetNode) const override;
 	virtual bool ShouldAlwaysPurgeOnModification() const override;
+	virtual FConnectionDrawingPolicy* CreateConnectionDrawingPolicy(int32 BackLayer, int32 FrontLayer, float ZoomFactor,
+		const FSlateRect& ClippingRect, FSlateWindowElementList& DrawElements, UEdGraph* Graph) const override;
 	virtual void SetNodePosition(UEdGraphNode* Node, const FVector2f& Position) const override;
 	virtual FLinearColor GetPinTypeColor(const FEdGraphPinType& PinType) const override;
 	virtual void GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const override;

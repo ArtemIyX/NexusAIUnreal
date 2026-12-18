@@ -1,8 +1,15 @@
 #include "Spatial/NexusSpatialEdGraph.h"
 
+#include "ConnectionDrawingPolicy.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Editor.h"
 #include "SGraphNodeDefault.h"
+#include "SGraphPanel.h"
+#include "SGraphPin.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
 #include "SGraphNodeComment.h"
 #include "ScopedTransaction.h"
 #include "Spatial/SpatialGraphNodeRegistry.h"
@@ -20,7 +27,12 @@ bool bReplacingProjection = false;
 
 FName PinName(ENexusSpatialGraphPin Pin)
 {
-	return FName(*StaticEnum<ENexusSpatialGraphPin>()->GetNameStringByValue(static_cast<int64>(Pin)));
+	static const FName Names[] = {
+		TEXT("FallbackIn"), TEXT("FallbackOut"), TEXT("FlowIn"), TEXT("FlowOut"), TEXT("ContextOut"), TEXT("ContextIn"),
+		TEXT("MetricOut"), TEXT("MetricIn"), TEXT("ScalarIn"), TEXT("PredicateOut"), TEXT("PredicateIn")
+	};
+	const int32 Index = static_cast<int32>(Pin);
+	return Index >= 0 && Index < static_cast<int32>(UE_ARRAY_COUNT(Names)) ? Names[Index] : NAME_None;
 }
 
 FName PinCategory(ESpatialGraphPinType Type)
@@ -100,12 +112,361 @@ bool SameLink(const FNexusSpatialGraphLink& Left, const FNexusSpatialGraphLink& 
 		&& Left.FromPin == Right.FromPin && Left.ToPin == Right.ToPin;
 }
 
+enum class ESpatialPinSide : uint8
+{
+	Top,
+	Bottom,
+	Left,
+	Right
+};
+
+ESpatialPinSide PinSide(const UEdGraphPin* Pin)
+{
+	if (!Pin)
+	{
+		return ESpatialPinSide::Right;
+	}
+	if (Pin->PinName == PinName(ENexusSpatialGraphPin::FlowIn) || Pin->PinName == PinName(ENexusSpatialGraphPin::FallbackIn))
+	{
+		return ESpatialPinSide::Top;
+	}
+	if (Pin->PinName == PinName(ENexusSpatialGraphPin::FlowOut))
+	{
+		return ESpatialPinSide::Bottom;
+	}
+	if (Pin->PinName == PinName(ENexusSpatialGraphPin::FallbackOut))
+	{
+		const UEdGraphNode* Node = Pin->GetOwningNode();
+		return Node && !Node->FindPin(PinName(ENexusSpatialGraphPin::FallbackIn), EGPD_Input)
+			? ESpatialPinSide::Bottom : ESpatialPinSide::Right;
+	}
+	if (Pin->PinName == PinName(ENexusSpatialGraphPin::PredicateIn))
+	{
+		return ESpatialPinSide::Right;
+	}
+	if (Pin->PinName == PinName(ENexusSpatialGraphPin::PredicateOut))
+	{
+		return ESpatialPinSide::Left;
+	}
+	return Pin->Direction == EGPD_Input ? ESpatialPinSide::Left : ESpatialPinSide::Right;
+}
+
+FText PinCaption(FName Name)
+{
+	if (Name == PinName(ENexusSpatialGraphPin::ContextIn) || Name == PinName(ENexusSpatialGraphPin::ContextOut))
+	{
+		return LOCTEXT("ContextPin", "Context");
+	}
+	if (Name == PinName(ENexusSpatialGraphPin::MetricIn) || Name == PinName(ENexusSpatialGraphPin::MetricOut))
+	{
+		return LOCTEXT("MetricPin", "Metric");
+	}
+	if (Name == PinName(ENexusSpatialGraphPin::ScalarIn))
+	{
+		return LOCTEXT("ScalarPin", "Parameter");
+	}
+	if (Name == PinName(ENexusSpatialGraphPin::FallbackIn) || Name == PinName(ENexusSpatialGraphPin::FallbackOut))
+	{
+		return LOCTEXT("FallbackPin", "Fallback");
+	}
+	if (Name == PinName(ENexusSpatialGraphPin::PredicateIn))
+	{
+		return LOCTEXT("PredicatesPin", "Children");
+	}
+	if (Name == PinName(ENexusSpatialGraphPin::PredicateOut))
+	{
+		return LOCTEXT("PredicatePin", "Predicate");
+	}
+	return LOCTEXT("CandidatesPin", "Candidates");
+}
+
+FText ConnectedPinCaption(const UEdGraphPin* Pin)
+{
+	if (!Pin)
+	{
+		return FText::GetEmpty();
+	}
+	const FText Caption = PinCaption(Pin->PinName);
+	if (Pin->PinName == PinName(ENexusSpatialGraphPin::PredicateIn))
+	{
+		return FText::Format(LOCTEXT("ChildCount", "{0} ({1})"), Caption, FText::AsNumber(Pin->LinkedTo.Num()));
+	}
+	if (Pin->Direction == EGPD_Input && !Pin->LinkedTo.IsEmpty())
+	{
+		const UEdGraphPin* Source = Pin->LinkedTo[0];
+		const UEdGraphNode* SourceNode = Source ? Source->GetOwningNode() : nullptr;
+		if (SourceNode)
+		{
+			return FText::Format(LOCTEXT("ConnectedSource", "{0}: {1}"), Caption,
+				SourceNode->GetNodeTitle(ENodeTitleType::ListView));
+		}
+	}
+	return Caption;
+}
+
+// Slate evaluates text attributes while painting. Recompute descriptions only after an authoring edit.
+struct FPinCaptionCache
+{
+	explicit FPinCaptionCache(const TSharedRef<SGraphPin>& InPin) : Pin(InPin) {}
+
+	FText Get()
+	{
+		const TSharedPtr<SGraphPin> Widget = Pin.Pin();
+		const UEdGraphPin* PinObject = Widget ? Widget->GetPinObj() : nullptr;
+		const UNexusSpatialEdGraph* Graph = PinObject ? NativeGraph(PinObject->GetOwningNode()) : nullptr;
+		if (!Graph)
+		{
+			return FText::GetEmpty();
+		}
+		if (Revision != Graph->CaptionRevision)
+		{
+			CachedCaption = ConnectedPinCaption(PinObject);
+			Revision = Graph->CaptionRevision;
+		}
+		return CachedCaption;
+	}
+
+	TWeakPtr<SGraphPin> Pin;
+	uint64 Revision = MAX_uint64;
+	FText CachedCaption;
+};
+
+FText PhaseName(EProgramPhase Phase);
+
+FText NodeCategory(const UEdGraphNode* Node)
+{
+	const UNexusSpatialEdGraph* Graph = NativeGraph(Node);
+	const FNexusSpatialGraphNode* Record = Graph && Node ? Graph->FindRecord(Node->NodeGuid) : nullptr;
+	if (!Record)
+	{
+		return FText::GetEmpty();
+	}
+	switch (Record->Kind)
+	{
+	case ENexusSpatialGraphNodeKind::Root:
+		return LOCTEXT("RootCategory", "Spatial query");
+	case ENexusSpatialGraphNodeKind::Branch:
+		return LOCTEXT("BranchCategory", "Ordered alternative");
+	case ENexusSpatialGraphNodeKind::Result:
+		return LOCTEXT("ResultCategory", "Result");
+	case ENexusSpatialGraphNodeKind::Context:
+		return LOCTEXT("ContextCategory", "Query input");
+	case ENexusSpatialGraphNodeKind::Stage:
+		return PhaseName(PhaseOf(Record->Stage.Kind));
+	default:
+		return FText::GetEmpty();
+	}
+}
+
+FVector2f OutwardDirection(ESpatialPinSide Side)
+{
+	switch (Side)
+	{
+	case ESpatialPinSide::Top:
+		return FVector2f(0.0f, -1.0f);
+	case ESpatialPinSide::Bottom:
+		return FVector2f(0.0f, 1.0f);
+	case ESpatialPinSide::Left:
+		return FVector2f(-1.0f, 0.0f);
+	default:
+		return FVector2f(1.0f, 0.0f);
+	}
+}
+
+FVector2f PinAnchor(const FGeometry& Geometry, ESpatialPinSide Side)
+{
+	const FVector2f Size(Geometry.GetLocalSize());
+	const FVector2f Direction = OutwardDirection(Side);
+	return FVector2f(Geometry.LocalToAbsolute(Size * (FVector2f(0.5f, 0.5f) + Direction * 0.5f)));
+}
+
+bool IsReferencePin(const UEdGraphPin* Pin)
+{
+	return Pin && Pin->PinType.PinCategory != PinCategory(ESpatialGraphPinType::Candidates)
+		&& Pin->PinType.PinCategory != PinCategory(ESpatialGraphPinType::Fallback)
+		&& Pin->PinType.PinCategory != PinCategory(ESpatialGraphPinType::Predicate);
+}
+
+class FSpatialConnectionDrawingPolicy final : public FConnectionDrawingPolicy
+{
+public:
+	FSpatialConnectionDrawingPolicy(int32 BackLayer, int32 FrontLayer, float Zoom, const FSlateRect& ClippingRect,
+		FSlateWindowElementList& DrawElements, bool bInShowAllReferenceWires)
+		: FConnectionDrawingPolicy(BackLayer, FrontLayer, Zoom, ClippingRect, DrawElements)
+		, bShowAllReferenceWires(bInShowAllReferenceWires)
+	{
+		ArrowImage = nullptr;
+		ArrowRadius = FVector2f::ZeroVector;
+	}
+
+	virtual void DetermineWiringStyle(UEdGraphPin* OutputPin, UEdGraphPin* InputPin, FConnectionParams& Params) override
+	{
+		FConnectionDrawingPolicy::DetermineWiringStyle(OutputPin, InputPin, Params);
+		if (!OutputPin)
+		{
+			return;
+		}
+		const bool bReference = IsReferencePin(OutputPin);
+		const bool bFocused = !InputPin || IsFocused(OutputPin) || IsFocused(InputPin);
+		const UEdGraphSchema* Schema = OutputPin->GetSchema();
+		Params.WireColor = Schema ? Schema->GetPinTypeColor(OutputPin->PinType) : FLinearColor::White;
+		Params.WireThickness = bReference ? 1.25f : 2.5f;
+		Params.bUserFlag1 = bReference && !bShowAllReferenceWires && !bFocused;
+		if (bReference && !bFocused)
+		{
+			Params.WireColor.A *= 0.45f;
+		}
+		if (!HoveredPins.IsEmpty() && InputPin)
+		{
+			ApplyHoverDeemphasis(OutputPin, InputPin, Params.WireThickness, Params.WireColor);
+		}
+	}
+
+	virtual void DrawSplineWithArrow(const FGeometry& StartGeometry, const FGeometry& EndGeometry, const FConnectionParams& Params) override
+	{
+		if (Params.bUserFlag1)
+		{
+			return;
+		}
+		const ESpatialPinSide StartSide = PinSide(Params.AssociatedPin1);
+		const ESpatialPinSide EndSide = PinSide(Params.AssociatedPin2);
+		DrawDirectionalConnection(PinAnchor(StartGeometry, StartSide), PinAnchor(EndGeometry, EndSide),
+			OutwardDirection(StartSide), -OutwardDirection(EndSide), Params);
+	}
+
+	virtual void DrawPreviewConnector(const FGeometry& PinGeometry, const FVector2f& StartPoint, const FVector2f& EndPoint, UEdGraphPin* Pin) override
+	{
+		if (!Pin)
+		{
+			return;
+		}
+		FConnectionParams Params;
+		DetermineWiringStyle(Pin, nullptr, Params);
+		const ESpatialPinSide Side = PinSide(Pin);
+		const FVector2f Direction = OutwardDirection(Side);
+		const FVector2f Anchor = PinAnchor(PinGeometry, Side);
+		if (Pin->Direction == EGPD_Output)
+		{
+			DrawDirectionalConnection(Anchor, EndPoint, Direction, Direction, Params);
+		}
+		else
+		{
+			DrawDirectionalConnection(StartPoint, Anchor, -Direction, -Direction, Params);
+		}
+	}
+
+private:
+	bool IsFocused(const UEdGraphPin* Pin) const
+	{
+		return Pin && (HoveredPins.Contains(Pin) || SelectedGraphNodes.Contains(Pin->GetOwningNode()));
+	}
+
+	void DrawDirectionalConnection(const FVector2f& Start, const FVector2f& End, const FVector2f& StartDirection,
+		const FVector2f& EndDirection, const FConnectionParams& Params)
+	{
+		FConnectionParams Directional = Params;
+		const float Length = FMath::Clamp(FVector2f::Distance(Start, End) * 0.65f, 20.0f, 180.0f);
+		Directional.StartTangent = StartDirection * Length;
+		Directional.EndTangent = EndDirection * Length;
+		DrawConnection(WireLayerID, Start, End, Directional);
+	}
+
+	bool bShowAllReferenceWires;
+};
+
 class SSpatialGraphNode : public SGraphNodeDefault
 {
 public:
 	void Construct(const FArguments&, UNexusSpatialEdGraphNode* Node)
 	{
 		SGraphNodeDefault::Construct(SGraphNodeDefault::FArguments().GraphNodeObj(Node));
+	}
+
+	virtual void UpdateGraphNode() override
+	{
+		InputPins.Reset();
+		OutputPins.Reset();
+		TopPins.Reset();
+		BottomPins.Reset();
+		LeftNodeBox.Reset();
+		RightNodeBox.Reset();
+		SetupErrorReporting();
+		const TSharedRef<SNodeTitle> Title = SNew(SNodeTitle, GraphNode);
+
+		ContentScale.Bind(this, &SGraphNode::GetContentScale);
+		SetToolTipText(GraphNode->GetNodeTitle(ENodeTitleType::FullTitle));
+		GetOrAddSlot(ENodeZone::Center)
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SBox)
+			.WidthOverride(260.0f)
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("Graph.StateNode.Body"))
+				.BorderBackgroundColor(this, &SSpatialGraphNode::FrameColor)
+				.Padding(2.0f)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+					[
+						SAssignNew(TopPins, SHorizontalBox)
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SBorder)
+						.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+						.BorderBackgroundColor(GraphNode->GetNodeTitleColor())
+						.Padding(FMargin(9.0f, 5.0f))
+						[
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot().AutoHeight()
+							[
+								SNew(STextBlock)
+								.Text(NodeCategory(GraphNode))
+								.Font(FAppStyle::GetFontStyle("SmallFont"))
+								.ColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.85f))
+							]
+							+ SVerticalBox::Slot().AutoHeight()
+							[
+								CreateTitleWidget(Title)
+							]
+							+ SVerticalBox::Slot().AutoHeight()
+							[
+								Title
+							]
+						]
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SBorder)
+						.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+						.BorderBackgroundColor(FLinearColor(0.045f, 0.047f, 0.055f))
+						.Padding(FMargin(3.0f, 4.0f))
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().FillWidth(1.0f)
+							[
+								SAssignNew(LeftNodeBox, SVerticalBox)
+							]
+							+ SHorizontalBox::Slot().FillWidth(1.0f)
+							[
+								SAssignNew(RightNodeBox, SVerticalBox)
+							]
+						]
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						ErrorReporting->AsWidget()
+					]
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+					[
+						SAssignNew(BottomPins, SHorizontalBox)
+					]
+				]
+			]
+		];
+		CreatePinWidgets();
 	}
 
 	virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override
@@ -119,6 +480,74 @@ public:
 			}
 		}
 	}
+
+protected:
+	virtual TOptional<ETextOverflowPolicy> GetNameOverflowPolicy() const override
+	{
+		return ETextOverflowPolicy::Ellipsis;
+	}
+
+	virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override
+	{
+		return SNew(SGraphPin, Pin);
+	}
+
+	virtual void AddPin(const TSharedRef<SGraphPin>& Pin) override
+	{
+		Pin->SetOwner(SharedThis(this));
+		Pin->SetShowLabel(false);
+		if (Pin->GetDirection() == EGPD_Input)
+		{
+			InputPins.Add(Pin);
+		}
+		else
+		{
+			OutputPins.Add(Pin);
+		}
+
+		const ESpatialPinSide Side = PinSide(Pin->GetPinObj());
+		if (Side == ESpatialPinSide::Top || Side == ESpatialPinSide::Bottom)
+		{
+			TSharedPtr<SHorizontalBox>& Pins = Side == ESpatialPinSide::Top ? TopPins : BottomPins;
+			Pins->AddSlot().AutoWidth().VAlign(VAlign_Center)[Pin];
+			return;
+		}
+
+		const TSharedRef<FPinCaptionCache> Cache = MakeShared<FPinCaptionCache>(Pin);
+		const auto Caption = [Cache] { return Cache->Get(); };
+		const TSharedRef<SWidget> Label = SNew(STextBlock)
+			.Text_Lambda(Caption)
+			.ToolTipText_Lambda(Caption)
+			.Font(FAppStyle::GetFontStyle("SmallFont"))
+			.OverflowPolicy(ETextOverflowPolicy::Ellipsis);
+
+		TSharedPtr<SVerticalBox>& Pins = Side == ESpatialPinSide::Left ? LeftNodeBox : RightNodeBox;
+		const TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		if (Side == ESpatialPinSide::Left)
+		{
+			Row->AddSlot().AutoWidth().VAlign(VAlign_Center)[Pin];
+			Row->AddSlot().FillWidth(1.0f).VAlign(VAlign_Center)[Label];
+		}
+		else
+		{
+			Row->AddSlot().FillWidth(1.0f).VAlign(VAlign_Center)[Label];
+			Row->AddSlot().AutoWidth().VAlign(VAlign_Center)[Pin];
+		}
+		Pins->AddSlot().AutoHeight().Padding(2.0f)[Row];
+	}
+
+private:
+	FSlateColor FrameColor() const
+	{
+		if (const TSharedPtr<SGraphPanel> Panel = GetOwnerPanel(); Panel && Panel->SelectionManager.SelectedNodes.Contains(GraphNode))
+		{
+			return FLinearColor(0.68f, 0.44f, 1.0f);
+		}
+		return FLinearColor(0.17f, 0.18f, 0.22f);
+	}
+
+	TSharedPtr<SHorizontalBox> TopPins;
+	TSharedPtr<SHorizontalBox> BottomPins;
 };
 
 class SSpatialGraphComment : public SGraphNodeComment
@@ -258,6 +687,7 @@ void UNexusSpatialEdGraph::RebuildProjection()
 {
 	TGuardValue<bool> Rebuilding(bRebuildingProjection, true);
 	TGuardValue<bool> Purge(bReplacingProjection, true);
+	++CaptionRevision;
 	for (UEdGraphNode* Node : Nodes)
 	{
 		if (Node)
@@ -478,6 +908,7 @@ void UNexusSpatialEdGraph::Changed()
 	{
 		return;
 	}
+	++CaptionRevision;
 	if (UNexusSpatialQueryProgram* Program = Asset.Get())
 	{
 		Program->MarkPackageDirty();
@@ -496,7 +927,8 @@ void UNexusSpatialEdGraphNode::AllocateDefaultPins()
 			{
 				for (const FSpatialGraphPinDefinition& Pin : GetSpatialGraphPins(*Program, *Record))
 				{
-					CreatePin(Pin.bOutput ? EGPD_Output : EGPD_Input, PinCategory(Pin.Type), PinName(Pin.Pin));
+					UEdGraphPin* GraphPin = CreatePin(Pin.bOutput ? EGPD_Output : EGPD_Input, PinCategory(Pin.Type), PinName(Pin.Pin));
+					GraphPin->PinFriendlyName = PinCaption(GraphPin->PinName);
 				}
 			}
 		}
@@ -726,6 +1158,14 @@ void UNexusSpatialEdGraphSchema::BreakNodeLinks(UEdGraphNode& TargetNode) const
 bool UNexusSpatialEdGraphSchema::ShouldAlwaysPurgeOnModification() const
 {
 	return bReplacingProjection;
+}
+
+FConnectionDrawingPolicy* UNexusSpatialEdGraphSchema::CreateConnectionDrawingPolicy(int32 BackLayer, int32 FrontLayer, float ZoomFactor,
+	const FSlateRect& ClippingRect, FSlateWindowElementList& DrawElements, UEdGraph* Graph) const
+{
+	const UNexusSpatialEdGraph* SpatialGraph = Cast<UNexusSpatialEdGraph>(Graph);
+	return new FSpatialConnectionDrawingPolicy(BackLayer, FrontLayer, ZoomFactor, ClippingRect, DrawElements,
+		SpatialGraph && SpatialGraph->bShowAllReferenceWires);
 }
 
 void UNexusSpatialEdGraphSchema::SetNodePosition(UEdGraphNode* Node, const FVector2f& Position) const
