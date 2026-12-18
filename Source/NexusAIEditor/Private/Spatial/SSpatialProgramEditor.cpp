@@ -75,7 +75,13 @@ void SSpatialProgramEditor::Construct(const FArguments& Arguments)
 				? TEXT("Open the asset with a compatible version of Nexus AI.")
 				: TEXT("Repair the legacy authoring data, save it and reopen the editor to migrate the query.")))]
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(8)
-			[Button(Text(TEXT("Save")), FOnClicked::CreateLambda([this] { OnSave.ExecuteIfBound(); return FReply::Handled(); }))]
+			[
+				SNew(SHorizontalBox).IsEnabled(Asset.IsValid())
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+				[Button(Text(TEXT("Save")), FOnClicked::CreateLambda([this] { OnSave.ExecuteIfBound(); return FReply::Handled(); }))]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[Button(Text(TEXT("Import JSON")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::ImportJson))]
+			]
 			+ SVerticalBox::Slot().FillHeight(1)[Details]
 		];
 		return;
@@ -117,6 +123,8 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeToolbar()
 	[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(Text(TEXT("Save")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::Save))]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(Text(TEXT("Import JSON")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::ImportJson))]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0)[Button(Text(TEXT("Export JSON")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::ExportJson))]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
 		[Button(Text(TEXT("Undo")), FOnClicked::CreateLambda([] { if (GEditor) { GEditor->UndoTransaction(); } return FReply::Handled(); }))]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0)

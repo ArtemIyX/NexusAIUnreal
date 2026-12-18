@@ -100,6 +100,8 @@ private:
 	FReply RunTests(bool bSelectedOnly = false);
 	FReply Validate();
 	FReply Save();
+	FReply ImportJson();
+	FReply ExportJson();
 	FReply RevealIssue(const FSpatialGraphIssue& Issue);
 	void Edit(FText TransactionLabel, FName Property, TFunction<bool(UNexusSpatialQueryProgram&)> Change);
 	void EditStage(FName Property, int64 StageId, TFunction<void(FNexusSpatialProgramStage&)> Change);
