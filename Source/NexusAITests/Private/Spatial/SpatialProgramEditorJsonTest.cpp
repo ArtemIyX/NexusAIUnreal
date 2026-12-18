@@ -168,6 +168,52 @@ FString ReplaceRootValue(const FString& Json, const TCHAR* Key, const TCHAR* Val
 	}
 	return Json.Left(Start) + Value + Json.Mid(End);
 }
+
+// Removes a simple string field from our exported test document to recreate the v1 graph schema.
+FString RemoveStringField(FString Json, const TCHAR* Key)
+{
+	const FString Field = FString::Printf(TEXT("\"%s\""), Key);
+	for (;;)
+	{
+		int32 Start = Json.Find(Field, ESearchCase::CaseSensitive);
+		if (Start == INDEX_NONE)
+		{
+			return Json;
+		}
+		const int32 Colon = Json.Find(TEXT(":"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Start + Field.Len());
+		const int32 OpenQuote = Json.Find(TEXT("\""), ESearchCase::CaseSensitive, ESearchDir::FromStart, Colon + 1);
+		const int32 CloseQuote = Json.Find(TEXT("\""), ESearchCase::CaseSensitive, ESearchDir::FromStart, OpenQuote + 1);
+		if (Colon == INDEX_NONE || OpenQuote == INDEX_NONE || CloseQuote == INDEX_NONE)
+		{
+			return {};
+		}
+		int32 End = CloseQuote + 1;
+		while (End < Json.Len() && FChar::IsWhitespace(Json[End]))
+		{
+			++End;
+		}
+		if (End < Json.Len() && Json[End] == TEXT(','))
+		{
+			++End;
+		}
+		else
+		{
+			while (Start > 0 && FChar::IsWhitespace(Json[Start - 1]))
+			{
+				--Start;
+			}
+			if (Start > 0 && Json[Start - 1] == TEXT(','))
+			{
+				--Start;
+			}
+			else
+			{
+				return {};
+			}
+		}
+		Json = Json.Left(Start) + Json.Mid(End);
+	}
+}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpatialProgramEditorJsonRoundTripTest, "NexusAI.Spatial.Editor.ProgramJson.RoundTrip",
@@ -181,6 +227,15 @@ bool FSpatialProgramEditorJsonRoundTripTest::RunTest(const FString&)
 		return false;
 	}
 	const FSpatialProgramLease Original = Source.AcquireRevision();
+	FNexusSpatialGraphNode* Measurement = Source.AuthoringGraph.Nodes.FindByPredicate([](const auto& Node)
+	{
+		return Node.Kind == ENodeKind::Stage && Node.Stage.Id == 12;
+	});
+	if (!TestNotNull(TEXT("Source measurement exists"), Measurement))
+	{
+		return false;
+	}
+	Measurement->OutputName = TEXT("HeightAboveGround");
 	FString Json;
 	const FText WriteError = FSpatialProgramEditorJson::Encode(Source, Json);
 	if (!TestTrue(TEXT("Export succeeds"), WriteError.IsEmpty()))
@@ -290,6 +345,8 @@ bool FSpatialProgramEditorJsonValidationTest::RunTest(const FString&)
 	Reject(TEXT("{"), TEXT("Malformed JSON"));
 	Reject(TEXT("[]"), TEXT("Non-object JSON document"));
 	Reject(Json.Replace(TEXT("\"candidateLimit\""), TEXT("\"unknownBudget\"")), TEXT("Missing required field"), TEXT("$.candidateLimit"));
+	Reject(RemoveStringField(Json, TEXT("outputName")), TEXT("Version two graph is missing required output name metadata"));
+	Reject(ReplaceRootValue(Json, TEXT("scalarMode"), TEXT("\"UnsupportedMode\"")), TEXT("Unknown scalar binding mode"));
 	Reject(ReplaceRootValue(Json, TEXT("format"), TEXT("\"UnrelatedFormat\"")), TEXT("Wrong document format"), TEXT("$.format"));
 	const FString FutureVersion = FString::FromInt(FSpatialProgramEditorJson::CurrentVersion + 1);
 	Reject(ReplaceRootValue(Json, TEXT("schemaVersion"), *FutureVersion), TEXT("Future schema"), TEXT("$.schemaVersion"));
@@ -355,6 +412,26 @@ bool FSpatialProgramEditorJsonMigrationTest::RunTest(const FString&)
 	{
 		return false;
 	}
+	FString ModernJson;
+	if (!TestTrue(TEXT("Version two graph document exports"), FSpatialProgramEditorJson::Encode(Legacy, ModernJson).IsEmpty()))
+	{
+		return false;
+	}
+	const FString OldGraphJson = ReplaceRootValue(RemoveStringField(RemoveStringField(ModernJson, TEXT("outputName")), TEXT("scalarMode")),
+		TEXT("schemaVersion"), TEXT("1"));
+	const FSpatialProgramEditorJson OldGraphReview = FSpatialProgramEditorJson::Decode(OldGraphJson);
+	const UNexusSpatialQueryProgram* OldGraphCandidate = OldGraphReview.GetCandidate();
+	if (!TestNotNull(TEXT("Version one document with missing named metadata migrates"), OldGraphCandidate))
+	{
+		AddError(OldGraphReview.GetErrorPath() + TEXT(" ") + OldGraphReview.GetError().ToString());
+		return false;
+	}
+	TestEqual(TEXT("Review identifies the original schema"), OldGraphReview.GetSourceVersion(), 1);
+	TestTrue(TEXT("Migration warns about old schema and reproduces deterministic names and modes"),
+		OldGraphReview.GetWarnings().Num() >= 2 && EqualAuthoring(Legacy, *OldGraphCandidate));
+	FSpatialProgramLease OldGraphCook;
+	TestTrue(TEXT("Version one graph migration preserves portable payload"),
+		OldGraphCandidate->CookAuthoring(OldGraphCook).Status == ESpatialStatus::Ready && EqualBytes(Original, OldGraphCook));
 	Legacy.AuthoringGraph.LayoutVersion = 0;
 	const FNexusSpatialGraphNode* OldComment = Legacy.AuthoringGraph.Nodes.FindByPredicate([](const FNexusSpatialGraphNode& Node)
 	{

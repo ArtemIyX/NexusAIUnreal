@@ -173,6 +173,15 @@ enum class ENexusSpatialGraphPin : uint8
 	MetricOut, MetricIn, ScalarIn, PredicateOut, PredicateIn
 };
 
+UENUM()
+enum class ENexusSpatialScalarBindingMode : uint8
+{
+	Legacy,
+	Constant,
+	Input,
+	ConstantPlusInput
+};
+
 USTRUCT()
 struct FNexusSpatialGraphNode
 {
@@ -192,6 +201,13 @@ struct FNexusSpatialGraphNode
 
 	UPROPERTY()
 	FNexusSpatialProgramStage Stage;
+
+	// Authoring aliases and parameter presentation do not change the cooked layout.
+	UPROPERTY()
+	FName OutputName;
+
+	UPROPERTY()
+	ENexusSpatialScalarBindingMode ScalarMode = ENexusSpatialScalarBindingMode::Legacy;
 
 	// Composite nodes lower to a begin and an end stage. Preserve both stable IDs.
 	UPROPERTY()

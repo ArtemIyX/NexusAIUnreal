@@ -199,6 +199,100 @@ bool FSpatialGraphMigrationTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpatialGraphNamedVariablesTest, "NexusAI.Spatial.Program.Graph.NamedVariables",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSpatialGraphNamedVariablesTest::RunTest(const FString&)
+{
+	using EMode = ENexusSpatialScalarBindingMode;
+	UNexusSpatialQueryProgram* Asset = MakeLegacyProgram();
+	// Two identical default aliases exercise deterministic collision suffixes within a branch.
+	Asset->Branches[0].Stages[2].Kind = EKind::MeasureHeight;
+	FText Error;
+	if (!TestTrue(TEXT("Baseline legacy program cooks and migrates"), Asset->RecookAuthoring().Status == ESpatialStatus::Ready &&
+		Asset->EnsureAuthoringGraph(Error)))
+	{
+		return false;
+	}
+	const FSpatialProgramLease Original = Asset->AcquireRevision();
+	const FGuid HeightId = StageGuid(Asset->AuthoringGraph, 12);
+	const FGuid SecondHeightId = StageGuid(Asset->AuthoringGraph, 13);
+	const FGuid ParameterId = StageGuid(Asset->AuthoringGraph, 15);
+	const auto FindNode = [Asset](FGuid Id)
+	{
+		return Asset->AuthoringGraph.Nodes.FindByPredicate([Id](const auto& Node) { return Node.Id == Id; });
+	};
+	if (!TestTrue(TEXT("Measurement and parameter nodes exist"), FindNode(HeightId) && FindNode(SecondHeightId) && FindNode(ParameterId)))
+	{
+		return false;
+	}
+	const FName HeightName = FindNode(HeightId)->OutputName;
+	const FName SecondHeightName = FindNode(SecondHeightId)->OutputName;
+	TestTrue(TEXT("Legacy measurements have unique branch-local aliases"),
+		!HeightName.IsNone() && !SecondHeightName.IsNone() && HeightName != SecondHeightName);
+	TestTrue(TEXT("Legacy nonzero scalar base plus a binding is migrated"),
+		FindNode(ParameterId)->ScalarMode == EMode::ConstantPlusInput);
+	// Emulate the version-one graph fields missing from an older serialized asset.
+	for (FNexusSpatialGraphNode& Node : Asset->AuthoringGraph.Nodes)
+	{
+		Node.OutputName = NAME_None;
+		Node.ScalarMode = EMode::Legacy;
+	}
+	Algo::Reverse(Asset->AuthoringGraph.Nodes);
+	Algo::Reverse(Asset->AuthoringGraph.Links);
+	if (!TestTrue(TEXT("Existing version-one graphs receive metadata"), Asset->EnsureAuthoringGraph(Error)))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Migration gives deterministic aliases and binding mode despite storage order"),
+		FindNode(HeightId)->OutputName == HeightName && FindNode(SecondHeightId)->OutputName == SecondHeightName &&
+		FindNode(ParameterId)->ScalarMode == EMode::ConstantPlusInput);
+	FindNode(HeightId)->OutputName = TEXT("HeightAboveGround");
+	Asset->Inputs[1].Label = TEXT("ReferencePoint");
+	TestTrue(TEXT("Renaming an input and a variable preserves the authored binding identity and cooked bytes"),
+		Asset->RecookAuthoring().Status == ESpatialStatus::Ready && EqualBytes(Original, Asset->AcquireRevision()));
+
+	FNexusSpatialGraphNode* Parameter = FindNode(ParameterId);
+	Parameter->Stage.Minimum = 0.0;
+	Parameter->ScalarMode = EMode::ConstantPlusInput;
+	if (!TestTrue(TEXT("A zero constant plus a scalar input is explicit and valid"), Asset->RecookAuthoring().Status == ESpatialStatus::Ready))
+	{
+		return false;
+	}
+	const FSpatialProgramLease ZeroBase = Asset->AcquireRevision();
+	Parameter->ScalarMode = EMode::Legacy;
+	if (!TestTrue(TEXT("Legacy scalar link with a zero base migrates to input-only mode"), Asset->EnsureAuthoringGraph(Error)))
+	{
+		return false;
+	}
+	Parameter = FindNode(ParameterId);
+	TestTrue(TEXT("Input-only has the same cooked semantics as zero constant plus input"), Parameter &&
+		Parameter->ScalarMode == EMode::Input && Asset->RecookAuthoring().Status == ESpatialStatus::Ready &&
+		EqualBytes(ZeroBase, Asset->AcquireRevision()));
+	if (!Parameter)
+	{
+		return false;
+	}
+	const FSpatialProgramLease Committed = Asset->AcquireRevision();
+	Asset->AuthoringGraph.Links.RemoveAll([ParameterId](const auto& Link)
+	{
+		return Link.To == ParameterId && Link.ToPin == EPin::ScalarIn;
+	});
+	TestFalse(TEXT("Input-only mode requires a scalar binding"), Asset->RecookAuthoring().Status == ESpatialStatus::Ready);
+	TestTrue(TEXT("Missing required binding preserves published revision"), Asset->AcquireRevision().get() == Committed.get());
+	Parameter->ScalarMode = EMode::Constant;
+	TestTrue(TEXT("Explicit constant does not require the scalar input"), Asset->RecookAuthoring().Status == ESpatialStatus::Ready);
+
+	TArray<uint8> Archive;
+	FObjectWriter Writer(Asset, Archive);
+	UNexusSpatialQueryProgram* Loaded = NewObject<UNexusSpatialQueryProgram>();
+	FObjectReader Reader(Loaded, Archive);
+	TestTrue(TEXT("Named output and scalar mode survive asset serialization"),
+		!Writer.IsError() && !Reader.IsError() &&
+		FNexusSpatialQueryGraph::StaticStruct()->CompareScriptStruct(&Asset->AuthoringGraph, &Loaded->AuthoringGraph, 0));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpatialGraphVerticalLayoutTest, "NexusAI.Spatial.Program.Graph.VerticalLayout",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

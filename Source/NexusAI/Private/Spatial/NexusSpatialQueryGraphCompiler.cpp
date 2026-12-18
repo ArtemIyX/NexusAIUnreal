@@ -1,6 +1,8 @@
 #include "Spatial/NexusSpatialQueryGraphCompiler.h"
 
 #if WITH_EDITOR
+#include <cmath>
+
 namespace Nexus::Spatial
 {
 namespace
@@ -9,6 +11,7 @@ using ENode = ENexusSpatialGraphNodeKind;
 using EPin = ENexusSpatialGraphPin;
 using EType = ESpatialGraphPinType;
 using EStage = ENexusSpatialProgramStageKind;
+using EScalarMode = ENexusSpatialScalarBindingMode;
 using FNode = FNexusSpatialGraphNode;
 using FLink = FNexusSpatialGraphLink;
 
@@ -310,6 +313,15 @@ public:
 				return Fail(&Node, TEXT("Id"), TEXT("Graph node IDs and kinds must be valid and unique."));
 			}
 			NodeIds.Add(Node.Id);
+			if (Node.ScalarMode > EScalarMode::ConstantPlusInput ||
+				(Node.ScalarMode != EScalarMode::Legacy && !IsSpatialGraphScalarStage(Node)))
+			{
+				return Fail(&Node, TEXT("ScalarMode"), TEXT("This node has an unsupported scalar parameter mode."));
+			}
+			if (!Node.OutputName.IsNone() && !IsSpatialGraphMeasurement(Node))
+			{
+				return Fail(&Node, TEXT("OutputName"), TEXT("Only measurement stages can name a measurement output."));
+			}
 			if (Node.Kind == ENode::Root)
 			{
 				if (Root)
@@ -455,9 +467,18 @@ private:
 
 		// Reserve explicit slots before allocating automatically assigned measurements.
 		TSet<int32> OccupiedMetrics;
+		TSet<FName> OutputNames;
 		TMap<FGuid, int32> MetricSlots;
 		for (const FNode* Node : Flow)
 		{
+			if (IsMeasurement(Node->Stage.Kind) && !Node->OutputName.IsNone())
+			{
+				if (OutputNames.Contains(Node->OutputName))
+				{
+					return Fail(Node, TEXT("OutputName"), TEXT("Measurement output names must be unique within a branch."));
+				}
+				OutputNames.Add(Node->OutputName);
+			}
 			const int32 Slot = Node->Stage.MetricSlot;
 			if (IsMeasurement(Node->Stage.Kind) && Slot != INDEX_NONE)
 			{
@@ -536,6 +557,25 @@ private:
 		{
 			const FLink* Link = FindIncoming(Graph.Links, Node.Id, EPin::ScalarIn);
 			const FNode* Context = Link ? FindNode(Graph, Link->From) : nullptr;
+			if (Node.ScalarMode == EScalarMode::Constant && Context)
+			{
+				return Fail(&Node, TEXT("ScalarMode"), TEXT("Constant mode cannot have a scalar input binding."));
+			}
+			if ((Node.ScalarMode == EScalarMode::Input || Node.ScalarMode == EScalarMode::ConstantPlusInput) && !Context)
+			{
+				return Fail(&Node, TEXT("ParameterInputId"), TEXT("Choose a scalar input for this parameter mode."));
+			}
+			if (Node.ScalarMode == EScalarMode::Input)
+			{
+				if (Stage.Kind == EStage::MeasureCustom)
+				{
+					Stage.ExtensionArgument = 0.0;
+				}
+				else
+				{
+					Stage.Minimum = 0.0;
+				}
+			}
 			Stage.ParameterInputId = Context ? Context->InputId : 0;
 		}
 		if (IsMeasurement(Stage.Kind))
@@ -653,6 +693,7 @@ public:
 				return false;
 			}
 		}
+		NormalizeSpatialGraphAuthoringMetadata(Graph);
 		// Lower the candidate without mutating the asset. A compilable migration must retain
 		// the exact branch order, stage order, IDs and all runtime-relevant references.
 		TArray<FNexusSpatialProgramBranch> Lowered;
@@ -906,13 +947,115 @@ TArray<FSpatialGraphPinDefinition> GetSpatialGraphPins(const UNexusSpatialQueryP
 
 bool CanConnectSpatialGraphPins(const UNexusSpatialQueryProgram& Asset, const FLink& Link, FText& Reason)
 {
-	if (Asset.AuthoringGraph.Version != FNexusSpatialQueryGraph::CurrentVersion ||
-		Asset.AuthoringGraph.Nodes.Num() > MaxGraphNodes || Asset.AuthoringGraph.Links.Num() >= MaxGraphLinks)
+	return CanConnectSpatialGraphPins(Asset, Asset.AuthoringGraph, Link, Reason);
+}
+
+bool CanConnectSpatialGraphPins(const UNexusSpatialQueryProgram& Asset, const FNexusSpatialQueryGraph& Graph,
+	const FLink& Link, FText& Reason)
+{
+	if (Graph.Version != FNexusSpatialQueryGraph::CurrentVersion ||
+		Graph.Nodes.Num() > MaxGraphNodes || Graph.Links.Num() >= MaxGraphLinks)
 	{
 		Reason = Message(TEXT("The graph version or capacity does not support this connection."));
 		return false;
 	}
-	return ValidateLink(Asset, Asset.AuthoringGraph, Asset.AuthoringGraph.Links, Link, Reason);
+	return ValidateLink(Asset, Graph, Graph.Links, Link, Reason);
+}
+
+bool IsSpatialGraphMeasurement(const FNode& Node)
+{
+	return Node.Kind == ENode::Stage && IsMeasurement(Node.Stage.Kind);
+}
+
+bool IsSpatialGraphScalarStage(const FNode& Node)
+{
+	return Node.Kind == ENode::Stage && UsesScalar(Node.Stage.Kind);
+}
+
+FGuid FindSpatialGraphBranch(const FNexusSpatialQueryGraph& Graph, FGuid NodeId)
+{
+	return FindBranch(Graph, Graph.Links, NodeId);
+}
+
+bool NormalizeSpatialGraphAuthoringMetadata(FNexusSpatialQueryGraph& Graph)
+{
+	if (Graph.Version != FNexusSpatialQueryGraph::CurrentVersion ||
+		Graph.Nodes.Num() > MaxGraphNodes || Graph.Links.Num() > MaxGraphLinks)
+	{
+		return false;
+	}
+	bool bChanged = false;
+	TMap<FGuid, TSet<FName>> NamesByBranch;
+	TArray<int32> UnnamedMeasurements;
+	for (int32 Index = 0; Index < Graph.Nodes.Num(); ++Index)
+	{
+		FNode& Node = Graph.Nodes[Index];
+		if (IsSpatialGraphMeasurement(Node))
+		{
+			if (Node.OutputName.IsNone())
+			{
+				UnnamedMeasurements.Add(Index);
+			}
+			else
+			{
+				NamesByBranch.FindOrAdd(FindSpatialGraphBranch(Graph, Node.Id)).Add(Node.OutputName);
+			}
+		}
+		if (IsSpatialGraphScalarStage(Node) && Node.ScalarMode == EScalarMode::Legacy)
+		{
+			const double Base = Node.Stage.Kind == EStage::MeasureCustom ? Node.Stage.ExtensionArgument : Node.Stage.Minimum;
+			if (!FindIncoming(Graph.Links, Node.Id, EPin::ScalarIn))
+			{
+				Node.ScalarMode = EScalarMode::Constant;
+			}
+			else if (Base == 0.0 && !std::signbit(Base))
+			{
+				Node.ScalarMode = EScalarMode::Input;
+			}
+			else
+			{
+				Node.ScalarMode = EScalarMode::ConstantPlusInput;
+			}
+			bChanged = true;
+		}
+	}
+	UnnamedMeasurements.Sort([&Graph](int32 Left, int32 Right)
+	{
+		return Graph.Nodes[Left].Stage.Id < Graph.Nodes[Right].Stage.Id;
+	});
+	for (int32 Index : UnnamedMeasurements)
+	{
+		FNode& Node = Graph.Nodes[Index];
+		FString Base;
+		if (!Node.Stage.Label.IsNone())
+		{
+			Base = Node.Stage.Label.ToString();
+		}
+		else
+		{
+			switch (Node.Stage.Kind)
+			{
+			case EStage::MeasureDistance: Base = TEXT("Distance"); break;
+			case EStage::MeasureHeight: Base = TEXT("Height"); break;
+			case EStage::MeasurePathDistance: Base = TEXT("PathDistance"); break;
+			case EStage::MeasureVisibility: Base = TEXT("Visibility"); break;
+			default: Base = TEXT("CustomMeasurement"); break;
+			}
+		}
+		// Reserve room for a suffix, even when the existing label reaches the name limit.
+		Base.LeftInline(NAME_SIZE - 16);
+		TSet<FName>& UsedNames = NamesByBranch.FindOrAdd(FindSpatialGraphBranch(Graph, Node.Id));
+		FName Candidate(*Base);
+		int32 Suffix = 2;
+		while (UsedNames.Contains(Candidate))
+		{
+			Candidate = FName(*FString::Printf(TEXT("%s_%d"), *Base, Suffix++));
+		}
+		Node.OutputName = Candidate;
+		UsedNames.Add(Candidate);
+		bChanged = true;
+	}
+	return bChanged;
 }
 
 bool BuildLegacySpatialGraph(const UNexusSpatialQueryProgram& Asset, FNexusSpatialQueryGraph& Out, FText& Error)

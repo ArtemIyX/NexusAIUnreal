@@ -454,6 +454,13 @@ bool UNexusSpatialQueryProgram::EnsureAuthoringGraph(FText& OutError)
 {
 	if (AuthoringGraph.Version == FNexusSpatialQueryGraph::CurrentVersion)
 	{
+		FNexusSpatialQueryGraph Candidate = AuthoringGraph;
+		if (NormalizeSpatialGraphAuthoringMetadata(Candidate))
+		{
+			Modify(false);
+			AuthoringGraph = MoveTemp(Candidate);
+			MarkPackageDirty();
+		}
 		OutError = FText::GetEmpty();
 		return true;
 	}

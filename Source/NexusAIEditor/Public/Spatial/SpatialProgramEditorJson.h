@@ -9,7 +9,7 @@ class NEXUSAIEDITOR_API FSpatialProgramEditorJson
 {
 public:
 	static constexpr int64 MaxFileBytes = 16 * 1024 * 1024;
-	static constexpr int32 CurrentVersion = 1;
+	static constexpr int32 CurrentVersion = 2;
 
 	[[nodiscard]] static FText Encode(const UNexusSpatialQueryProgram& Asset, FString& OutJson);
 	[[nodiscard]] static FSpatialProgramEditorJson Decode(const FString& Json);

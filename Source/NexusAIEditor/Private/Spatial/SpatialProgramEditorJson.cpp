@@ -146,6 +146,7 @@ struct FJsonProblem
 {
 	FText Message;
 	FString Path;
+	bool bLegacySchema = false;
 
 	bool Fail(const FString& InPath, FText InMessage)
 	{
@@ -162,6 +163,13 @@ bool DecodeStruct(const FJsonObject& Object, const UStruct& Type, void* Data, co
 	int32 Count = 0;
 	for (TFieldIterator<FProperty> It(&Type); It; ++It)
 	{
+		if (Problem.bLegacySchema && &Type == FNexusSpatialGraphNode::StaticStruct() &&
+			(It->GetFName() == GET_MEMBER_NAME_CHECKED(FNexusSpatialGraphNode, OutputName) ||
+				It->GetFName() == GET_MEMBER_NAME_CHECKED(FNexusSpatialGraphNode, ScalarMode)))
+		{
+			// These fields did not exist in schema v1; retain their migration defaults.
+			continue;
+		}
 		if (!SkipProperty(**It))
 		{
 			++Count;
@@ -385,11 +393,21 @@ FText FSpatialProgramEditorJson::Encode(const UNexusSpatialQueryProgram& Asset, 
 	const TSharedRef<FJsonObject> Document = MakeShared<FJsonObject>();
 	Document->SetStringField(FormatKey, Format);
 	Document->SetNumberField(VersionKey, CurrentVersion);
+	FNexusSpatialQueryGraph Graph;
+	if (Asset.AuthoringGraph.Nodes.Num() > ArrayLimit(TEXT("Nodes")) ||
+		Asset.AuthoringGraph.Links.Num() > ArrayLimit(TEXT("Links")))
+	{
+		return LOCTEXT("ExportGraphLimit", "The graph exceeds its node or connection limit.");
+	}
+	Graph = Asset.AuthoringGraph;
+	NormalizeSpatialGraphAuthoringMetadata(Graph);
 	FText Error;
 	if (!VisitAuthoring(Asset, [&](FName Name, const auto& Data)
 	{
 		FProperty* Property = FindFProperty<FProperty>(UNexusSpatialQueryProgram::StaticClass(), Name);
-		TSharedPtr<FJsonValue> Value = Property ? EncodeProperty(*Property, &Data) : nullptr;
+		const void* EncodeData = Name == GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, AuthoringGraph)
+			? static_cast<const void*>(&Graph) : static_cast<const void*>(&Data);
+		TSharedPtr<FJsonValue> Value = Property ? EncodeProperty(*Property, EncodeData) : nullptr;
 		if (!Value)
 		{
 			Error = FText::Format(LOCTEXT("ExportValue", "Cannot export {0}. Check its values and entry limits."), FText::FromName(Name));
@@ -443,15 +461,17 @@ FSpatialProgramEditorJson FSpatialProgramEditorJson::Decode(const FString& Json)
 		return Review;
 	}
 	Review.SourceVersion = static_cast<int32>(Version);
-	if (Review.SourceVersion != CurrentVersion)
+	constexpr int32 LegacyVersion = 1;
+	if (Review.SourceVersion != LegacyVersion && Review.SourceVersion != CurrentVersion)
 	{
-		Review.Error = FText::Format(LOCTEXT("UnsupportedVersion", "The file uses schema v{0}. This editor supports schema v{1}."), FText::AsNumber(Review.SourceVersion), FText::AsNumber(CurrentVersion));
+		Review.Error = FText::Format(LOCTEXT("UnsupportedVersion", "The file uses schema v{0}. This editor supports schemas v1 and v{1}."), FText::AsNumber(Review.SourceVersion), FText::AsNumber(CurrentVersion));
 		Review.ErrorPath = TEXT("$.schemaVersion");
 		return Review;
 	}
 
 	FAuthoring Source;
 	FJsonProblem Problem;
+	Problem.bLegacySchema = Review.SourceVersion == LegacyVersion;
 	int32 FieldCount = 2;
 	const bool bDecoded = VisitAuthoring(Source, [&](FName Name, auto& Data)
 	{
@@ -498,6 +518,21 @@ FSpatialProgramEditorJson FSpatialProgramEditorJson::Decode(const FString& Json)
 	for (int32 Index = 0; Index < Source.AuthoringGraph.Nodes.Num(); ++Index)
 	{
 		const FNexusSpatialGraphNode& Node = Source.AuthoringGraph.Nodes[Index];
+		if (!Problem.bLegacySchema)
+		{
+			if (IsSpatialGraphMeasurement(Node) && Node.OutputName.IsNone())
+			{
+				Review.Error = LOCTEXT("ImportOutputNameRequired", "A measurement needs an output name.");
+				Review.ErrorPath = FString::Printf(TEXT("$.authoringGraph.nodes[%d].outputName"), Index);
+				return Review;
+			}
+			if (IsSpatialGraphScalarStage(Node) && Node.ScalarMode == ENexusSpatialScalarBindingMode::Legacy)
+			{
+				Review.Error = LOCTEXT("ImportScalarModeRequired", "Choose Constant, Input, or Constant + Input for this parameter.");
+				Review.ErrorPath = FString::Printf(TEXT("$.authoringGraph.nodes[%d].scalarMode"), Index);
+				return Review;
+			}
+		}
 		if (Node.Position.X < -MaxLayoutCoordinate || Node.Position.X > MaxLayoutCoordinate
 			|| Node.Position.Y < -MaxLayoutCoordinate || Node.Position.Y > MaxLayoutCoordinate
 			|| Node.Size.X <= 0 || Node.Size.X > MaxLayoutSize || Node.Size.Y <= 0 || Node.Size.Y > MaxLayoutSize)
@@ -523,6 +558,11 @@ FSpatialProgramEditorJson FSpatialProgramEditorJson::Decode(const FString& Json)
 			return Review;
 		}
 		Review.Warnings.Add(LOCTEXT("LegacyAuthoring", "Legacy ordered branches were converted into the current graph representation."));
+	}
+	if (Problem.bLegacySchema)
+	{
+		NormalizeSpatialGraphAuthoringMetadata(Candidate->AuthoringGraph);
+		Review.Warnings.Add(LOCTEXT("LegacyNamedBindings", "Schema v1 bindings were migrated to named measurement outputs and scalar parameter modes."));
 	}
 	if (Candidate->AuthoringGraph.LayoutVersion == 0)
 	{
