@@ -23,20 +23,21 @@ public:
 
 	void Construct(const FArguments& InArgs);
 	void RefreshFromAsset();
+	void RefreshBindings();
+	void SetBindingHighlights(TConstArrayView<FGuid> NodeIds);
 	void SelectNode(FGuid Id);
 	void SetIssues(const TArray<FSpatialGraphIssue>& Issues);
 	UEdGraph* GetEdGraph() const;
 	FReply AddStage(const FNexusSpatialProgramStage& Defaults);
 	FReply AddBranch();
-	FReply AddContext(int64 InputId);
 	FReply AddResult();
 	FReply AddComment();
 	FReply DeleteSelected();
 	FReply AutoLayout();
-	bool AreAllReferenceWiresVisible() const;
-	void SetAllReferenceWiresVisible(bool bVisible);
 #if WITH_DEV_AUTOMATION_TESTS
 	bool SelectNodesForAutomation(TConstArrayView<FGuid> NodeIds);
+	FNexusSpatialQueryGraph CopySelectedForAutomation() const;
+	void PasteGraphForAutomation(const FNexusSpatialQueryGraph& Clipboard, bool bSameAsset);
 	bool ProcessShortcutForAutomation(const FKeyEvent& Event);
 	bool SpawnShortcutForAutomation(const FInputChord& Chord, const FVector2f& Location);
 #endif
@@ -53,7 +54,7 @@ private:
 	bool CanCopy() const;
 	TSet<FGuid> SelectedIds() const;
 	FNexusSpatialQueryGraph CopySelected() const;
-	void PasteGraph(const FNexusSpatialQueryGraph& Clipboard);
+	void PasteGraph(const FNexusSpatialQueryGraph& Clipboard, bool bSameAsset);
 	FVector2f NewNodePosition() const;
 	void AddDefinition(FNexusSpatialGraphNode Definition);
 	FReply AddCommentAt(const FVector2f& Location);

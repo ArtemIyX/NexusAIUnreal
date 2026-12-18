@@ -3,6 +3,8 @@
 #include "ConnectionDrawingPolicy.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Editor.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "SGraphNodeDefault.h"
 #include "SGraphPanel.h"
 #include "SGraphPin.h"
@@ -14,6 +16,9 @@
 #include "ScopedTransaction.h"
 #include "Spatial/SpatialGraphNodeRegistry.h"
 #include "Spatial/SpatialProgramEditorModel.h"
+#include "Spatial/SpatialEditorWidgets.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "NexusSpatialEdGraph"
 
@@ -293,20 +298,19 @@ FVector2f PinAnchor(const FGeometry& Geometry, ESpatialPinSide Side)
 	return FVector2f(Geometry.LocalToAbsolute(Size * (FVector2f(0.5f, 0.5f) + Direction * 0.5f)));
 }
 
-bool IsReferencePin(const UEdGraphPin* Pin)
+bool IsStructuralPin(ENexusSpatialGraphPin Pin)
 {
-	return Pin && Pin->PinType.PinCategory != PinCategory(ESpatialGraphPinType::Candidates)
-		&& Pin->PinType.PinCategory != PinCategory(ESpatialGraphPinType::Fallback)
-		&& Pin->PinType.PinCategory != PinCategory(ESpatialGraphPinType::Predicate);
+	return Pin == ENexusSpatialGraphPin::FlowIn || Pin == ENexusSpatialGraphPin::FlowOut
+		|| Pin == ENexusSpatialGraphPin::FallbackIn || Pin == ENexusSpatialGraphPin::FallbackOut
+		|| Pin == ENexusSpatialGraphPin::PredicateIn || Pin == ENexusSpatialGraphPin::PredicateOut;
 }
 
 class FSpatialConnectionDrawingPolicy final : public FConnectionDrawingPolicy
 {
 public:
 	FSpatialConnectionDrawingPolicy(int32 BackLayer, int32 FrontLayer, float Zoom, const FSlateRect& ClippingRect,
-		FSlateWindowElementList& DrawElements, bool bInShowAllReferenceWires)
+		FSlateWindowElementList& DrawElements)
 		: FConnectionDrawingPolicy(BackLayer, FrontLayer, Zoom, ClippingRect, DrawElements)
-		, bShowAllReferenceWires(bInShowAllReferenceWires)
 	{
 		ArrowImage = nullptr;
 		ArrowRadius = FVector2f::ZeroVector;
@@ -319,16 +323,9 @@ public:
 		{
 			return;
 		}
-		const bool bReference = IsReferencePin(OutputPin);
-		const bool bFocused = !InputPin || IsFocused(OutputPin) || IsFocused(InputPin);
 		const UEdGraphSchema* Schema = OutputPin->GetSchema();
 		Params.WireColor = Schema ? Schema->GetPinTypeColor(OutputPin->PinType) : FLinearColor::White;
-		Params.WireThickness = bReference ? 1.5f : 2.25f;
-		Params.bUserFlag1 = bReference && !bShowAllReferenceWires && !bFocused;
-		if (bReference && !bFocused)
-		{
-			Params.WireColor.A *= 0.65f;
-		}
+		Params.WireThickness = 2.25f;
 		if (!HoveredPins.IsEmpty() && InputPin)
 		{
 			ApplyHoverDeemphasis(OutputPin, InputPin, Params.WireThickness, Params.WireColor);
@@ -337,10 +334,6 @@ public:
 
 	virtual void DrawSplineWithArrow(const FGeometry& StartGeometry, const FGeometry& EndGeometry, const FConnectionParams& Params) override
 	{
-		if (Params.bUserFlag1)
-		{
-			return;
-		}
 		const ESpatialPinSide StartSide = PinSide(Params.AssociatedPin1);
 		const ESpatialPinSide EndSide = PinSide(Params.AssociatedPin2);
 		DrawDirectionalConnection(PinAnchor(StartGeometry, StartSide), PinAnchor(EndGeometry, EndSide),
@@ -369,11 +362,6 @@ public:
 	}
 
 private:
-	bool IsFocused(const UEdGraphPin* Pin) const
-	{
-		return Pin && (HoveredPins.Contains(Pin) || SelectedGraphNodes.Contains(Pin->GetOwningNode()));
-	}
-
 	void DrawDirectionalConnection(const FVector2f& Start, const FVector2f& End, const FVector2f& StartDirection,
 		const FVector2f& EndDirection, const FConnectionParams& Params)
 	{
@@ -384,8 +372,211 @@ private:
 		DrawConnection(WireLayerID, Start, End, Directional);
 	}
 
-	bool bShowAllReferenceWires;
 };
+
+const FNexusSpatialProgramInput* FindNamedInput(const UNexusSpatialQueryProgram& Program, int64 InputId)
+{
+	return Program.Inputs.FindByPredicate([InputId](const FNexusSpatialProgramInput& Input)
+	{
+		return Input.Id == InputId;
+	});
+}
+
+FText InputCaption(const FNexusSpatialProgramInput& Input)
+{
+	return Input.Label.IsNone()
+		? FText::Format(LOCTEXT("UnnamedInput", "{0} #{1}"), InputKindName(Input.Kind), FText::AsNumber(Input.Id))
+		: FText::FromName(Input.Label);
+}
+
+FText OutputCaption(const FNexusSpatialGraphNode& Record)
+{
+	return Record.OutputName.IsNone() ? LOCTEXT("UnnamedOutput", "Name output") : FText::FromName(Record.OutputName);
+}
+
+FText InputBindingCaption(const UNexusSpatialQueryProgram& Program, FGuid NodeId, ENexusSpatialGraphPin Pin)
+{
+	if (const FNexusSpatialProgramInput* Input = FindNamedInput(Program, GetInputBinding(Program, NodeId, Pin)))
+	{
+		return InputCaption(*Input);
+	}
+	return LOCTEXT("MissingInput", "Choose input");
+}
+
+FText MeasurementBindingCaption(const UNexusSpatialQueryProgram& Program, FGuid NodeId)
+{
+	const FGuid ProducerId = GetMeasurementBinding(Program, NodeId);
+	if (const FNexusSpatialGraphNode* Producer = Program.AuthoringGraph.Nodes.FindByPredicate([ProducerId](const FNexusSpatialGraphNode& Record)
+	{
+		return Record.Id == ProducerId;
+	}))
+	{
+		return OutputCaption(*Producer);
+	}
+	return LOCTEXT("MissingMeasurement", "Choose variable");
+}
+
+FText ScalarExpression(const UNexusSpatialQueryProgram& Program, const FNexusSpatialGraphNode& Record)
+{
+	const double Constant = Record.Stage.Kind == ENexusSpatialProgramStageKind::MeasureCustom
+		? Record.Stage.ExtensionArgument : Record.Stage.Minimum;
+	const ENexusSpatialScalarBindingMode Mode = GetScalarBindingMode(Program, Record.Id);
+	const FText ConstantText = FText::AsNumber(Constant);
+	if (Mode == ENexusSpatialScalarBindingMode::Constant)
+	{
+		return ConstantText;
+	}
+	const FText InputText = InputBindingCaption(Program, Record.Id, ENexusSpatialGraphPin::ScalarIn);
+	if (Mode == ENexusSpatialScalarBindingMode::Input)
+	{
+		return InputText;
+	}
+	return FText::Format(LOCTEXT("SumExpression", "{0} + {1}"), ConstantText, InputText);
+}
+
+void NotifyEditFailure(const FText& Reason)
+{
+	if (!Reason.IsEmpty())
+	{
+		FNotificationInfo Info(Reason);
+		Info.ExpireDuration = 4.0f;
+		Info.bUseSuccessFailIcons = true;
+		if (const TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info))
+		{
+			Notification->SetCompletionState(SNotificationItem::CS_Fail);
+		}
+	}
+}
+
+// Authoring edits can refresh the graph while a popup is closing. Hold a weak graph reference
+// and capture stable IDs so no popup or text callback depends on a stale node or record.
+using FInlineEdit = TFunctionRef<bool(UNexusSpatialQueryProgram&, FText&)>;
+void ApplyInlineEdit(TWeakObjectPtr<UNexusSpatialEdGraph> WeakGraph, FText TransactionText, FInlineEdit Edit)
+{
+	UNexusSpatialEdGraph* Graph = WeakGraph.Get();
+	UNexusSpatialQueryProgram* Program = Graph ? Graph->Asset.Get() : nullptr;
+	if (!Program)
+	{
+		return;
+	}
+	FScopedTransaction Transaction(TransactionText);
+	Program->Modify();
+	FText Reason;
+	if (!Edit(*Program, Reason))
+	{
+		Transaction.Cancel();
+		NotifyEditFailure(Reason);
+		return;
+	}
+	Graph->Changed();
+}
+
+struct FInlineTextCache
+{
+	TWeakObjectPtr<UNexusSpatialEdGraph> Graph;
+	FGuid NodeId;
+	TFunction<FText(const UNexusSpatialQueryProgram&, const FNexusSpatialGraphNode&)> Format;
+	uint64 Revision = MAX_uint64;
+	FText Cached;
+
+	FText Get()
+	{
+		const UNexusSpatialEdGraph* Native = Graph.Get();
+		const UNexusSpatialQueryProgram* Program = Native ? Native->Asset.Get() : nullptr;
+		if (!Program)
+		{
+			return FText::GetEmpty();
+		}
+		if (Revision != Native->CaptionRevision)
+		{
+			const FNexusSpatialGraphNode* Record = Native->FindRecord(NodeId);
+			Cached = Record ? Format(*Program, *Record) : FText::GetEmpty();
+			Revision = Native->CaptionRevision;
+		}
+		return Cached;
+	}
+};
+
+TSharedRef<SWidget> MakeBindingMenu(TWeakObjectPtr<UNexusSpatialEdGraph> WeakGraph, FGuid NodeId, ENexusSpatialGraphPin Pin)
+{
+	const UNexusSpatialEdGraph* Graph = WeakGraph.Get();
+	const UNexusSpatialQueryProgram* Program = Graph ? Graph->Asset.Get() : nullptr;
+	FMenuBuilder Menu(true, nullptr);
+	if (!Program)
+	{
+		return Menu.MakeWidget();
+	}
+	if (Pin == ENexusSpatialGraphPin::MetricIn)
+	{
+		Menu.BeginSection(NAME_None, LOCTEXT("EarlierVariables", "Earlier measurements in this branch"));
+		const TArray<FGuid> Choices = GetCompatibleMeasurementIds(*Program, NodeId);
+		if (Choices.IsEmpty())
+		{
+			Menu.AddWidget(SNew(STextBlock).Text(LOCTEXT("NoMeasurements", "Add or connect an earlier measurement first.")).AutoWrapText(true), FText::GetEmpty());
+		}
+		for (FGuid ProducerId : Choices)
+		{
+			if (const FNexusSpatialGraphNode* Producer = Graph->FindRecord(ProducerId))
+			{
+				Menu.AddMenuEntry(OutputCaption(*Producer), LOCTEXT("UseMeasurement", "Read this named measurement for each candidate."), FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda([WeakGraph, NodeId, ProducerId]
+					{
+						ApplyInlineEdit(WeakGraph, LOCTEXT("BindMeasurement", "Bind measurement variable"),
+							[NodeId, ProducerId](UNexusSpatialQueryProgram& Asset, FText& Reason)
+							{
+								return TrySetMeasurementBinding(Asset, NodeId, ProducerId, Reason);
+							});
+					})));
+			}
+		}
+		Menu.EndSection();
+		Menu.AddMenuEntry(LOCTEXT("ClearMeasurement", "Clear binding"), FText::GetEmpty(), FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([WeakGraph, NodeId]
+			{
+				ApplyInlineEdit(WeakGraph, LOCTEXT("UnbindMeasurement", "Clear measurement variable"),
+					[NodeId](UNexusSpatialQueryProgram& Asset, FText& Reason)
+					{
+						return TrySetMeasurementBinding(Asset, NodeId, FGuid(), Reason);
+					});
+			})));
+	}
+	else
+	{
+		Menu.BeginSection(NAME_None, LOCTEXT("CompatibleInputs", "Compatible query inputs"));
+		const TArray<int64> Choices = GetCompatibleInputIds(*Program, NodeId, Pin);
+		if (Choices.IsEmpty())
+		{
+			Menu.AddWidget(SNew(STextBlock).Text(LOCTEXT("NoInputs", "Add a compatible input in Query Inputs first.")).AutoWrapText(true), FText::GetEmpty());
+		}
+		for (int64 InputId : Choices)
+		{
+			if (const FNexusSpatialProgramInput* Input = FindNamedInput(*Program, InputId))
+			{
+				Menu.AddMenuEntry(FText::Format(LOCTEXT("TypedInput", "{0}  ·  {1}"), InputCaption(*Input), InputKindName(Input->Kind)),
+					LOCTEXT("UseInput", "Use this value supplied by the query caller."), FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda([WeakGraph, NodeId, Pin, InputId]
+					{
+						ApplyInlineEdit(WeakGraph, LOCTEXT("BindInput", "Bind query input"),
+							[NodeId, Pin, InputId](UNexusSpatialQueryProgram& Asset, FText& Reason)
+							{
+								return TrySetInputBinding(Asset, NodeId, Pin, InputId, Reason);
+							});
+					})));
+			}
+		}
+		Menu.EndSection();
+		Menu.AddMenuEntry(LOCTEXT("ClearInput", "Clear binding"), FText::GetEmpty(), FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([WeakGraph, NodeId, Pin]
+			{
+				ApplyInlineEdit(WeakGraph, LOCTEXT("UnbindInput", "Clear query input"),
+					[NodeId, Pin](UNexusSpatialQueryProgram& Asset, FText& Reason)
+					{
+						return TrySetInputBinding(Asset, NodeId, Pin, 0, Reason);
+					});
+			})));
+	}
+	return Menu.MakeWidget();
+}
 
 class SSpatialGraphNode : public SGraphNodeDefault
 {
@@ -413,7 +604,7 @@ public:
 		.VAlign(VAlign_Center)
 		[
 			SNew(SBox)
-			.WidthOverride(260.0f)
+			.WidthOverride(330.0f)
 			[
 				SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
@@ -472,6 +663,10 @@ public:
 									SAssignNew(RightNodeBox, SVerticalBox)
 								]
 							]
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(9.0f, 4.0f))
+						[
+							BuildInlineRows()
 						]
 						+ SVerticalBox::Slot().AutoHeight()
 						[
@@ -562,6 +757,174 @@ protected:
 	}
 
 private:
+	TAttribute<FText> InlineText(TFunction<FText(const UNexusSpatialQueryProgram&, const FNexusSpatialGraphNode&)> Format) const
+	{
+		auto Cache = MakeShared<FInlineTextCache>();
+		Cache->Graph = NativeGraph(GraphNode);
+		Cache->NodeId = GraphNode->NodeGuid;
+		Cache->Format = MoveTemp(Format);
+		return TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateLambda([Cache] { return Cache->Get(); }));
+	}
+
+	TSharedRef<SWidget> InlineRow(FText Label, const TSharedRef<SWidget>& Value) const
+	{
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 8.0f, 0.0f)
+			[
+				SNew(SBox).WidthOverride(100.0f)
+				[
+					SNew(STextBlock).Text(MoveTemp(Label)).ColorAndOpacity(GraphSecondaryTextColor)
+						.Font(FAppStyle::GetFontStyle("SmallFont")).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+				]
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)[Value];
+	}
+
+	TSharedRef<SWidget> BindingPicker(const FSpatialGraphPinDefinition& Definition) const
+	{
+		const TWeakObjectPtr<UNexusSpatialEdGraph> WeakGraph = NativeGraph(GraphNode);
+		const FGuid NodeId = GraphNode->NodeGuid;
+		const ENexusSpatialGraphPin Pin = Definition.Pin;
+		const bool bMetric = Pin == ENexusSpatialGraphPin::MetricIn;
+		const TAttribute<FText> Caption = InlineText([Pin, bMetric](const UNexusSpatialQueryProgram& Program, const FNexusSpatialGraphNode& Record)
+		{
+			return bMetric ? MeasurementBindingCaption(Program, Record.Id) : InputBindingCaption(Program, Record.Id, Pin);
+		});
+		const FText MissingCaption = bMetric ? LOCTEXT("ChooseVariable", "Choose variable") : LOCTEXT("ChooseQueryInput", "Choose input");
+		FEdGraphPinType PinType;
+		PinType.PinCategory = PinCategory(Definition.Type);
+		const FLinearColor TypeColor = GraphNode->GetSchema()->GetPinTypeColor(PinType);
+		static const FButtonStyle CompactStyle = []
+		{
+			FButtonStyle Style = *FStyle::Button();
+			Style.SetNormalPadding(FMargin(0)).SetPressedPadding(FMargin(0));
+			return Style;
+		}();
+		return SNew(SComboButton)
+			.ButtonStyle(&CompactStyle)
+			.ContentPadding(FMargin(5.0f, 2.0f))
+			.HAlign(HAlign_Fill)
+			.HasDownArrow(true)
+			.OnGetMenuContent_Lambda([WeakGraph, NodeId, Pin] { return MakeBindingMenu(WeakGraph, NodeId, Pin); })
+			.ButtonContent()
+			[
+				SNew(STextBlock)
+					.Text(Caption)
+					.ToolTipText(Caption)
+					.ColorAndOpacity_Lambda([Caption, MissingCaption, TypeColor]
+					{
+						return FSlateColor(Caption.Get().EqualTo(MissingCaption) ? GraphErrorColor : TypeColor);
+					})
+					.Font(FAppStyle::GetFontStyle("SmallFont"))
+					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+			];
+	}
+
+	TSharedRef<SWidget> OutputField() const
+	{
+		const TWeakObjectPtr<UNexusSpatialEdGraph> WeakGraph = NativeGraph(GraphNode);
+		const FGuid NodeId = GraphNode->NodeGuid;
+		return SNew(SEditableTextBox)
+			.Style(FStyle::Field())
+			.Font(FAppStyle::GetFontStyle("SmallFont"))
+			.Text(InlineText([](const UNexusSpatialQueryProgram&, const FNexusSpatialGraphNode& Record)
+			{
+				return Record.OutputName.IsNone() ? FText::GetEmpty() : FText::FromName(Record.OutputName);
+			}))
+			.HintText(LOCTEXT("OutputNamePlaceholder", "Name output"))
+			.ToolTipText(LOCTEXT("OutputNameTip", "Rename the variable without changing its stable identity."))
+			.OnTextCommitted_Lambda([WeakGraph, NodeId](const FText& Value, ETextCommit::Type Commit)
+			{
+				if (Commit == ETextCommit::OnCleared)
+				{
+					return;
+				}
+				const FString Name = Value.ToString().TrimStartAndEnd();
+				if (Name.Len() >= NAME_SIZE)
+				{
+					NotifyEditFailure(LOCTEXT("OutputNameTooLong", "The output name is too long."));
+					return;
+				}
+				const FName OutputName(*Name);
+				ApplyInlineEdit(WeakGraph, LOCTEXT("RenameVariable", "Rename measurement output"),
+					[NodeId, OutputName](UNexusSpatialQueryProgram& Program, FText& Reason)
+					{
+						return TryRenameMeasurementOutput(Program, NodeId, OutputName, Reason);
+					});
+			});
+	}
+
+	TSharedRef<SWidget> SummaryValue(TFunction<FText(const UNexusSpatialQueryProgram&, const FNexusSpatialGraphNode&)> Format) const
+	{
+		const TAttribute<FText> Caption = InlineText(MoveTemp(Format));
+		return SNew(STextBlock).Text(Caption).ToolTipText(Caption).ColorAndOpacity(GraphTextColor)
+			.Font(FAppStyle::GetFontStyle("SmallFont")).OverflowPolicy(ETextOverflowPolicy::Ellipsis);
+	}
+
+	TSharedRef<SWidget> BuildInlineRows() const
+	{
+		const UNexusSpatialEdGraph* Native = NativeGraph(GraphNode);
+		const UNexusSpatialQueryProgram* Program = Native ? Native->Asset.Get() : nullptr;
+		const FNexusSpatialGraphNode* Record = Native ? Native->FindRecord(GraphNode->NodeGuid) : nullptr;
+		if (!Program || !Record || Record->Kind != ENexusSpatialGraphNodeKind::Stage)
+		{
+			return SNullWidget::NullWidget;
+		}
+		const TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
+		const auto AddRow = [this, Rows](FText Label, const TSharedRef<SWidget>& Value)
+		{
+			Rows->AddSlot().AutoHeight().Padding(0.0f, 1.0f)[InlineRow(MoveTemp(Label), Value)];
+		};
+		using EPin = ENexusSpatialGraphPin;
+		using EStage = ENexusSpatialProgramStageKind;
+		const EStage Kind = Record->Stage.Kind;
+		for (const FSpatialGraphPinDefinition& Definition : GetSpatialGraphPins(*Program, *Record))
+		{
+			switch (Definition.Pin)
+			{
+			case EPin::ContextIn:
+				AddRow(PhaseOf(Kind) == EProgramPhase::Measure ? LOCTEXT("TargetInput", "Target input") : LOCTEXT("SourceInput", "Context input"),
+					BindingPicker(Definition));
+				break;
+			case EPin::MetricIn:
+				AddRow(LOCTEXT("MeasurementBinding", "Measurement"), BindingPicker(Definition));
+				break;
+			case EPin::MetricOut:
+				AddRow(LOCTEXT("OutputVariable", "Output variable"), OutputField());
+				break;
+			case EPin::ScalarIn:
+				AddRow(Kind == EStage::MeasureCustom ? LOCTEXT("Argument", "Argument") : LOCTEXT("Minimum", "Minimum"),
+					SummaryValue(ScalarExpression));
+				break;
+			default:
+				break;
+			}
+		}
+		if (Kind == EStage::FilterRange || Kind == EStage::Score)
+		{
+			AddRow(LOCTEXT("Maximum", "Maximum"), SummaryValue([](const UNexusSpatialQueryProgram&, const FNexusSpatialGraphNode& Node)
+			{
+				return FText::AsNumber(Node.Stage.Maximum);
+			}));
+		}
+		if (Kind == EStage::Score)
+		{
+			AddRow(LOCTEXT("Weight", "Weight"), SummaryValue([](const UNexusSpatialQueryProgram&, const FNexusSpatialGraphNode& Node)
+			{
+				return FText::Format(LOCTEXT("WeightDirection", "{0} · {1}"), FText::AsNumber(Node.Stage.Weight),
+					Node.Stage.bPreferLowerValues ? LOCTEXT("PreferLower", "Prefer lower") : LOCTEXT("PreferHigher", "Prefer higher"));
+			}));
+		}
+		if (Kind == EStage::GenerateRing || Kind == EStage::GenerateGrid)
+		{
+			AddRow(LOCTEXT("Samples", "Samples"), SummaryValue([](const UNexusSpatialQueryProgram&, const FNexusSpatialGraphNode& Node)
+			{
+				return FText::Format(LOCTEXT("SampleSummary", "{0} · {1} m"), FText::AsNumber(Node.Stage.Samples), FText::AsNumber(Node.Stage.Distance));
+			}));
+		}
+		return Rows;
+	}
+
 	FSlateColor FrameColor() const
 	{
 		if (const TSharedPtr<SGraphPanel> Panel = GetOwnerPanel(); Panel && Panel->SelectionManager.SelectedNodes.Contains(GraphNode))
@@ -571,6 +934,10 @@ private:
 		if (GraphNode->bHasCompilerMessage)
 		{
 			return GraphErrorColor;
+		}
+		if (const UNexusSpatialEdGraph* Graph = NativeGraph(GraphNode); Graph && Graph->BindingHighlights.Contains(GraphNode->NodeGuid))
+		{
+			return GraphAccentColor;
 		}
 		return IsHovered() ? GraphColor(116, 121, 142) : GraphOutlineColor;
 	}
@@ -734,7 +1101,10 @@ void UNexusSpatialEdGraph::RebuildProjection()
 	{
 		for (const FNexusSpatialGraphNode& Record : Program->AuthoringGraph.Nodes)
 		{
-			ProjectNode(*this, Record);
+			if (Record.Kind != ENexusSpatialGraphNodeKind::Context)
+			{
+				ProjectNode(*this, Record);
+			}
 		}
 		for (const FNexusSpatialGraphLink& Link : Program->AuthoringGraph.Links)
 		{
@@ -784,21 +1154,7 @@ UEdGraphNode* UNexusSpatialEdGraph::AddDefinition(FNexusSpatialGraphNode Definit
 	}
 	if (Definition.Kind == ENexusSpatialGraphNodeKind::Context)
 	{
-		const FNexusSpatialGraphNode* Existing = Program->AuthoringGraph.Nodes.FindByPredicate([&Definition](const FNexusSpatialGraphNode& Record)
-		{
-			return Record.Kind == Definition.Kind && Record.InputId == Definition.InputId;
-		});
-		if (Existing)
-		{
-			return FindNode(Existing->Id);
-		}
-		if (!Program->Inputs.ContainsByPredicate([&Definition](const FNexusSpatialProgramInput& Input)
-		{
-			return Input.Id == Definition.InputId;
-		}))
-		{
-			return nullptr;
-		}
+		return nullptr;
 	}
 	if (Definition.Kind == ENexusSpatialGraphNodeKind::Stage && Definition.Stage.Kind == ENexusSpatialProgramStageKind::EndGroup)
 	{
@@ -825,6 +1181,13 @@ UEdGraphNode* UNexusSpatialEdGraph::AddDefinition(FNexusSpatialGraphNode Definit
 	}
 	Program->AuthoringGraph.Nodes.Add(Definition);
 	FNexusSpatialGraphNode& NewRecord = Program->AuthoringGraph.Nodes.Last();
+	if (IsSpatialGraphMeasurement(NewRecord) && NewRecord.OutputName.IsNone())
+	{
+		const FName SuggestedName = NewRecord.Stage.Label.IsNone()
+			? FName(*StaticEnum<ENexusSpatialProgramStageKind>()->GetNameStringByValue(static_cast<int64>(NewRecord.Stage.Kind)).RightChop(7))
+			: NewRecord.Stage.Label;
+		NewRecord.OutputName = MakeUniqueMeasurementOutputName(Program->AuthoringGraph, NewRecord.Id, SuggestedName);
+	}
 	if (NewRecord.Kind == ENexusSpatialGraphNodeKind::Stage && IsGroup(NewRecord.Stage.Kind))
 	{
 		NewRecord.GroupEndId = NextStageId();
@@ -957,8 +1320,11 @@ void UNexusSpatialEdGraphNode::AllocateDefaultPins()
 			{
 				for (const FSpatialGraphPinDefinition& Pin : GetSpatialGraphPins(*Program, *Record))
 				{
-					UEdGraphPin* GraphPin = CreatePin(Pin.bOutput ? EGPD_Output : EGPD_Input, PinCategory(Pin.Type), PinName(Pin.Pin));
-					GraphPin->PinFriendlyName = PinCaption(GraphPin->PinName);
+					if (IsStructuralPin(Pin.Pin))
+					{
+						UEdGraphPin* GraphPin = CreatePin(Pin.bOutput ? EGPD_Output : EGPD_Input, PinCategory(Pin.Type), PinName(Pin.Pin));
+						GraphPin->PinFriendlyName = PinCaption(GraphPin->PinName);
+					}
 				}
 			}
 		}
@@ -1176,7 +1542,7 @@ void UNexusSpatialEdGraphSchema::BreakNodeLinks(UEdGraphNode& TargetNode) const
 	Program->Modify();
 	Program->AuthoringGraph.Links.RemoveAll([&TargetNode](const FNexusSpatialGraphLink& Link)
 	{
-		return IsConnectedTo(Link, TargetNode.NodeGuid);
+		return IsConnectedTo(Link, TargetNode.NodeGuid) && IsStructuralPin(Link.FromPin) && IsStructuralPin(Link.ToPin);
 	});
 	for (UEdGraphPin* Pin : TargetNode.Pins)
 	{
@@ -1193,9 +1559,7 @@ bool UNexusSpatialEdGraphSchema::ShouldAlwaysPurgeOnModification() const
 FConnectionDrawingPolicy* UNexusSpatialEdGraphSchema::CreateConnectionDrawingPolicy(int32 BackLayer, int32 FrontLayer, float ZoomFactor,
 	const FSlateRect& ClippingRect, FSlateWindowElementList& DrawElements, UEdGraph* Graph) const
 {
-	const UNexusSpatialEdGraph* SpatialGraph = Cast<UNexusSpatialEdGraph>(Graph);
-	return new FSpatialConnectionDrawingPolicy(BackLayer, FrontLayer, ZoomFactor, ClippingRect, DrawElements,
-		SpatialGraph && SpatialGraph->bShowAllReferenceWires);
+	return new FSpatialConnectionDrawingPolicy(BackLayer, FrontLayer, ZoomFactor, ClippingRect, DrawElements);
 }
 
 void UNexusSpatialEdGraphSchema::SetNodePosition(UEdGraphNode* Node, const FVector2f& Position) const
@@ -1260,7 +1624,7 @@ void UNexusSpatialEdGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder
 			const TArray<FSpatialGraphPinDefinition> Pins = GetSpatialGraphPins(*Program, Definition);
 			const bool bHasCompatiblePin = Pins.ContainsByPredicate([From](const FSpatialGraphPinDefinition& Pin)
 			{
-				if (Pin.bOutput == (From->Direction == EGPD_Output))
+				if (!IsStructuralPin(Pin.Pin) || Pin.bOutput == (From->Direction == EGPD_Output))
 				{
 					return false;
 				}
@@ -1291,14 +1655,6 @@ void UNexusSpatialEdGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder
 		FNexusSpatialGraphNode Definition;
 		Definition.Stage = Descriptor.Defaults;
 		AddAction(Descriptor.Category, Descriptor.Label, Descriptor.ToolTip, Definition);
-	}
-	for (const FNexusSpatialProgramInput& Input : Program->Inputs)
-	{
-		FNexusSpatialGraphNode Definition;
-		Definition.Kind = ENexusSpatialGraphNodeKind::Context;
-		Definition.InputId = Input.Id;
-		AddAction(LOCTEXT("ContextsMenu", "Context"), Input.Label.IsNone() ? InputKindName(Input.Kind) : FText::FromName(Input.Label),
-			InputKindName(Input.Kind), Definition);
 	}
 	FNexusSpatialGraphNode Definition;
 	Definition.Kind = ENexusSpatialGraphNodeKind::Branch;

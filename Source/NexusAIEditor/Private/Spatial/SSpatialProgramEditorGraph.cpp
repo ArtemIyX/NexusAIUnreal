@@ -1,6 +1,5 @@
 #include "SSpatialProgramEditor.h"
 #include "SSpatialNativeGraph.h"
-#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SSplitter.h"
 
 namespace Nexus::Spatial::Editor
@@ -37,24 +36,8 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeGraphWorkspace()
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
-				[Hint(Text(TEXT("Stages run top to bottom. Fallback runs left to right when empty. Ctrl+X cuts, Delete removes, C + click comments.")))]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)
-				[
-					SNew(SCheckBox)
-					.IsChecked_Lambda([this]
-					{
-						return NativeGraph && NativeGraph->AreAllReferenceWiresVisible() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-					})
-					.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
-					{
-						if (NativeGraph)
-						{
-							NativeGraph->SetAllReferenceWiresVisible(State == ECheckBoxState::Checked);
-						}
-					})
-					.ToolTipText(Text(TEXT("Show every typed context, scalar and measurement connection. When unchecked, references appear on interaction.")))
-					[Hint(Text(TEXT("All reference wires")))]
-				]
+				[Hint(Text(TEXT("Stages run top to bottom. Fallback runs left to right when empty. Bind named values on each stage.")))]
+
 			]
 		];
 	return SNew(SSplitter).Orientation(Orient_Vertical).PhysicalSplitterHandleSize(4)
@@ -69,40 +52,56 @@ void SSpatialProgramEditor::RebuildGraph()
 		TGuardValue<bool> RefreshGuard(bRefreshingGraph, true);
 		NativeGraph->RefreshFromAsset();
 	}
+	else if (NativeGraph)
+	{
+		NativeGraph->RefreshBindings();
+	}
 	bProjectGraph = false;
 }
 
-FText SSpatialProgramEditor::ConnectedSourceLabel(ENexusSpatialGraphPin Pin) const
+FText SSpatialProgramEditor::NodeLabel(FGuid Id) const
 {
-	if (Asset.IsValid())
+	if (const FNexusSpatialGraphNode* Node = GraphNode(Id))
 	{
-		const auto* Link = Asset->AuthoringGraph.Links.FindByPredicate([this, Pin](const FNexusSpatialGraphLink& Candidate)
+		if (Node->Kind == ENexusSpatialGraphNodeKind::Stage)
 		{
-			return Candidate.To == SelectedGraphId && Candidate.ToPin == Pin;
-		});
-		if (const auto* Node = Link ? GraphNode(Link->From) : nullptr)
-		{
-			if (Node->Kind == ENexusSpatialGraphNodeKind::Context)
-			{
-				if (const auto* Definition = Input(Node->InputId))
-				{
-					return FText::FromName(Definition->Label);
-				}
-			}
-			if (Node->Kind == ENexusSpatialGraphNodeKind::Stage)
-			{
-				return Node->Stage.Label.IsNone() ? StageName(Node->Stage.Kind) : FText::FromName(Node->Stage.Label);
-			}
-			return FText::FromName(Node->Label);
+			return Node->Stage.Label.IsNone() ? StageName(Node->Stage.Kind) : FText::FromName(Node->Stage.Label);
 		}
+		return FText::FromName(Node->Label);
 	}
-	return Text(TEXT("Not connected"));
+	return Text(TEXT("Missing stage"));
+}
+
+FText SSpatialProgramEditor::BranchLabel(FGuid Id) const
+{
+	const TArray<FGuid> Branches = OrderedBranches();
+	const int32 Index = Branches.IndexOfByKey(Id);
+	const FNexusSpatialGraphNode* Branch = GraphNode(Id);
+	if (!Branch || Branch->Kind != ENexusSpatialGraphNodeKind::Branch)
+	{
+		return Text(TEXT("Unassigned branch"));
+	}
+	const FText Role = Text(Index == 0 ? TEXT("Primary") : Index != INDEX_NONE ? TEXT("Fallback") : TEXT("Unconnected"));
+	return Branch->Label.IsNone() ? Role : Text(FString::Printf(TEXT("%s · %s"), *Role.ToString(), *Branch->Label.ToString()));
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
 UEdGraph* SSpatialProgramEditor::GetEdGraphForAutomation() const
 {
 	return NativeGraph ? NativeGraph->GetEdGraph() : nullptr;
+}
+
+FNexusSpatialQueryGraph SSpatialProgramEditor::CopySelectedGraphForAutomation() const
+{
+	return NativeGraph ? NativeGraph->CopySelectedForAutomation() : FNexusSpatialQueryGraph();
+}
+
+void SSpatialProgramEditor::PasteGraphForAutomation(const FNexusSpatialQueryGraph& Clipboard, bool bSameAsset)
+{
+	if (NativeGraph)
+	{
+		NativeGraph->PasteGraphForAutomation(Clipboard, bSameAsset);
+	}
 }
 
 bool SSpatialProgramEditor::SelectNodesForAutomation(TConstArrayView<FGuid> NodeIds)

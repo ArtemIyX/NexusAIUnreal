@@ -202,6 +202,23 @@ bool SelectSpatialGraphNodesForAutomation(const TSharedRef<SWidget>& Workspace, 
 		StaticCastSharedRef<SSpatialProgramEditor>(Workspace)->SelectNodesForAutomation(NodeIds);
 }
 
+FNexusSpatialQueryGraph CopySelectedSpatialGraphForAutomation(const TSharedRef<SWidget>& Workspace)
+{
+	if (Workspace->GetType() == FName(TEXT("SSpatialProgramEditor")))
+	{
+		return StaticCastSharedRef<SSpatialProgramEditor>(Workspace)->CopySelectedGraphForAutomation();
+	}
+	return {};
+}
+
+void PasteSpatialGraphForAutomation(const TSharedRef<SWidget>& Workspace, const FNexusSpatialQueryGraph& Clipboard, bool bSameAsset)
+{
+	if (Workspace->GetType() == FName(TEXT("SSpatialProgramEditor")))
+	{
+		StaticCastSharedRef<SSpatialProgramEditor>(Workspace)->PasteGraphForAutomation(Clipboard, bSameAsset);
+	}
+}
+
 bool ProcessSpatialGraphShortcutForAutomation(const TSharedRef<SWidget>& Workspace, const FKeyEvent& Event)
 {
 	return Workspace->GetType() == FName(TEXT("SSpatialProgramEditor")) &&
@@ -218,7 +235,9 @@ void RefreshSpatialWorkspaceForAutomation(const TSharedRef<SWidget>& Workspace)
 {
 	if (Workspace->GetType() == FName(TEXT("SSpatialProgramEditor")))
 	{
-		StaticCastSharedRef<SSpatialProgramEditor>(Workspace)->Refresh();
+		const TSharedRef<SSpatialProgramEditor> Editor = StaticCastSharedRef<SSpatialProgramEditor>(Workspace);
+		Editor->Refresh();
+		Editor->FlushRefreshForAutomation();
 	}
 }
 

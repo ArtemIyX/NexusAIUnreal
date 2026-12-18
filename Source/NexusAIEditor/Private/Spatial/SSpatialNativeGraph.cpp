@@ -228,15 +228,6 @@ FReply SSpatialNativeGraph::AddBranch()
 	return FReply::Handled();
 }
 
-FReply SSpatialNativeGraph::AddContext(int64 InputId)
-{
-	FNexusSpatialGraphNode Definition;
-	Definition.Kind = ENexusSpatialGraphNodeKind::Context;
-	Definition.InputId = InputId;
-	AddDefinition(MoveTemp(Definition));
-	return FReply::Handled();
-}
-
 FReply SSpatialNativeGraph::AddResult()
 {
 	FNexusSpatialGraphNode Definition;
@@ -347,9 +338,18 @@ FNexusSpatialQueryGraph SSpatialNativeGraph::CopySelected() const
 		}
 		for (const FNexusSpatialGraphLink& Link : Asset->AuthoringGraph.Links)
 		{
-			if (Copied.Contains(Link.From) && Copied.Contains(Link.To))
+			if (Copied.Contains(Link.To) && (Copied.Contains(Link.From)
+				|| Link.FromPin == ENexusSpatialGraphPin::ContextOut || Link.FromPin == ENexusSpatialGraphPin::MetricOut))
 			{
 				Clipboard.Links.Add(Link);
+				if (Link.FromPin == ENexusSpatialGraphPin::ContextOut && !Copied.Contains(Link.From))
+				{
+					if (const FNexusSpatialGraphNode* Context = Graph->FindRecord(Link.From); Context && Context->Kind == ENexusSpatialGraphNodeKind::Context)
+					{
+						Clipboard.Nodes.Add(*Context);
+						Copied.Add(Context->Id);
+					}
+				}
 			}
 		}
 	}
@@ -402,22 +402,15 @@ void SSpatialNativeGraph::Paste()
 	{
 		return;
 	}
-	if (SourceAsset != Asset->GetPathName() && Clipboard.Nodes.ContainsByPredicate([](const FNexusSpatialGraphNode& Node)
-	{
-		return Node.Kind == ENexusSpatialGraphNodeKind::Context;
-	}))
-	{
-		return;
-	}
-	PasteGraph(Clipboard);
+	PasteGraph(Clipboard, SourceAsset == Asset->GetPathName());
 }
 
 void SSpatialNativeGraph::Duplicate()
 {
-	PasteGraph(CopySelected());
+	PasteGraph(CopySelected(), true);
 }
 
-void SSpatialNativeGraph::PasteGraph(const FNexusSpatialQueryGraph& Clipboard)
+void SSpatialNativeGraph::PasteGraph(const FNexusSpatialQueryGraph& Clipboard, bool bSameAsset)
 {
 	UNexusSpatialQueryProgram* Asset = Graph->Asset.Get();
 	if (!Asset || Clipboard.Version != FNexusSpatialQueryGraph::CurrentVersion || Clipboard.Nodes.IsEmpty()
@@ -435,7 +428,7 @@ void SSpatialNativeGraph::PasteGraph(const FNexusSpatialQueryGraph& Clipboard)
 		for (FNexusSpatialGraphNode Definition : Clipboard.Nodes)
 		{
 			const FGuid OldId = Definition.Id;
-			if (Remapped.Contains(OldId) || !OldId.IsValid())
+			if (Definition.Kind == ENexusSpatialGraphNodeKind::Context || Remapped.Contains(OldId) || !OldId.IsValid())
 			{
 				continue;
 			}
@@ -450,6 +443,10 @@ void SSpatialNativeGraph::PasteGraph(const FNexusSpatialQueryGraph& Clipboard)
 		OrderedLinks.StableSort([](const FNexusSpatialGraphLink& A, const FNexusSpatialGraphLink& B) { return A.Order < B.Order; });
 		for (const FNexusSpatialGraphLink& Link : OrderedLinks)
 		{
+			if (Link.FromPin == ENexusSpatialGraphPin::ContextOut || Link.FromPin == ENexusSpatialGraphPin::MetricOut)
+			{
+				continue;
+			}
 			const FGuid* From = Remapped.Find(Link.From);
 			const FGuid* To = Remapped.Find(Link.To);
 			if (!From || !To)
@@ -464,6 +461,58 @@ void SSpatialNativeGraph::PasteGraph(const FNexusSpatialQueryGraph& Clipboard)
 				Graph->GetSchema()->TryCreateConnection(
 					FromNode->FindPin(FName(*Enum->GetNameStringByValue(static_cast<int64>(Link.FromPin))), EGPD_Output),
 					ToNode->FindPin(FName(*Enum->GetNameStringByValue(static_cast<int64>(Link.ToPin))), EGPD_Input));
+			}
+		}
+		for (FNexusSpatialGraphNode& Record : Asset->AuthoringGraph.Nodes)
+		{
+			if (IsSpatialGraphMeasurement(Record) && Remapped.FindKey(Record.Id))
+			{
+				Record.OutputName = MakeUniqueMeasurementOutputName(Asset->AuthoringGraph, Record.Id, Record.OutputName);
+			}
+		}
+		// Bind only after the new structural links establish branch membership.
+		for (const FNexusSpatialGraphLink& Link : OrderedLinks)
+		{
+			const FGuid* To = Remapped.Find(Link.To);
+			if (!To)
+			{
+				continue;
+			}
+			if (Link.FromPin == ENexusSpatialGraphPin::ContextOut && bSameAsset)
+			{
+				const FNexusSpatialGraphNode* Context = Clipboard.Nodes.FindByPredicate([&Link](const FNexusSpatialGraphNode& Record)
+				{
+					return Record.Kind == ENexusSpatialGraphNodeKind::Context && Record.Id == Link.From;
+				});
+				if (!Context)
+				{
+					Context = Graph->FindRecord(Link.From);
+				}
+				if (Context && Context->Kind == ENexusSpatialGraphNodeKind::Context)
+				{
+					const int64 InputId = Context->InputId;
+					FText Error;
+					TrySetInputBinding(*Asset, *To, Link.ToPin, InputId, Error);
+				}
+			}
+			else if (Link.FromPin == ENexusSpatialGraphPin::MetricOut && Link.ToPin == ENexusSpatialGraphPin::MetricIn)
+			{
+				if (const FGuid* NewSource = Remapped.Find(Link.From))
+				{
+					FNexusSpatialGraphLink NewLink = Link;
+					NewLink.From = *NewSource;
+					NewLink.To = *To;
+					FText Error;
+					if (CanConnectSpatialGraphPins(*Asset, NewLink, Error))
+					{
+						Asset->AuthoringGraph.Links.Add(NewLink);
+					}
+				}
+				else if (bSameAsset)
+				{
+					FText Error;
+					TrySetMeasurementBinding(*Asset, *To, Link.From, Error);
+				}
 			}
 		}
 	}
@@ -495,21 +544,33 @@ FReply SSpatialNativeGraph::AutoLayout()
 	return FReply::Handled();
 }
 
-bool SSpatialNativeGraph::AreAllReferenceWiresVisible() const
+void SSpatialNativeGraph::RefreshBindings()
 {
-	return Graph->bShowAllReferenceWires;
+	++Graph->CaptionRevision;
+	GraphEditor->Invalidate(EInvalidateWidgetReason::Layout);
 }
 
-void SSpatialNativeGraph::SetAllReferenceWiresVisible(bool bVisible)
+void SSpatialNativeGraph::SetBindingHighlights(TConstArrayView<FGuid> NodeIds)
 {
-	if (Graph->bShowAllReferenceWires != bVisible)
+	Graph->BindingHighlights.Reset();
+	for (FGuid Id : NodeIds)
 	{
-		Graph->bShowAllReferenceWires = bVisible;
-		GraphEditor->Invalidate(EInvalidateWidgetReason::Paint);
+		Graph->BindingHighlights.Add(Id);
 	}
+	GraphEditor->Invalidate(EInvalidateWidgetReason::Paint);
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
+FNexusSpatialQueryGraph SSpatialNativeGraph::CopySelectedForAutomation() const
+{
+	return CopySelected();
+}
+
+void SSpatialNativeGraph::PasteGraphForAutomation(const FNexusSpatialQueryGraph& Clipboard, bool bSameAsset)
+{
+	PasteGraph(Clipboard, bSameAsset);
+}
+
 bool SSpatialNativeGraph::SelectNodesForAutomation(TConstArrayView<FGuid> NodeIds)
 {
 	GraphEditor->ClearSelectionSet();

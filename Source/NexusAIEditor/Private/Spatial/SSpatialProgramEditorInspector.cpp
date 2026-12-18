@@ -197,6 +197,187 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeScoreCurve(const FNexusSpatialPro
 		];
 }
 
+TSharedRef<SWidget> SSpatialProgramEditor::MakeConsumers(const TArray<FGuid>& Consumers)
+{
+	const TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
+	for (const FGuid Consumer : Consumers)
+	{
+		Rows->AddSlot().AutoHeight().Padding(0, 2)
+		[
+			MakeRow(NodeLabel(Consumer), BranchLabel(Asset.IsValid() ? FindSpatialGraphBranch(Asset->AuthoringGraph, Consumer) : FGuid()),
+				TAttribute<bool>(false), FOnClicked::CreateSP(this, &SSpatialProgramEditor::SelectGraphNode, Consumer))
+		];
+	}
+	if (Consumers.IsEmpty())
+	{
+		Rows->AddSlot().AutoHeight()[Hint(Text(TEXT("No consumers yet.")))];
+	}
+	return Section(Text(FString::Printf(TEXT("Used by (%d)"), Consumers.Num())), Rows);
+}
+
+TSharedRef<SWidget> SSpatialProgramEditor::MakeInputBinding(ENexusSpatialGraphPin Pin, FName Key, FText Caption, FText Help)
+{
+	const FGuid TargetId = SelectedGraphId;
+	TArray<FChoice> Entries{{0, Text(TEXT("Unbound"))}};
+	const int64 Current = Asset.IsValid() ? GetInputBinding(*Asset.Get(), TargetId, Pin) : 0;
+	if (Asset.IsValid())
+	{
+		for (const int64 InputId : GetCompatibleInputIds(*Asset.Get(), TargetId, Pin))
+		{
+			const auto* Definition = Input(InputId);
+			if (Definition)
+			{
+				Entries.Add({InputId, FText::FromName(Definition->Label), {}, InputKindName(Definition->Kind)});
+			}
+		}
+	}
+	if (Entries.Num() == 1)
+	{
+		Help = Text(TEXT("No compatible inputs. Add one using + in Query inputs, then select it here."));
+	}
+	if (Current != 0 && !Entries.ContainsByPredicate([Current](const FChoice& Item) { return Item.Value == Current; }))
+	{
+		Entries.Insert({Current, InputLabel(Current), Text(TEXT("Incompatible or missing"))}, 0);
+	}
+	return InspectorField(Key, Caption, Choices([this, TargetId, Pin]
+		{
+			return Asset.IsValid() ? GetInputBinding(*Asset.Get(), TargetId, Pin) : 0;
+		}, MoveTemp(Entries), [this, TargetId, Pin](int64 InputId)
+		{
+			if (Asset.IsValid() && GetInputBinding(*Asset.Get(), TargetId, Pin) != InputId)
+			{
+				Edit(Text(TEXT("Bind query input")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, AuthoringGraph),
+					[this, TargetId, Pin, InputId](UNexusSpatialQueryProgram& Query)
+					{
+						return TrySetInputBinding(Query, TargetId, Pin, InputId, ActionNotice);
+					});
+			}
+		}), MoveTemp(Help));
+}
+
+TSharedRef<SWidget> SSpatialProgramEditor::MakeMeasurementBinding()
+{
+	const FGuid TargetId = SelectedGraphId;
+	TArray<FGuid> ProducerIds{FGuid()};
+	TArray<FChoice> Entries{{0, Text(TEXT("Unbound"))}};
+	const FGuid Current = Asset.IsValid() ? GetMeasurementBinding(*Asset.Get(), TargetId) : FGuid();
+	if (Asset.IsValid())
+	{
+		for (const FGuid ProducerId : GetCompatibleMeasurementIds(*Asset.Get(), TargetId))
+		{
+			if (const FNexusSpatialGraphNode* Producer = GraphNode(ProducerId))
+			{
+				const int32 Index = ProducerIds.Add(ProducerId);
+				Entries.Add({Index, FText::FromName(Producer->OutputName), {}, NodeLabel(ProducerId)});
+			}
+		}
+	}
+	if (Current.IsValid() && !ProducerIds.Contains(Current))
+	{
+		const int32 Index = ProducerIds.Add(Current);
+		Entries.Add({Index, Text(TEXT("Unavailable measurement")), Text(TEXT("Choose an earlier measurement in this branch"))});
+	}
+	return InspectorField(TEXT("MetricSlot"), Text(TEXT("Measurement variable")), Choices(
+		[this, TargetId, ProducerIds]
+		{
+			return static_cast<int64>(Asset.IsValid() ? ProducerIds.IndexOfByKey(GetMeasurementBinding(*Asset.Get(), TargetId)) : 0);
+		}, MoveTemp(Entries), [this, TargetId, ProducerIds](int64 Index)
+		{
+			if (ProducerIds.IsValidIndex(static_cast<int32>(Index)) && Asset.IsValid() &&
+				GetMeasurementBinding(*Asset.Get(), TargetId) != ProducerIds[Index])
+			{
+				const FGuid Producer = ProducerIds[Index];
+				Edit(Text(TEXT("Bind measurement variable")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, AuthoringGraph),
+					[this, TargetId, Producer](UNexusSpatialQueryProgram& Query)
+					{
+						return TrySetMeasurementBinding(Query, TargetId, Producer, ActionNotice);
+					});
+			}
+		}), Text(TEXT("Choose a variable produced earlier in this branch.")));
+}
+
+TSharedRef<SWidget> SSpatialProgramEditor::MakeScalarBinding(const FNexusSpatialProgramStage& Entry)
+{
+	using EMode = ENexusSpatialScalarBindingMode;
+	const FGuid TargetId = SelectedGraphId;
+	const EMode Mode = Asset.IsValid() ? GetScalarBindingMode(*Asset.Get(), TargetId) : EMode::Constant;
+	const bool bExtension = Entry.Kind == EKind::MeasureCustom;
+	const FName Key = bExtension ? TEXT("ExtensionArgument") : TEXT("Minimum");
+	const FText Parameter = Text(bExtension ? TEXT("Extension argument") : TEXT("Minimum"));
+	const TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
+	const TSharedRef<SHorizontalBox> Modes = SNew(SHorizontalBox);
+	for (const EMode Choice : {EMode::Constant, EMode::Input, EMode::ConstantPlusInput})
+	{
+		const FText Caption = Text(Choice == EMode::Constant ? TEXT("Constant") : Choice == EMode::Input ? TEXT("Input") : TEXT("Constant + input"));
+		Modes->AddSlot().FillWidth(1).Padding(1)
+		[
+			SNew(SButton).ButtonStyle(Choice == Mode ? FStyle::PrimaryButton() : FStyle::Button())
+			.HAlign(HAlign_Center).ContentPadding(FMargin(4))
+			.OnClicked_Lambda([this, TargetId, Choice, Mode]
+			{
+				if (Choice != Mode)
+				{
+					Edit(Text(TEXT("Set scalar binding mode")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, AuthoringGraph),
+						[this, TargetId, Choice](UNexusSpatialQueryProgram& Query)
+						{
+							return TrySetScalarBindingMode(Query, TargetId, Choice, ActionNotice);
+						});
+				}
+				return FReply::Handled();
+			})
+			[SNew(STextBlock).Text(Caption).AutoWrapText(true).Justification(ETextJustify::Center)]
+		];
+	}
+	Rows->AddSlot().AutoHeight()[InspectorField(TEXT("ScalarMode"), Parameter, Modes)];
+	if (Mode != EMode::Input)
+	{
+		Rows->AddSlot().AutoHeight()[bExtension
+			? StageNumber(Key, Text(TEXT("Constant")), &FNexusSpatialProgramStage::ExtensionArgument)
+			: StageNumber(Key, Text(TEXT("Constant")), &FNexusSpatialProgramStage::Minimum)];
+	}
+	if (Mode != EMode::Constant)
+	{
+		Rows->AddSlot().AutoHeight()[MakeInputBinding(ENexusSpatialGraphPin::ScalarIn, TEXT("ParameterInputId"), Text(TEXT("Scalar input")),
+			Text(TEXT("Choose a scalar supplied by the caller.")))];
+	}
+	TArray<FChoice> Fixtures{{INDEX_NONE, Text(TEXT("No test case"))}};
+	if (Asset.IsValid())
+	{
+		for (int32 Index = 0; Index < Asset->TestCases.Num(); ++Index)
+		{
+			Fixtures.Add({Index, FText::FromName(Asset->TestCases[Index].Label)});
+		}
+	}
+	if (Mode != EMode::Constant)
+	{
+		Rows->AddSlot().AutoHeight()[Field(Text(TEXT("Preview test case")), Choices([this] { return static_cast<int64>(PreviewTestIndex); },
+			MoveTemp(Fixtures), [this](int64 Index)
+			{
+				PreviewTestIndex = static_cast<int32>(Index);
+				RequestRefresh(false);
+			}))];
+	}
+	const double Base = Mode == EMode::Input ? 0.0 : bExtension ? Entry.ExtensionArgument : Entry.Minimum;
+	const FNexusSpatialProgramTestInput* Binding = nullptr;
+	if (Asset.IsValid() && Asset->TestCases.IsValidIndex(PreviewTestIndex) && Mode != EMode::Constant)
+	{
+		const int64 InputId = GetInputBinding(*Asset.Get(), TargetId, ENexusSpatialGraphPin::ScalarIn);
+		Binding = Asset->TestCases[PreviewTestIndex].Inputs.FindByPredicate([InputId](const auto& Value)
+		{
+			return Value.InputId == InputId && Value.Kind == EInput::Scalar;
+		});
+	}
+	const FText Effective = Mode == EMode::Constant || Binding
+		? Text(FString::Printf(TEXT("%.4g"), Base + (Binding ? Binding->Scalar : 0.0)))
+		: Text(TEXT("Choose a test case with the bound scalar input."));
+	Rows->AddSlot().AutoHeight().Padding(4, 6)
+	[
+		SNew(STextBlock).Text(Text(FString::Printf(TEXT("Effective value: %s"), *Effective.ToString())))
+			.ColorAndOpacity(FStyle::Color(TEXT("Accent"))).AutoWrapText(true)
+	];
+	return Section(Text(TEXT("Scalar binding")), Rows);
+}
+
 TSharedRef<SWidget> SSpatialProgramEditor::MakeStageInspector(const FNexusSpatialProgramStage& Entry)
 {
 	const int64 Id = Entry.Id;
@@ -246,13 +427,12 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeStageInspector(const FNexusSpatia
 	}
 
 	const TSharedRef<SVerticalBox> Fields = SNew(SVerticalBox);
-	if (Phase == EProgramPhase::Generate || Phase == EProgramPhase::Measure)
+	const FNexusSpatialGraphNode* SelectedNode = GraphNode(SelectedGraphId);
+	const TArray<FSpatialGraphPinDefinition> Pins = Asset.IsValid() && SelectedNode ? GetSpatialGraphPins(*Asset.Get(), *SelectedNode) : TArray<FSpatialGraphPinDefinition>();
+	if (Pins.ContainsByPredicate([](const auto& Pin) { return Pin.Pin == ENexusSpatialGraphPin::ContextIn; }))
 	{
-		Fields->AddSlot().AutoHeight()
-		[
-			InspectorField(TEXT("InputId"), Text(TEXT("Context input")), Hint(ConnectedSourceLabel(ENexusSpatialGraphPin::ContextIn)),
-				Text(TEXT("Connect a typed context node to this stage's context pin.")))
-		];
+		Fields->AddSlot().AutoHeight()[MakeInputBinding(ENexusSpatialGraphPin::ContextIn, TEXT("InputId"), Text(TEXT("Query input")),
+			Text(Kind == EKind::MeasureCustom ? TEXT("Optional compatible point or point set.") : TEXT("Choose a compatible query input.")))];
 	}
 	if (Kind == EKind::GenerateRing || Kind == EKind::GenerateGrid)
 	{
@@ -276,15 +456,33 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeStageInspector(const FNexusSpatia
 	}
 	if (Phase == EProgramPhase::Measure)
 	{
-		const TSharedRef<SWidget> SlotControl = Entry.MetricSlot < 0
-			? StaticCastSharedRef<SWidget>(Hint(Text(TEXT("Automatic"))))
-			: StaticCastSharedRef<SWidget>(Button(Text(FString::Printf(TEXT("Slot %d · Use automatic"), Entry.MetricSlot)), FOnClicked::CreateLambda([this, Id]
+		const FGuid ProducerId = SelectedGraphId;
+		Fields->AddSlot().AutoHeight()[InspectorField(TEXT("OutputName"), Text(TEXT("Output name")), Name(
+			[this, ProducerId]
 			{
-				EditStage(TEXT("MetricSlot"), Id, [](auto& S) { S.MetricSlot = -1; });
+				const auto* Producer = GraphNode(ProducerId);
+				return Producer ? FText::FromName(Producer->OutputName) : FText::GetEmpty();
+			}, [this, ProducerId](FText Value)
+			{
+				const FName NewName(*Value.ToString().TrimStartAndEnd());
+				const auto* Producer = GraphNode(ProducerId);
+				if (Producer && Producer->OutputName != NewName)
+				{
+					Edit(Text(TEXT("Rename measurement output")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, AuthoringGraph),
+						[this, ProducerId, NewName](UNexusSpatialQueryProgram& Query)
+						{
+							return TryRenameMeasurementOutput(Query, ProducerId, NewName, ActionNotice);
+						});
+				}
+			}, Text(TEXT("Output name"))), Text(TEXT("Named scalar per candidate. Filters and scores can use it in this branch.")))];
+		if (Entry.MetricSlot >= 0)
+		{
+			Fields->AddSlot().AutoHeight()[InspectorField(TEXT("MetricSlot"), Text(TEXT("Legacy slot")), Button(Text(TEXT("Use automatic allocation")), FOnClicked::CreateLambda([this, Id]
+			{
+				EditStage(TEXT("MetricSlot"), Id, [](auto& Changed) { Changed.MetricSlot = -1; });
 				return FReply::Handled();
-			})));
-		Fields->AddSlot().AutoHeight()[InspectorField(TEXT("MetricSlot"), Text(TEXT("Metric output")), SlotControl,
-			Text(TEXT("Connect the metric output to filters and scores. Automatic allocation avoids duplicate slots.")))];
+			})), Text(TEXT("The compiler allocates slots for named measurements.")))];
+		}
 		if (Kind == EKind::MeasureDistance || Kind == EKind::MeasurePathDistance || Kind == EKind::MeasureVisibility)
 		{
 			Fields->AddSlot().AutoHeight()[StagePicker(TEXT("Reduction"), Text(TEXT("Context reduction")),
@@ -295,25 +493,15 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeStageInspector(const FNexusSpatia
 		{
 			Fields->AddSlot().AutoHeight()[StageNumber(TEXT("ExtensionId"), Text(TEXT("Extension ID")), &FNexusSpatialProgramStage::ExtensionId)];
 			Fields->AddSlot().AutoHeight()[StageNumber(TEXT("ExtensionVersion"), Text(TEXT("Extension version")), &FNexusSpatialProgramStage::ExtensionVersion)];
-			Fields->AddSlot().AutoHeight()[StageNumber(TEXT("ExtensionArgument"), Text(TEXT("Extension argument")), &FNexusSpatialProgramStage::ExtensionArgument)];
+
 		}
 	}
 	if (Kind == EKind::FilterRange || Kind == EKind::Score)
 	{
-		Fields->AddSlot().AutoHeight()[InspectorField(TEXT("MetricSlot"), Text(TEXT("Measurement")), Hint(ConnectedSourceLabel(ENexusSpatialGraphPin::MetricIn)),
-			Text(TEXT("Connect a metric output from a measurement node.")))];
-		Fields->AddSlot().AutoHeight()
-		[TwoFields(StageNumber(TEXT("Minimum"), Text(TEXT("Minimum")), &FNexusSpatialProgramStage::Minimum),
-			StageNumber(TEXT("Maximum"), Text(TEXT("Maximum")), &FNexusSpatialProgramStage::Maximum))];
+		Fields->AddSlot().AutoHeight()[MakeMeasurementBinding()];
+		Fields->AddSlot().AutoHeight()[StageNumber(TEXT("Maximum"), Text(TEXT("Maximum")), &FNexusSpatialProgramStage::Maximum)];
 	}
-	if (Kind == EKind::FilterRange || Kind == EKind::Score || Kind == EKind::MeasureCustom)
-	{
-		Fields->AddSlot().AutoHeight()
-		[
-			InspectorField(TEXT("ParameterInputId"), Text(TEXT("Scalar parameter")), Hint(ConnectedSourceLabel(ENexusSpatialGraphPin::ScalarIn)),
-				Kind == EKind::MeasureCustom ? Text(TEXT("An optional scalar connection offsets the extension argument.")) : Text(TEXT("An optional scalar connection offsets the minimum.")))
-		];
-	}
+
 	if (IsGroup(Kind))
 	{
 		Fields->AddSlot().AutoHeight()
@@ -361,6 +549,19 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeStageInspector(const FNexusSpatia
 		Section(Text(Kind == EKind::Score ? TEXT("Input & normalization") : Phase == EProgramPhase::Generate ? TEXT("Generator settings") :
 			Phase == EProgramPhase::Measure ? TEXT("Measurement") : Phase == EProgramPhase::Filter ? TEXT("Filter") : TEXT("Transform settings")), Fields)
 	];
+	if (Pins.ContainsByPredicate([](const auto& Pin) { return Pin.Pin == ENexusSpatialGraphPin::ScalarIn; }))
+	{
+		Form->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[MakeScalarBinding(Entry)];
+	}
+	if (Phase == EProgramPhase::Measure && Asset.IsValid())
+	{
+		const TArray<FMeasurementVariable> Variables = GetMeasurementVariables(*Asset.Get());
+		const FMeasurementVariable* Variable = Variables.FindByPredicate([this](const FMeasurementVariable& Value) { return Value.NodeId == SelectedGraphId; });
+		if (Variable)
+		{
+			Form->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[MakeConsumers(Variable->Consumers)];
+		}
+	}
 	return Form;
 }
 
@@ -387,6 +588,10 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeInputInspector(const FNexusSpatia
 					}
 					if (Current->Kind != PreviousKind)
 					{
+						for (auto& Test : Query.TestCases)
+						{
+							SyncTestBindings(Query, Test);
+						}
 						TArray<FNexusSpatialGraphLink> Recheck;
 						Query.AuthoringGraph.Links.RemoveAll([&ContextNodes, &Recheck](const auto& Link)
 						{
@@ -412,7 +617,7 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeInputInspector(const FNexusSpatia
 			});
 	};
 	return SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight()[InspectorTitle(FText::FromName(Entry.Label), Text(FString::Printf(TEXT("Context input · ID %lld"), Id)))]
+		+ SVerticalBox::Slot().AutoHeight()[InspectorTitle(FText::FromName(Entry.Label), Text(FString::Printf(TEXT("Query input · ID %lld"), Id)))]
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			Section(Text(TEXT("Binding")), SNew(SVerticalBox)
@@ -435,11 +640,11 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeInputInspector(const FNexusSpatia
 					[this, Id] { const auto* Current = Input(Id); return Current ? static_cast<int64>(Current->Kind) : 0; },
 					ChoiceList({{0, TEXT("Point")}, {1, TEXT("Point set")}, {2, TEXT("Scalar")}}),
 					[Change](int64 Value) { Change([Value](auto& Target) { Target.Kind = static_cast<EInput>(Value); }); }),
-					Text(TEXT("Supplied by the caller. Changing the type disconnects incompatible graph links.")))
+					Text(TEXT("Supplied by the caller. Changing the type clears incompatible bindings.")))
 			])
 		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6)
-		[Button(Text(TEXT("Show / Add Context Node")), FOnClicked::CreateLambda([this, Id] { return NativeGraph->AddContext(Id); }))];
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 8)
+		[MakeConsumers(Asset.IsValid() ? GetInputConsumers(*Asset.Get(), Id) : TArray<FGuid>())];
 }
 
 TSharedRef<SWidget> SSpatialProgramEditor::MakeTestBinding(int32 TestIndex, const FNexusSpatialProgramTestInput& Binding)
@@ -639,7 +844,7 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeGraphNodeInspector(const FNexusSp
 	{
 		Form->AddSlot().AutoHeight()[InspectorField(TEXT("Label"), Text(TEXT("Label")), Name(
 			[this, Id] { const auto* Current = GraphNode(Id); return Current ? FText::FromName(Current->Label) : FText::GetEmpty(); },
-			[this, Id](FText Value)
+			[this, Id, bComment](FText Value)
 			{
 				const FName NewName(*Value.ToString().TrimStartAndEnd());
 				if (const auto* Current = GraphNode(Id); Current && Current->Label != NewName)
@@ -652,10 +857,10 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeGraphNodeInspector(const FNexusSp
 								Entry->Label = NewName;
 								return true;
 							}
-							return false;
-						});
-				}
-			}, Caption))];
+								return false;
+							}, bComment);
+					}
+				}, Caption))];
 	}
 	return Form;
 }
@@ -678,14 +883,7 @@ void SSpatialProgramEditor::RebuildInspector()
 		if (const auto* Selected = Input(SelectedId))
 		{
 			Content = MakeInputInspector(*Selected);
-			Footer = SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 5)
-				[
-					SNew(SBox).Visibility(SelectedGraphId.IsValid() ? EVisibility::Visible : EVisibility::Collapsed)
-					[Button(Text(TEXT("Remove Context Node")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::DeleteSelected), false, true)]
-				]
-				+ SVerticalBox::Slot().AutoHeight()
-				[Button(Text(TEXT("Delete Input Definition")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::DeleteInputDefinition), false, true)];
+			Footer = Button(Text(TEXT("Delete Input Definition")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::DeleteInputDefinition), false, true);
 		}
 		break;
 	case ESelection::GraphNode:

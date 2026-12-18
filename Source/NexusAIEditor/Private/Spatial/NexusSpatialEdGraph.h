@@ -17,8 +17,8 @@ public:
 	FSimpleDelegate OnAuthoringChanged;
 	bool bRebuildingProjection = false;
 	bool bBatchEditing = false;
-	bool bShowAllReferenceWires = false;
 	uint64 CaptionRevision = 0;
+	TSet<FGuid> BindingHighlights;
 	TMap<FGuid, UEdGraphNode*> ProjectedNodes;
 
 	void RebuildProjection();

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+struct FNexusSpatialQueryGraph;
 class SWidget;
 class SButton;
 class UEdGraph;
@@ -21,6 +22,9 @@ NEXUSAIEDITOR_API void FlushSpatialWorkspaceForAutomation(const TSharedRef<SWidg
 NEXUSAIEDITOR_API UEdGraph* GetSpatialEdGraphForAutomation(const TSharedRef<SWidget>& Workspace);
 NEXUSAIEDITOR_API void RefreshSpatialWorkspaceForAutomation(const TSharedRef<SWidget>& Workspace);
 NEXUSAIEDITOR_API bool SelectSpatialGraphNodesForAutomation(const TSharedRef<SWidget>& Workspace, TConstArrayView<FGuid> NodeIds);
+NEXUSAIEDITOR_API FNexusSpatialQueryGraph CopySelectedSpatialGraphForAutomation(const TSharedRef<SWidget>& Workspace);
+NEXUSAIEDITOR_API void PasteSpatialGraphForAutomation(const TSharedRef<SWidget>& Workspace,
+	const FNexusSpatialQueryGraph& Clipboard, bool bSameAsset);
 NEXUSAIEDITOR_API bool ProcessSpatialGraphShortcutForAutomation(const TSharedRef<SWidget>& Workspace, const FKeyEvent& Event);
 NEXUSAIEDITOR_API bool SpawnSpatialGraphShortcutForAutomation(const TSharedRef<SWidget>& Workspace, const FInputChord& Chord, const FVector2f& Location);
 }

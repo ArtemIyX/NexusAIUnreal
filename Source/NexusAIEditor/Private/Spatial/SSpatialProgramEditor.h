@@ -32,6 +32,8 @@ public:
 	TSharedPtr<SButton> MakePaletteButtonForAutomation(ENexusSpatialProgramStageKind Kind);
 	void FlushRefreshForAutomation();
 	UEdGraph* GetEdGraphForAutomation() const;
+	FNexusSpatialQueryGraph CopySelectedGraphForAutomation() const;
+	void PasteGraphForAutomation(const FNexusSpatialQueryGraph& Clipboard, bool bSameAsset);
 	bool SelectNodesForAutomation(TConstArrayView<FGuid> NodeIds);
 	bool ProcessShortcutForAutomation(const FKeyEvent& Event);
 	bool SpawnShortcutForAutomation(const FInputChord& Chord, const FVector2f& Location);
@@ -70,7 +72,12 @@ private:
 
 	TSharedRef<SWidget> MakeRow(FText Name, FText Detail, TAttribute<bool> Selected, FOnClicked Action);
 	TSharedRef<SWidget> MakeAddMenu(FText Caption, FOnGetContent Content, float WrapWidth = 0.0F);
-	FText ConnectedSourceLabel(ENexusSpatialGraphPin Pin) const;
+	TSharedRef<SWidget> MakeInputBinding(ENexusSpatialGraphPin Pin, FName Key, FText Caption, FText Help);
+	TSharedRef<SWidget> MakeMeasurementBinding();
+	TSharedRef<SWidget> MakeScalarBinding(const FNexusSpatialProgramStage& Entry);
+	TSharedRef<SWidget> MakeConsumers(const TArray<FGuid>& Consumers);
+	FText NodeLabel(FGuid Id) const;
+	FText BranchLabel(FGuid Id) const;
 	FText InputLabel(int64 Id) const;
 	void OnNativeNodeSelected(FGuid Id);
 	void OnNativeGraphChanged();
@@ -103,7 +110,7 @@ private:
 	FReply ImportJson();
 	FReply ExportJson();
 	FReply RevealIssue(const FSpatialGraphIssue& Issue);
-	void Edit(FText TransactionLabel, FName Property, TFunction<bool(UNexusSpatialQueryProgram&)> Change);
+	void Edit(FText TransactionLabel, FName Property, TFunction<bool(UNexusSpatialQueryProgram&)> Change, bool bProject = false);
 	void EditStage(FName Property, int64 StageId, TFunction<void(FNexusSpatialProgramStage&)> Change);
 	void EditTest(int32 Index, TFunction<void(FNexusSpatialProgramTestCase&)> Change);
 	void RequestRefresh(bool bAll = true);
@@ -126,6 +133,8 @@ private:
 	int64 SelectedId = 0;
 	FGuid SelectedGraphId;
 	FString PaletteFilter;
+	FString BindingFilter;
+	int32 PreviewTestIndex = INDEX_NONE;
 	FName FocusField;
 	FText ActionNotice;
 	bool bValidated = false;
@@ -139,6 +148,7 @@ private:
 	TMap<FName, TWeakPtr<SWidget>> InspectorFields;
 	TSharedPtr<SVerticalBox> BranchList;
 	TSharedPtr<SVerticalBox> InputList;
+	TSharedPtr<SVerticalBox> VariableList;
 	TArray<FPaletteItem> PaletteItems;
 	TArray<FPaletteItem> VisiblePaletteItems;
 	TSharedPtr<SListView<FPaletteItem>> PaletteList;
