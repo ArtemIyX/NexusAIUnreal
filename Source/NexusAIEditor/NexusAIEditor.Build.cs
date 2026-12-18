@@ -31,6 +31,8 @@ public class NexusAIEditor : ModuleRules
                 "AssetTools",
                 "Projects",
                 "PropertyEditor",
+                "GraphEditor",
+                "ApplicationCore",
                 "DesktopPlatform",
                 "Json",
                 "JsonUtilities",
