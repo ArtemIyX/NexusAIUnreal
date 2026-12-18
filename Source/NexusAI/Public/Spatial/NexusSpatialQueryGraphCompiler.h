@@ -29,6 +29,7 @@ struct FSpatialGraphIssue
 NEXUSAI_API TArray<FSpatialGraphPinDefinition> GetSpatialGraphPins(const UNexusSpatialQueryProgram& Asset, const FNexusSpatialGraphNode& Node);
 NEXUSAI_API bool CanConnectSpatialGraphPins(const UNexusSpatialQueryProgram& Asset, const FNexusSpatialGraphLink& Link, FText& Reason);
 NEXUSAI_API bool BuildLegacySpatialGraph(const UNexusSpatialQueryProgram& Asset, FNexusSpatialQueryGraph& Out, FText& Error);
+NEXUSAI_API void LayoutSpatialGraphVertically(FNexusSpatialQueryGraph& Graph);
 NEXUSAI_API bool CompileSpatialGraphAuthoring(const UNexusSpatialQueryProgram& Asset,
 	TArray<FNexusSpatialProgramBranch>& Out, TArray<FSpatialGraphIssue>& Issues);
 }

@@ -629,7 +629,7 @@ public:
 			StageCount += Branch.Stages.Num();
 		}
 		Graph.Version = FNexusSpatialQueryGraph::CurrentVersion;
-		const FGuid Root = AddNode(ENode::Root, FIntPoint(0, 0), TEXT("Query"));
+		const FGuid Root = AddNode(ENode::Root, TEXT("Query"));
 		for (int32 Index = 0; Index < Asset.Inputs.Num(); ++Index)
 		{
 			const FNexusSpatialProgramInput& Input = Asset.Inputs[Index];
@@ -638,22 +638,20 @@ public:
 				Error = Message(TEXT("The legacy program has invalid or duplicate context definitions."));
 				return false;
 			}
-			const FGuid Id = AddNode(ENode::Context, FIntPoint(0, 220 + Index * 160), Input.Label);
+			const FGuid Id = AddNode(ENode::Context, Input.Label);
 			Graph.Nodes.Last().InputId = Input.Id;
 			Contexts.Add(Input.Id, Id);
 		}
 		FGuid PreviousBranch = Root;
-		int32 BranchY = 0;
 		for (const FNexusSpatialProgramBranch& Branch : Asset.Branches)
 		{
-			const FGuid BranchId = AddNode(ENode::Branch, FIntPoint(300, BranchY), Branch.Label);
+			const FGuid BranchId = AddNode(ENode::Branch, Branch.Label);
 			AddLink(PreviousBranch, EPin::FallbackOut, BranchId, EPin::FallbackIn);
 			PreviousBranch = BranchId;
-			if (!BuildBranch(Branch, BranchId, BranchY, Error))
+			if (!BuildBranch(Branch, BranchId, Error))
 			{
 				return false;
 			}
-			BranchY += 400 + Branch.Stages.Num() * 180;
 		}
 		// Lower the candidate without mutating the asset. A compilable migration must retain
 		// the exact branch order, stage order, IDs and all runtime-relevant references.
@@ -676,6 +674,7 @@ public:
 				return false;
 			}
 		}
+		LayoutSpatialGraphVertically(Graph);
 		Out = MoveTemp(Graph);
 		Error = FText::GetEmpty();
 		return true;
@@ -719,13 +718,12 @@ private:
 		int32 NextOrder = 0;
 	};
 
-	FGuid AddNode(ENode Kind, FIntPoint Position, FName Label = NAME_None)
+	FGuid AddNode(ENode Kind, FName Label = NAME_None)
 	{
 		FNode& Node = Graph.Nodes.AddDefaulted_GetRef();
 		// Migration produces deterministic, collision-free graph identities within this asset.
 		Node.Id = FGuid(0x4E535047, 0, 0, static_cast<uint32>(Graph.Nodes.Num()));
 		Node.Kind = Kind;
-		Node.Position = Position;
 		Node.Label = Label;
 		return Node.Id;
 	}
@@ -735,13 +733,11 @@ private:
 		Graph.Links.Add({From, FromPin, To, ToPin, Order});
 	}
 
-	bool BuildBranch(const FNexusSpatialProgramBranch& Branch, FGuid BranchId, int32 BranchY, FText& Error)
+	bool BuildBranch(const FNexusSpatialProgramBranch& Branch, FGuid BranchId, FText& Error)
 	{
 		FGuid LastFlow = BranchId;
 		TArray<FGroup> Groups;
 		TMap<int32, FGuid> Measurements;
-		int32 FlowX = 600;
-		int32 PredicateY = BranchY + 260;
 		for (const FNexusSpatialProgramStage& Stage : Branch.Stages)
 		{
 			if (Stage.Kind > EStage::Score)
@@ -765,8 +761,7 @@ private:
 				return false;
 			}
 			const bool bNested = !Groups.IsEmpty();
-			const int32 X = bNested ? Graph.Nodes[Groups.Last().NodeIndex].Position.X + 280 : FlowX;
-			const FGuid Id = AddNode(ENode::Stage, FIntPoint(X, bNested ? PredicateY : BranchY));
+			const FGuid Id = AddNode(ENode::Stage);
 			const int32 NodeIndex = Graph.Nodes.Num() - 1;
 			Graph.Nodes[NodeIndex].Stage = Stage;
 
@@ -774,13 +769,11 @@ private:
 			{
 				FGroup& Parent = Groups.Last();
 				AddLink(Id, EPin::PredicateOut, Graph.Nodes[Parent.NodeIndex].Id, EPin::PredicateIn, Parent.NextOrder++);
-				PredicateY += 180;
 			}
 			else
 			{
 				AddLink(LastFlow, EPin::FlowOut, Id, EPin::FlowIn);
 				LastFlow = Id;
-				FlowX += 310;
 			}
 			if (IsGroup(Stage.Kind))
 			{
@@ -836,7 +829,7 @@ private:
 			Error = Message(TEXT("The legacy program contains an unclosed filter group."));
 			return false;
 		}
-		const FGuid Result = AddNode(ENode::Result, FIntPoint(FlowX, BranchY), TEXT("Result"));
+		const FGuid Result = AddNode(ENode::Result, TEXT("Result"));
 		AddLink(LastFlow, EPin::FlowOut, Result, EPin::FlowIn);
 		return true;
 	}

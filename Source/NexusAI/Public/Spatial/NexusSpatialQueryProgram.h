@@ -232,10 +232,15 @@ struct FNexusSpatialQueryGraph
 	GENERATED_BODY()
 
 	static constexpr int32 CurrentVersion = 1;
+	static constexpr int32 CurrentLayoutVersion = 1;
 
 	// Zero identifies the original ordered-array authoring format.
 	UPROPERTY()
 	int32 Version = 0;
+
+	// Presentation can evolve independently of graph semantics.
+	UPROPERTY()
+	int32 LayoutVersion = 0;
 
 	UPROPERTY()
 	TArray<FNexusSpatialGraphNode> Nodes;
