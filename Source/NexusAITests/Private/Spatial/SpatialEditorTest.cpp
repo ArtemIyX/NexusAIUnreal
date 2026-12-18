@@ -9,8 +9,12 @@
 #include "Spatial/SpatialProgramEditorModel.h"
 #include "Spatial/SpatialEditorTestSupport.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Views/STableViewBase.h"
+#include "HAL/PlatformTime.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Layout/Children.h"
+#include "Layout/ArrangedChildren.h"
 
 namespace Nexus::Spatial::Tests
 {
@@ -35,6 +39,97 @@ bool HasText(const TSharedRef<SWidget>& Root, const FString& Caption)
 		}
 	}
 	return false;
+}
+
+TSharedPtr<SWidget> FindWidget(const TSharedRef<SWidget>& Root, FName Type)
+{
+	if (Root->GetTypeAsString().StartsWith(Type.ToString()))
+	{
+		return Root;
+	}
+	FChildren* Children = Root->GetAllChildren();
+	for (int32 Index = 0; Index < Children->Num(); ++Index)
+	{
+		if (const auto Found = FindWidget(Children->GetChildAt(Index), Type))
+		{
+			return Found;
+		}
+	}
+	return {};
+}
+
+int32 CountWidgets(const TSharedRef<SWidget>& Root, const FString& TypePrefix)
+{
+	int32 Count = Root->GetTypeAsString().StartsWith(TypePrefix) ? 1 : 0;
+	FChildren* Children = Root->GetAllChildren();
+	for (int32 Index = 0; Index < Children->Num(); ++Index)
+	{
+		Count += CountWidgets(Children->GetChildAt(Index), TypePrefix);
+	}
+	return Count;
+}
+
+bool TextFitsLayout(const TSharedRef<SWidget>& Widget, const FGeometry& Geometry)
+{
+	if (Widget->GetType() == FName(TEXT("STextBlock")))
+	{
+		const FVector2D Desired = Widget->GetDesiredSize();
+		const FVector2D Actual = Geometry.GetLocalSize();
+		if (Desired.Y > Actual.Y + 1.0F || Desired.X > Actual.X + 1.0F)
+		{
+			UE_LOG(LogTemp, Display, TEXT("Graph label '%s' desired %s, allotted %s"), *StaticCastSharedRef<STextBlock>(Widget)->GetText().ToString(), *Desired.ToString(), *Actual.ToString());
+			return false;
+		}
+	}
+	FArrangedChildren Children(EVisibility::All);
+	Widget->ArrangeChildren(Geometry, Children);
+	for (int32 Index = 0; Index < Children.Num(); ++Index)
+	{
+		const FArrangedWidget& Child = Children[Index];
+		if (!TextFitsLayout(Child.Widget, Child.Geometry))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool CanvasFitsChildren(const TSharedRef<SWidget>& Root, float LayoutScale = 1.0F)
+{
+	const TSharedPtr<SWidget> Canvas = FindWidget(Root, TEXT("SConstraintCanvas"));
+	if (!Canvas)
+	{
+		return false;
+	}
+	Canvas->SlatePrepass(LayoutScale);
+	FArrangedChildren Arranged(EVisibility::All);
+	Canvas->ArrangeChildren(FGeometry::MakeRoot(Canvas->GetDesiredSize(), FSlateLayoutTransform(LayoutScale)), Arranged);
+	for (int32 Index = 0; Index < Arranged.Num(); ++Index)
+	{
+		const FArrangedWidget& Child = Arranged[Index];
+		if (Child.Geometry.GetLocalSize().Y + 1.0F < Child.Widget->GetDesiredSize().Y || !TextFitsLayout(Child.Widget, Child.Geometry))
+		{
+			return false;
+		}
+	}
+	return Arranged.Num() > 0;
+}
+
+bool GraphFontsReadable(const TSharedRef<SWidget>& Root, float Zoom)
+{
+	if (Root->GetType() == FName(TEXT("STextBlock")))
+	{
+		return StaticCastSharedRef<STextBlock>(Root)->GetFont().Size * Zoom >= 9.9F;
+	}
+	FChildren* Children = Root->GetAllChildren();
+	for (int32 Index = 0; Index < Children->Num(); ++Index)
+	{
+		if (!GraphFontsReadable(Children->GetChildAt(Index), Zoom))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 TSharedPtr<SButton> FindButton(const TSharedRef<SWidget>& Root, const FString& Caption)
@@ -128,6 +223,9 @@ bool FSpatialEditorWidgetTest::RunTest(const FString&)
 	AddStage(*Program, 0, EKind::GeneratePoint);
 	AddStage(*Program, 0, EKind::MeasureDistance);
 	AddStage(*Program, 0, EKind::Score);
+	Program->Branches[0].Stages[0].Label = TEXT("GeneratePointsAroundAnExtendedTacticalReferencePosition");
+	const int64 Group = AddStage(*Program, 0, EKind::BeginAll);
+	AddStage(*Program, 0, EKind::BeginAny, Group);
 	const UAssetDefinitionRegistry* Registry = UAssetDefinitionRegistry::Get();
 	const UAssetDefinition* QueryDefinition = Registry ? Registry->GetAssetDefinitionForClass(Query->GetClass()) : nullptr;
 	const UAssetDefinition* ProgramDefinition = Registry ? Registry->GetAssetDefinitionForClass(Program->GetClass()) : nullptr;
@@ -155,6 +253,39 @@ bool FSpatialEditorWidgetTest::RunTest(const FString&)
 		HasText(Standard.ToSharedRef(), TEXT("Scoring weights")) && HasText(Standard.ToSharedRef(), TEXT("Execution budgets")));
 	TestTrue(TEXT("Custom editor includes graph palette and saved test panel"),
 		HasText(Graph.ToSharedRef(), TEXT("Stage palette")) && HasText(Graph.ToSharedRef(), TEXT("Saved test cases")));
+	TestTrue(TEXT("Canvas slots fit long node captions, nested groups and native add controls"), CanvasFitsChildren(Graph.ToSharedRef()));
+	TestTrue(TEXT("Graph labels fit at reduced zoom"), CanvasFitsChildren(Graph.ToSharedRef(), 0.8F));
+	TestTrue(TEXT("Graph labels fit at elevated DPI"), CanvasFitsChildren(Graph.ToSharedRef(), 1.25F));
+	TestTrue(TEXT("Stage palette is virtualized"), FindWidget(Graph.ToSharedRef(), TEXT("SListView")).IsValid());
+	const TSharedPtr<SButton> ZoomOut = FindButton(Graph.ToSharedRef(), TEXT("−"));
+	const TSharedPtr<SWidget> ZoomBar = ZoomOut ? ZoomOut->GetParentWidget() : nullptr;
+	const TSharedPtr<SButton> ZoomIn = ZoomBar ? FindButton(ZoomBar.ToSharedRef(), TEXT("+")) : nullptr;
+	if (TestTrue(TEXT("Graph provides zoom controls"), ZoomOut.IsValid() && ZoomIn.IsValid()))
+	{
+		for (int32 Step = 0; Step < 5; ++Step)
+		{
+			ZoomOut->SimulateClick();
+		}
+		Graph->SlatePrepass(1.0F);
+		TestTrue(TEXT("All text fits at the 50 percent zoom limit"), CanvasFitsChildren(Graph.ToSharedRef(), 0.5F));
+		if (const auto Canvas = FindWidget(Graph.ToSharedRef(), TEXT("SConstraintCanvas")))
+		{
+			TestTrue(TEXT("Graph text remains at least ten logical font units at minimum zoom"), GraphFontsReadable(Canvas.ToSharedRef(), 0.5F));
+		}
+		TestTrue(TEXT("Minimum zoom fits at 125 percent DPI"), CanvasFitsChildren(Graph.ToSharedRef(), 0.625F));
+		for (int32 Step = 1; Step <= 9; ++Step)
+		{
+			ZoomIn->SimulateClick();
+			const float Zoom = FMath::Min(0.5F + 0.1F * Step, 1.35F);
+			Graph->SlatePrepass(1.0F);
+			TestTrue(FString::Printf(TEXT("All text fits at %.0f percent zoom"), Zoom * 100), CanvasFitsChildren(Graph.ToSharedRef(), Zoom));
+			if (const auto Canvas = FindWidget(Graph.ToSharedRef(), TEXT("SConstraintCanvas")))
+			{
+				TestTrue(FString::Printf(TEXT("Readable text size at %.0f percent zoom"), Zoom * 100), GraphFontsReadable(Canvas.ToSharedRef(), Zoom));
+			}
+		}
+		TestTrue(TEXT("Maximum zoom fits at 125 percent DPI"), CanvasFitsChildren(Graph.ToSharedRef(), 1.35F * 1.25F));
+	}
 	if (const TSharedPtr<SButton> Firing = FindButton(Standard.ToSharedRef(), TEXT("Find Firing Position")))
 	{
 		Firing->SimulateClick();
@@ -166,7 +297,7 @@ bool FSpatialEditorWidgetTest::RunTest(const FString&)
 	{
 		AddError(TEXT("Find Firing Position card was missing."));
 	}
-	if (const TSharedPtr<SButton> Add = FindButton(Graph.ToSharedRef(), TEXT("Deduplicate")))
+	if (const TSharedPtr<SButton> Add = MakeSpatialPaletteButtonForAutomation(Graph.ToSharedRef(), EKind::Deduplicate))
 	{
 		Add->SimulateClick();
 		TestTrue(TEXT("Native graph palette adds the stage"),
@@ -180,6 +311,97 @@ bool FSpatialEditorWidgetTest::RunTest(const FString&)
 	else
 	{
 		AddError(TEXT("Deduplicate palette entry was missing."));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpatialEditorPaletteTest, "NexusAI.Spatial.Editor.Palette",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSpatialEditorPaletteTest::RunTest(const FString&)
+{
+	using namespace Editor;
+	if (!FSlateApplication::IsInitialized())
+	{
+		AddInfo(TEXT("Slate is unavailable in this automation host."));
+		return true;
+	}
+	UNexusSpatialQueryProgram* Program = NewObject<UNexusSpatialQueryProgram>(GetTransientPackage(), NAME_None, RF_Transactional);
+	Program->Branches.AddDefaulted();
+	AddInput(*Program, EInput::Point);
+	AddStage(*Program, 0, EKind::GeneratePoint);
+	AddStage(*Program, 0, EKind::MeasureDistance);
+	AddStage(*Program, 0, EKind::Score);
+	for (int32 Index = 0; Index < 75; ++Index)
+	{
+		AddStage(*Program, 0, EKind::Offset);
+	}
+	const TSharedPtr<SWidget> Graph = MakeSpatialWorkspaceForAutomation(*Program);
+	if (!TestTrue(TEXT("Large graph constructs"), Graph.IsValid()))
+	{
+		return false;
+	}
+	Graph->SlatePrepass(1);
+	const TSharedPtr<SWidget> Canvas = FindWidget(Graph.ToSharedRef(), TEXT("SConstraintCanvas"));
+	const TSharedPtr<SWidget> ListWidget = FindWidget(Graph.ToSharedRef(), TEXT("SListView"));
+	const TSharedPtr<SWidget> SearchWidget = FindWidget(Graph.ToSharedRef(), TEXT("SSearchBox"));
+	if (!TestTrue(TEXT("Large graph has a canvas, virtualized list and search"), Canvas.IsValid() && ListWidget.IsValid() && SearchWidget.IsValid()))
+	{
+		return false;
+	}
+
+	const TSharedRef<STableViewBase> Palette = StaticCastSharedRef<STableViewBase>(ListWidget.ToSharedRef());
+	const TSharedRef<SSearchBox> Search = StaticCastSharedRef<SSearchBox>(SearchWidget.ToSharedRef());
+	const FGeometry Geometry = FGeometry::MakeRoot(FVector2D(180, 160), FSlateLayoutTransform());
+	const auto TickPalette = [&]()
+	{
+		Palette->SlatePrepass(1.0F);
+		Palette->Tick(Geometry, FPlatformTime::Seconds(), 1.0F / 60.0F);
+	};
+	TickPalette();
+	const int32 LiveRows = CountWidgets(Palette, TEXT("STableRow"));
+	TestTrue(TEXT("Only visible palette rows are materialized"), LiveRows > 0 && LiveRows < 22);
+	double TotalMilliseconds = 0;
+	double WorstMilliseconds = 0;
+	constexpr int32 ScrollUpdates = 20;
+	for (int32 Index = 0; Index < ScrollUpdates; ++Index)
+	{
+		const double Start = FPlatformTime::Seconds();
+		Palette->SetScrollOffset(static_cast<float>(Index % 15));
+		TickPalette();
+		const double Milliseconds = (FPlatformTime::Seconds() - Start) * 1000;
+		TotalMilliseconds += Milliseconds;
+		WorstMilliseconds = FMath::Max(WorstMilliseconds, Milliseconds);
+	}
+
+	const double FilterStart = FPlatformTime::Seconds();
+	Search->SetText(FText::FromString(TEXT("Deduplicate")));
+	TickPalette();
+	const double FilterMilliseconds = (FPlatformTime::Seconds() - FilterStart) * 1000;
+	TestTrue(TEXT("Search immediately exposes the matching stage"), MakeSpatialPaletteButtonForAutomation(Graph.ToSharedRef(), EKind::Deduplicate).IsValid());
+	TestFalse(TEXT("Search removes nonmatching stages"), MakeSpatialPaletteButtonForAutomation(Graph.ToSharedRef(), EKind::GenerateRing).IsValid());
+	Search->SetText(FText::GetEmpty());
+	TickPalette();
+	TestTrue(TEXT("Clearing search restores the entries"), MakeSpatialPaletteButtonForAutomation(Graph.ToSharedRef(), EKind::GenerateRing).IsValid());
+	TestTrue(TEXT("Scrolling and filtering never reconstruct the large graph canvas"), FindWidget(Graph.ToSharedRef(), TEXT("SConstraintCanvas")) == Canvas);
+	const int32 OriginalStageCount = Program->Branches[0].Stages.Num();
+	AddInfo(FString::Printf(TEXT("Headless Slate palette, %d-stage graph, 180 x 160 viewport: %d scroll updates, mean %.3f ms, worst %.3f ms, search %.3f ms."),
+		OriginalStageCount, ScrollUpdates, TotalMilliseconds / ScrollUpdates, WorstMilliseconds, FilterMilliseconds));
+	if (const auto Add = MakeSpatialPaletteButtonForAutomation(Graph.ToSharedRef(), EKind::Deduplicate))
+	{
+		const double AddStart = FPlatformTime::Seconds();
+		Add->SimulateClick();
+		FlushSpatialWorkspaceForAutomation(Graph.ToSharedRef());
+		Graph->SlatePrepass(1);
+		const double AddMilliseconds = (FPlatformTime::Seconds() - AddStart) * 1000;
+		TestEqual(TEXT("Palette click adds one stage to the large graph"), Program->Branches[0].Stages.Num(), OriginalStageCount + 1);
+		TestTrue(TEXT("Adding a stage preserves the virtualized palette instance"), FindWidget(Graph.ToSharedRef(), TEXT("SListView")) == ListWidget);
+		TestTrue(TEXT("Large graph remains valid after an interactive stage addition"), ValidateProgram(*Program).IsEmpty());
+		AddInfo(FString::Printf(TEXT("Palette click, model update, deferred Slate refresh and layout: %.3f ms."), AddMilliseconds));
+	}
+	else
+	{
+		AddError(TEXT("Large graph palette action was not available."));
 	}
 	return true;
 }

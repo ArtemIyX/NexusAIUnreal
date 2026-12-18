@@ -180,5 +180,22 @@ TSharedPtr<SWidget> MakeSpatialWorkspaceForAutomation(UObject& Asset)
 	}
 	return {};
 }
+
+TSharedPtr<SButton> MakeSpatialPaletteButtonForAutomation(const TSharedRef<SWidget>& Workspace, ENexusSpatialProgramStageKind Kind)
+{
+	if (Workspace->GetType() != FName(TEXT("SSpatialProgramEditor")))
+	{
+		return {};
+	}
+	return StaticCastSharedRef<SSpatialProgramEditor>(Workspace)->MakePaletteButtonForAutomation(Kind);
+}
+
+void FlushSpatialWorkspaceForAutomation(const TSharedRef<SWidget>& Workspace)
+{
+	if (Workspace->GetType() == FName(TEXT("SSpatialProgramEditor")))
+	{
+		StaticCastSharedRef<SSpatialProgramEditor>(Workspace)->FlushRefreshForAutomation();
+	}
+}
 #endif
 }

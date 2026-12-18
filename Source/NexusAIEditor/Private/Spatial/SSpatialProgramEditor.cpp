@@ -9,6 +9,7 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "Widgets/SInvalidationPanel.h"
 
 namespace Nexus::Spatial::Editor
 {
@@ -79,14 +80,15 @@ void SSpatialProgramEditor::Construct(const FArguments& Arguments)
 	RebuildInspector();
 	RebuildTests();
 	RebuildValidation();
-	RegisterActiveTimer(0, FWidgetActiveTimerDelegate::CreateLambda([this](double, float)
+	RegisterActiveTimer(0.05F, FWidgetActiveTimerDelegate::CreateLambda([this, Attempts = 0](double, float) mutable
 	{
 		if (GraphViewport && GraphViewport->GetCachedGeometry().GetLocalSize().X > 0)
 		{
 			static_cast<void>(FitGraph());
+			SetGraphZoom(FMath::Max(Zoom, 0.8F));
 			return EActiveTimerReturnType::Stop;
 		}
-		return EActiveTimerReturnType::Continue;
+		return ++Attempts < 3 ? EActiveTimerReturnType::Continue : EActiveTimerReturnType::Stop;
 	}));
 }
 
@@ -137,10 +139,25 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeAssetHeader()
 	];
 }
 
-TSharedRef<SWidget> SSpatialProgramEditor::MakeAddMenu(FText Caption, FOnGetContent Content)
+TSharedRef<SWidget> SSpatialProgramEditor::MakeAddMenu(FText Caption, FOnGetContent Content, float WrapWidth)
 {
-	return SNew(SComboButton).ButtonStyle(FStyle::Button()).HasDownArrow(false).ContentPadding(FMargin(6, 4))
-		.OnGetMenuContent(MoveTemp(Content)).ButtonContent()[Label(MoveTemp(Caption))];
+	static const FButtonStyle CompactStyle = []
+	{
+		FButtonStyle Style = *FStyle::Button();
+		Style.SetNormalPadding(FMargin(0)).SetPressedPadding(FMargin(0));
+		return Style;
+	}();
+	return SNew(SComboButton).ButtonStyle(&CompactStyle).HasDownArrow(false).ContentPadding(FMargin(6, 6))
+		.HAlign(HAlign_Center).VAlign(VAlign_Center)
+		.OnGetMenuContent(MoveTemp(Content))
+		.ButtonContent()
+		[
+			SNew(STextBlock).Text(MoveTemp(Caption)).WrapTextAt(WrapWidth).WrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping)
+				.Justification(ETextJustify::Center).Font_Lambda([this, WrapWidth]
+				{
+					return WrapWidth > 0 ? GraphFont(false) : FAppStyle::GetFontStyle(TEXT("NormalFont"));
+				}).ColorAndOpacity(FStyle::Color(TEXT("Text")))
+		];
 }
 
 TSharedRef<SWidget> SSpatialProgramEditor::MakeStructure()
@@ -171,14 +188,27 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeStructure()
 		+ SVerticalBox::Slot().AutoHeight().Padding(8, 8, 8, 5)
 		[
 			SNew(SSearchBox).Style(FStyle::Search()).HintText(Text(TEXT("Find a stage...")))
+			.DelayChangeNotificationsWhileTyping(false)
 			.OnTextChanged_Lambda([this](const FText& Search)
 			{
-				PaletteFilter = Search.ToString().TrimStartAndEnd();
-				RebuildPalette();
+				const FString Filter = Search.ToString().TrimStartAndEnd();
+				if (PaletteFilter != Filter)
+				{
+					PaletteFilter = Filter;
+					RebuildPalette();
+				}
 			})
 		]
 		+ SVerticalBox::Slot().FillHeight(0.44F).Padding(8, 0, 8, 8)
-		[SNew(SScrollBox)+SScrollBox::Slot()[SAssignNew(PaletteList, SVerticalBox)]];
+		[
+			SNew(SInvalidationPanel)
+			[
+				SAssignNew(PaletteList, SListView<FPaletteItem>)
+					.ListItemsSource(&VisiblePaletteItems).SelectionMode(ESelectionMode::None)
+					.OnGenerateRow(this, &SSpatialProgramEditor::MakePaletteRow)
+					.ConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible)
+			]
+		];
 }
 
 TSharedRef<SWidget> SSpatialProgramEditor::MakeRow(FText Caption, FText Detail, TAttribute<bool> Selected, FOnClicked Action)
@@ -242,37 +272,95 @@ void SSpatialProgramEditor::RebuildPalette()
 	{
 		return;
 	}
-	PaletteList->ClearChildren();
-	for (EProgramPhase Phase : Phases)
+	if (PaletteItems.IsEmpty())
 	{
-		const TArray<EKind> Kinds = KindsForPhase(Phase);
-		PaletteList->AddSlot().AutoHeight().Padding(3, 8, 3, 3)[Hint(Text(PhaseName(Phase)))];
-		bool bHasMatch = false;
-		for (EKind Kind : Kinds)
+		for (EProgramPhase Phase : Phases)
 		{
-			if (!PaletteFilter.IsEmpty() && !StageName(Kind).ToString().Contains(PaletteFilter, ESearchCase::IgnoreCase))
+			PaletteItems.Add(MakeShared<FPaletteEntry>(FPaletteEntry{Phase, Text(PhaseName(Phase)), {}, true}));
+			for (EKind Kind : KindsForPhase(Phase))
 			{
-				continue;
+				PaletteItems.Add(MakeShared<FPaletteEntry>(FPaletteEntry{Phase, StageName(Kind), Kind}));
 			}
-			bHasMatch = true;
-			PaletteList->AddSlot().AutoHeight().Padding(0, 1)
-			[
-				SNew(SButton).ButtonStyle(FStyle::Button()).HAlign(HAlign_Left).ContentPadding(FMargin(7, 5))
-				.OnClicked_Lambda([this, Kind]
-				{
-					const FNexusSpatialProgramStage* Selected = Selection == ESelection::Stage ? Stage(SelectedId) : nullptr;
-					const int64 Group = Selected && IsGroup(Selected->Kind) && PhaseOf(Kind) == EProgramPhase::Filter ? Selected->Id : 0;
-					return AddProgramStage(Kind, Group);
-				})
-				.Text(StageName(Kind))
-			];
-		}
-		if (!bHasMatch)
-		{
-			PaletteList->AddSlot().AutoHeight().Padding(7, 2)[Hint(Text(TEXT("No matching stages")))];
+			PaletteItems.Add(MakeShared<FPaletteEntry>(FPaletteEntry{Phase, Text(TEXT("No matching stages")), {}}));
 		}
 	}
+	VisiblePaletteItems.Reset();
+	bool bHasMatch = false;
+	for (const FPaletteItem& Item : PaletteItems)
+	{
+		if (Item->bHeading)
+		{
+			VisiblePaletteItems.Add(Item);
+			bHasMatch = false;
+		}
+		else if (Item->Kind.IsSet())
+		{
+			if (PaletteFilter.IsEmpty() || Item->Caption.ToString().Contains(PaletteFilter, ESearchCase::IgnoreCase))
+			{
+				VisiblePaletteItems.Add(Item);
+				bHasMatch = true;
+			}
+		}
+		else if (!bHasMatch)
+		{
+			VisiblePaletteItems.Add(Item);
+		}
+	}
+	PaletteList->RequestListRefresh();
+	PaletteList->ScrollToTop();
 }
+
+TSharedRef<SButton> SSpatialProgramEditor::MakePaletteButton(const FPaletteEntry& Entry)
+{
+	const EKind Kind = Entry.Kind.GetValue();
+	return SNew(SButton).ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
+		.HAlign(HAlign_Left).VAlign(VAlign_Center).ContentPadding(FMargin(8, 5))
+		.OnClicked(FOnClicked::CreateSP(this, &SSpatialProgramEditor::ActivatePaletteStage, Kind))
+		.ToolTipText(Entry.Caption)
+		[
+			SNew(STextBlock).Text(Entry.Caption).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+				.ColorAndOpacity(FStyle::Color(TEXT("Text")))
+		];
+}
+
+TSharedRef<ITableRow> SSpatialProgramEditor::MakePaletteRow(FPaletteItem Item, const TSharedRef<STableViewBase>& Owner)
+{
+	const TSharedRef<SWidget> Content = Item->Kind.IsSet()
+		? StaticCastSharedRef<SWidget>(MakePaletteButton(*Item))
+		: StaticCastSharedRef<SWidget>(SNew(SBorder).BorderImage(FStyle::Brush(Item->bHeading ? TEXT("CategoryHeader") : TEXT("Chrome")))
+			.Padding(FMargin(7, 5))[Hint(Item->Caption)]);
+	return SNew(STableRow<FPaletteItem>, Owner).Style(FStyle::Row()).ShowSelection(false).Padding(0)
+		[SNew(SBox).MinDesiredHeight(29)[Content]];
+}
+
+FReply SSpatialProgramEditor::ActivatePaletteStage(EKind Kind)
+{
+	const FNexusSpatialProgramStage* Selected = Selection == ESelection::Stage ? Stage(SelectedId) : nullptr;
+	const int64 Group = Selected && IsGroup(Selected->Kind) && PhaseOf(Kind) == EProgramPhase::Filter ? Selected->Id : 0;
+	return AddProgramStage(Kind, Group);
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+TSharedPtr<SButton> SSpatialProgramEditor::MakePaletteButtonForAutomation(EKind Kind)
+{
+	for (const FPaletteItem& Item : VisiblePaletteItems)
+	{
+		if (Item->Kind.IsSet() && Item->Kind.GetValue() == Kind)
+		{
+			return MakePaletteButton(*Item);
+		}
+	}
+	return {};
+}
+
+void SSpatialProgramEditor::FlushRefreshForAutomation()
+{
+	if (bRefreshQueued)
+	{
+		static_cast<void>(RefreshDeferred(0, 0));
+	}
+}
+#endif
 
 TSharedRef<SWidget> SSpatialProgramEditor::MakeStageMenu(EProgramPhase Phase, int64 ParentGroup)
 {
@@ -281,7 +369,11 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeStageMenu(EProgramPhase Phase, in
 	{
 		Menu->AddSlot().AutoHeight().Padding(2)
 		[
-			Button(StageName(Kind), FOnClicked::CreateSP(this, &SSpatialProgramEditor::AddProgramStage, Kind, ParentGroup))
+			Button(StageName(Kind), FOnClicked::CreateLambda([this, Kind, ParentGroup]
+			{
+				FSlateApplication::Get().DismissAllMenus();
+				return AddProgramStage(Kind, ParentGroup);
+			}))
 		];
 	}
 	return SNew(SBorder).BorderImage(FStyle::Brush(TEXT("Chrome"))).Padding(5)[Menu];
@@ -383,8 +475,19 @@ void SSpatialProgramEditor::Select(ESelection Kind, int64 Id)
 	{
 		return;
 	}
+	const int64 PreviousStage = Selection == ESelection::Stage ? SelectedId : 0;
 	Selection = Kind;
 	SelectedId = Id;
+	for (const int64 StageId : {PreviousStage, Kind == ESelection::Stage ? Id : int64(0)})
+	{
+		if (const auto* Node = GraphNodes.Find(StageId))
+		{
+			if (const TSharedPtr<SWidget> Widget = Node->Pin())
+			{
+				Widget->Invalidate(EInvalidateWidgetReason::Paint);
+			}
+		}
+	}
 	ActionNotice = FText::GetEmpty();
 	FocusField = NAME_None;
 	RequestRefresh(false);
@@ -499,7 +602,6 @@ FReply SSpatialProgramEditor::AddContextInput(EInput Kind)
 
 FReply SSpatialProgramEditor::AddProgramStage(EKind Kind, int64 ParentGroup)
 {
-	FSlateApplication::Get().DismissAllMenus();
 	Edit(Text(TEXT("Add query stage")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, Branches), [this, Kind, ParentGroup](UNexusSpatialQueryProgram& Query)
 	{
 		const int64 Id = AddStage(Query, BranchIndex, Kind, ParentGroup);
@@ -734,6 +836,14 @@ EActiveTimerReturnType SSpatialProgramEditor::RefreshDeferred(double, float)
 void SSpatialProgramEditor::UpdateValidation(bool bExplicit)
 {
 	Issues = Asset.IsValid() ? ValidateProgram(*Asset) : TArray<FProgramIssue>{};
+	InvalidStagesByBranch.Reset();
+	for (const FProgramIssue& Issue : Issues)
+	{
+		if (Issue.StageId != 0 && Issue.Branch != INDEX_NONE)
+		{
+			InvalidStagesByBranch.FindOrAdd(Issue.Branch).Add(Issue.StageId);
+		}
+	}
 	ActionNotice = FText::GetEmpty();
 	bValidated = bExplicit;
 }

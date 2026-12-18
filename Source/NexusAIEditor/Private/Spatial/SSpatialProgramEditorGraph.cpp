@@ -1,8 +1,9 @@
 #include "SSpatialProgramEditor.h"
 #include "Rendering/DrawElements.h"
+#include "Brushes/SlateColorBrush.h"
+#include "Widgets/SInvalidationPanel.h"
 #include "Styling/CoreStyle.h"
-#include "Widgets/SLeafWidget.h"
-#include "Widgets/SOverlay.h"
+#include "Widgets/SCompoundWidget.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SSplitter.h"
@@ -11,16 +12,15 @@ namespace Nexus::Spatial::Editor
 {
 namespace
 {
-constexpr float CanvasWidth = 870;
-constexpr float NodeWidth = 150;
-constexpr float ColumnGap = 24;
+constexpr float NodeWidth = 166;
+constexpr float ColumnGap = 22;
 constexpr float NodeGap = 14;
 constexpr float Margin = 12;
-constexpr float HeaderHeight = 28;
-constexpr float NodeHeight = 86;
-constexpr float RuleHeight = 58;
-constexpr float AddHeight = 28;
-constexpr float ColumnTop = 34;
+constexpr float CanvasWidth = 5 * NodeWidth + 4 * ColumnGap + 2 * Margin;
+constexpr float HeadingTopPadding = 10;
+constexpr float HeadingMinimumHeight = 24;
+constexpr float PinOffset = 38;
+constexpr float NestedInset = 12;
 
 const EProgramPhase Phases[] = {
 	EProgramPhase::Generate, EProgramPhase::Transform, EProgramPhase::Measure, EProgramPhase::Filter, EProgramPhase::Score
@@ -45,33 +45,47 @@ const FSlateBrush* White()
 	return FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
 }
 
-struct FLink
+const FButtonStyle& CardButtonStyle()
 {
-	FVector2D Start;
-	FVector2D End;
-	bool bVertical = false;
+	static const FButtonStyle Style = []
+	{
+		FButtonStyle Result;
+		Result.SetNormal(FSlateNoResource())
+			.SetHovered(FSlateColorBrush(FLinearColor(1, 1, 1, 0.045F)))
+			.SetPressed(FSlateColorBrush(FLinearColor(1, 1, 1, 0.09F)))
+			.SetNormalPadding(FMargin(0))
+			.SetPressedPadding(FMargin(0));
+		return Result;
+	}();
+	return Style;
+}
+
+struct FGraphColumn
+{
+	TSharedPtr<SWidget> Heading;
+	TArray<TSharedRef<SWidget>> Cards;
 };
 
-class SProgramGraphSurface final : public SLeafWidget
+class SProgramGraphSurface final : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SProgramGraphSurface) {}
-		SLATE_ARGUMENT(FVector2D, Size)
-		SLATE_ARGUMENT(TArray<FLink>, Links)
+		SLATE_ARGUMENT(TArray<FGraphColumn>, Columns)
+		SLATE_DEFAULT_SLOT(FArguments, Content)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& Arguments)
 	{
-		Size = Arguments._Size;
-		Links = Arguments._Links;
-		SetVisibility(EVisibility::HitTestInvisible);
+		Columns = Arguments._Columns;
+		SetVisibility(EVisibility::SelfHitTestInvisible);
+		ChildSlot[Arguments._Content.Widget];
 	}
 
-	virtual FVector2D ComputeDesiredSize(float) const override { return Size; }
 
-	virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect& CullingRect,
-		FSlateWindowElementList& Elements, int32 Layer, const FWidgetStyle&, bool) const override
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& CullingRect,
+		FSlateWindowElementList& Elements, int32 Layer, const FWidgetStyle& Style, bool bParentEnabled) const override
 	{
+		const FVector2D Size = Geometry.GetLocalSize();
 		const FPaintGeometry Paint = Geometry.ToPaintGeometry();
 		const FVector2D VisibleMin = Geometry.AbsoluteToLocal(FVector2D(CullingRect.Left, CullingRect.Top));
 		const FVector2D VisibleMax = Geometry.AbsoluteToLocal(FVector2D(CullingRect.Right, CullingRect.Bottom));
@@ -90,14 +104,20 @@ public:
 				ESlateDrawEffect::None, Color, false, 1);
 		}
 		const FLinearColor Wire = FLinearColor::FromSRGBColor(FColor(146,149,168));
-		for (const FLink& Link : Links)
+		const auto PaintLink = [&](const FVector2D& Start, const FVector2D& End, bool bVertical)
 		{
-			const FVector2D Tangent = Link.bVertical ? FVector2D(0, 10) : FVector2D(FMath::Max(7.0, (Link.End.X - Link.Start.X) * 0.55), 0);
-			FSlateDrawElement::MakeCubicBezierSpline(Elements, Layer + 1, Paint, Link.Start, Link.Start + Tangent, Link.End - Tangent, Link.End,
+			if (FMath::Max(Start.X, End.X) + 10 < VisibleMin.X || FMath::Min(Start.X, End.X) - 10 > VisibleMax.X ||
+				FMath::Max(Start.Y, End.Y) + 10 < VisibleMin.Y || FMath::Min(Start.Y, End.Y) - 10 > VisibleMax.Y)
+			{
+				return;
+			}
+			const FVector2D Tangent = bVertical ? FVector2D(0, 10) : FVector2D(FMath::Max(7.0, (End.X - Start.X) * 0.55), 0);
+			FSlateDrawElement::MakeCubicBezierSpline(Elements, Layer + 1, Paint, Start, Start + Tangent, End - Tangent, End,
 				1.8F, ESlateDrawEffect::None, Wire);
-			for (const FVector2D Point : {Link.Start, Link.End})
+			for (const FVector2D Point : {Start, End})
 			{
 				TArray<FVector2f> Ring;
+				Ring.Reserve(13);
 				for (int32 Index = 0; Index <= 12; ++Index)
 				{
 					const double Angle = (2 * UE_PI * Index) / 12;
@@ -105,19 +125,40 @@ public:
 				}
 				FSlateDrawElement::MakeLines(Elements, Layer + 2, Paint, MoveTemp(Ring), ESlateDrawEffect::None, Wire, true, 1.5F);
 			}
+		};
+
+		// The phase columns use AutoHeight slots. Derive wire endpoints from the same
+		// current prepass sizes, so font metrics and wrapping at a new DPI cannot desynchronize the graph.
+		TOptional<FVector2D> Previous;
+		for (int32 ColumnIndex = 0; ColumnIndex < Columns.Num(); ++ColumnIndex)
+		{
+			const FGraphColumn& Column = Columns[ColumnIndex];
+			const double X = Margin + ColumnIndex * (NodeWidth + ColumnGap);
+			double Y = HeadingTopPadding + Column.Heading->GetDesiredSize().Y;
+			TOptional<FVector2D> LastBottom;
+			for (const TSharedRef<SWidget>& Card : Column.Cards)
+			{
+				const double Height = Card->GetDesiredSize().Y;
+				const double PinY = Y + FMath::Min(static_cast<double>(PinOffset), Height * 0.5);
+				if (!LastBottom && Previous)
+				{
+					PaintLink(*Previous, FVector2D(X - 4, PinY), false);
+				}
+				if (LastBottom)
+				{
+					PaintLink(*LastBottom, FVector2D(X + NodeWidth * 0.5, Y - 3), true);
+				}
+				Previous = FVector2D(X + NodeWidth + 4, PinY);
+				LastBottom = FVector2D(X + NodeWidth * 0.5, Y + Height + 3);
+				Y += Height + NodeGap;
+			}
 		}
-		return Layer + 2;
+		return SCompoundWidget::OnPaint(Args, Geometry, CullingRect, Elements, Layer + 3, Style, bParentEnabled);
 	}
 
 private:
-	FVector2D Size;
-	TArray<FLink> Links;
+	TArray<FGraphColumn> Columns;
 };
-
-void Place(const TSharedRef<SConstraintCanvas>& Canvas, const TSharedRef<SWidget>& Widget, float X, float Y, float Width, float Height)
-{
-	Canvas->AddSlot().Anchors(FAnchors(0, 0)).Alignment(FVector2D::ZeroVector).Offset(FMargin(X, Y, Width, Height))[Widget];
-}
 }
 
 TSharedRef<SWidget> SSpatialProgramEditor::MakeGraphWorkspace()
@@ -172,14 +213,9 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeGraphWorkspace()
 							SAssignNew(GraphVertical, SScrollBox).Orientation(Orient_Vertical)
 							+ SScrollBox::Slot()
 							[
-								SNew(SBox)
-								.WidthOverride_Lambda([this] { return FOptionalSize(CanvasWidth * Zoom); })
-								.HeightOverride_Lambda([this] { return FOptionalSize(GraphHeight * Zoom); })
-								[
-									SNew(SScaleBox).Stretch(EStretch::UserSpecified).UserSpecifiedScale_Lambda([this] { return Zoom; })
-									.HAlign(HAlign_Left).VAlign(VAlign_Top)
-									[SAssignNew(GraphContent, SBox)]
-								]
+								SNew(SScaleBox).Stretch(EStretch::UserSpecified).UserSpecifiedScale_Lambda([this] { return Zoom; })
+								.HAlign(HAlign_Left).VAlign(VAlign_Top)
+								[SAssignNew(GraphContent, SBox)]
 							]
 						]
 					]
@@ -200,28 +236,6 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeGraphWorkspace()
 		+ SSplitter::Slot().Value(0.24F).MinSize(125)[MakeTests()];
 }
 
-float SSpatialProgramEditor::StageHeight(int32 Index, int32 End) const
-{
-	const auto* Current = Branch();
-	if (!Current || !Current->Stages.IsValidIndex(Index))
-	{
-		return NodeHeight;
-	}
-	if (!IsGroup(Current->Stages[Index].Kind))
-	{
-		return Index == End ? NodeHeight : RuleHeight;
-	}
-	float Height = HeaderHeight + AddHeight + 18;
-	for (int32 Child = Index + 1; Child < End;)
-	{
-		const int32 ChildEnd = IsGroup(Current->Stages[Child].Kind) ? FindGroupEnd(Current->Stages, Child) : Child;
-		const int32 SafeEnd = ChildEnd == INDEX_NONE ? Child : ChildEnd;
-		Height += IsGroup(Current->Stages[Child].Kind) ? StageHeight(Child, SafeEnd) + 4 : RuleHeight + 4;
-		Child = SafeEnd + 1;
-	}
-	return Height;
-}
-
 TSharedRef<SWidget> SSpatialProgramEditor::MakeStageCard(int32 Index, int32 End, float Width, bool bNested)
 {
 	const FNexusSpatialProgramStage Entry = Branch()->Stages[Index];
@@ -230,55 +244,58 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeStageCard(int32 Index, int32 End,
 	const bool bGroup = IsGroup(Entry.Kind);
 	const TSharedRef<SVerticalBox> Content = SNew(SVerticalBox);
 	const FText Caption = bGroup ? StageName(Entry.Kind) : (Entry.Label.IsNone() ? StageName(Entry.Kind) : FText::FromName(Entry.Label));
-	Content->AddSlot().AutoHeight()
-	[
-		SNew(SBox).HeightOverride(bNested && !bGroup ? 21 : HeaderHeight)
+	const FText Description = StageDescription(Entry);
+	// Reserve extra horizontal room for glyph rounding at fractional layout scales.
+	const float TextWidth = FMath::Max(24.0F, Width - 28.0F);
+	const TSharedRef<SWidget> Header = SNew(SBorder).BorderImage(White()).BorderBackgroundColor(PhaseFill(Phase))
+		.Padding(FMargin(8, 6)).VAlign(VAlign_Center)
 		[
-			SNew(SButton).ButtonStyle(FStyle::Button()).HAlign(HAlign_Fill).ContentPadding(FMargin(6, 3))
-			.ButtonColorAndOpacity(PhaseColor(Phase))
-			.OnClicked_Lambda([this, Id] { Select(ESelection::Stage, Id); return FReply::Handled(); })
-			.ToolTipText(StageName(Entry.Kind))
-			[
-				SNew(SBorder).BorderImage(White()).BorderBackgroundColor(PhaseFill(Phase)).Padding(0)
-				[
-					SNew(STextBlock).Text(Caption).Font(FAppStyle::GetFontStyle(TEXT("SmallFont")))
-					.OverflowPolicy(ETextOverflowPolicy::Ellipsis).ColorAndOpacity(FStyle::Color(TEXT("Text")))
-				]
-			]
-		]
-	];
+			SNew(STextBlock).Text(Caption).Font_Lambda([this] { return GraphFont(true); }).WrapTextAt(TextWidth).WrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping)
+				.ColorAndOpacity(FStyle::Color(TEXT("Text")))
+		];
+	const auto SelectCard = [this, Id] { Select(ESelection::Stage, Id); return FReply::Handled(); };
+	TSharedRef<SWidget> CardBody = SNullWidget::NullWidget;
 	if (bGroup)
 	{
+		Content->AddSlot().AutoHeight()
+		[
+			SNew(SButton).ButtonStyle(&CardButtonStyle()).ContentPadding(0).HAlign(HAlign_Fill)
+				.OnClicked_Lambda(SelectCard).ToolTipText(Caption)[Header]
+		];
 		for (int32 Child = Index + 1; Child < End;)
 		{
 			const int32 ChildEnd = IsGroup(Branch()->Stages[Child].Kind) ? FindGroupEnd(Branch()->Stages, Child) : Child;
 			const int32 SafeEnd = ChildEnd == INDEX_NONE ? Child : ChildEnd;
-			const float Height = IsGroup(Branch()->Stages[Child].Kind) ? StageHeight(Child, SafeEnd) : RuleHeight;
-			Content->AddSlot().AutoHeight().Padding(3, 2)
-			[
-				SNew(SBox).HeightOverride(Height)[MakeStageCard(Child, SafeEnd, Width - 8, true)]
-			];
+			Content->AddSlot().AutoHeight().Padding(4, 3)
+			[MakeStageCard(Child, SafeEnd, FMath::Max(54.0F, Width - NestedInset), true)];
 			Child = SafeEnd + 1;
 		}
-		Content->AddSlot().AutoHeight().Padding(3, 4)
-		[SNew(SBox).HeightOverride(AddHeight)[MakeAddMenu(Text(TEXT("+ Add rule")), FOnGetContent::CreateSP(this, &SSpatialProgramEditor::MakeStageMenu, EProgramPhase::Filter, Id))]];
+		Content->AddSlot().AutoHeight().Padding(4, 4)
+		[MakeAddMenu(Text(TEXT("+ Add rule")), FOnGetContent::CreateSP(this, &SSpatialProgramEditor::MakeStageMenu, EProgramPhase::Filter, Id), FMath::Max(24.0F, Width - 32.0F))];
+		CardBody = Content;
 	}
 	else
 	{
-		Content->AddSlot().FillHeight(1)
+		Content->AddSlot().AutoHeight()[Header];
+		Content->AddSlot().AutoHeight()
 		[
-			SNew(SButton).ButtonStyle(FStyle::Button()).HAlign(HAlign_Left).VAlign(VAlign_Top).ContentPadding(FMargin(6, 5))
-			.OnClicked_Lambda([this, Id] { Select(ESelection::Stage, Id); return FReply::Handled(); })
+			SNew(SBox).MinDesiredHeight(bNested ? 27.0F : 44.0F).VAlign(VAlign_Top).Padding(FMargin(8, 7))
 			[
-				SNew(STextBlock).Text(StageDescription(Entry)).ColorAndOpacity(FStyle::Color(TEXT("Muted")))
-				.Font(FAppStyle::GetFontStyle(TEXT("SmallFont"))).AutoWrapText(true)
+				SNew(STextBlock).Text(Description).Font_Lambda([this] { return GraphFont(false); }).WrapTextAt(TextWidth).WrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping)
+					.ColorAndOpacity(FStyle::Color(TEXT("Muted")))
 			]
 		];
+		CardBody = SNew(SButton).ButtonStyle(&CardButtonStyle()).ContentPadding(0)
+			.HAlign(HAlign_Fill).VAlign(VAlign_Fill).OnClicked_Lambda(SelectCard)
+			.ToolTipText(FText::Format(Text(TEXT("{0}\n{1}\n{2}")), Caption, StageName(Entry.Kind), Description))[Content];
 	}
-	const TSharedRef<SWidget> Card = SNew(SBorder).BorderImage(White()).BorderBackgroundColor_Lambda([this, Id] { return StageOutline(Id); }).Padding(2)
+	const TSharedRef<SWidget> Card = SNew(SBox).WidthOverride(Width)
+	[
+		SNew(SBorder).BorderImage(White()).BorderBackgroundColor_Lambda([this, Id] { return StageOutline(Id); }).Padding(2)
 		[
-			SNew(SBorder).BorderImage(FStyle::Brush(TEXT("Panel"))).Padding(1)[Content]
-		];
+			SNew(SBorder).BorderImage(White()).BorderBackgroundColor(FStyle::Color(TEXT("Panel"))).Padding(0)[CardBody]
+		]
+	];
 	GraphNodes.Add(Id, Card);
 	return Card;
 }
@@ -287,19 +304,22 @@ void SSpatialProgramEditor::RebuildGraph()
 {
 	GraphNodes.Reset();
 	const TSharedRef<SConstraintCanvas> Canvas = SNew(SConstraintCanvas);
-	TArray<FLink> Links;
+	TArray<FGraphColumn> Columns;
+	Columns.Reserve(UE_ARRAY_COUNT(Phases));
 	const auto* Current = Branch();
-	float MaximumY = 360;
-	TOptional<FVector2D> Previous;
-	for (int32 Column = 0; Column < UE_ARRAY_COUNT(Phases); ++Column)
+	for (int32 ColumnIndex = 0; ColumnIndex < UE_ARRAY_COUNT(Phases); ++ColumnIndex)
 	{
-		const EProgramPhase Phase = Phases[Column];
-		const float X = Margin + Column * (NodeWidth + ColumnGap);
-		Place(Canvas, SNew(STextBlock).Text(Text(Names[Column])).ColorAndOpacity(PhaseColor(Phase)).Font(FAppStyle::GetFontStyle(TEXT("SmallFont"))),
-			X, 10, NodeWidth, 20);
-		float Y = ColumnTop;
-		bool bHasNode = false;
-		TOptional<FVector2D> LastBottom;
+		const EProgramPhase Phase = Phases[ColumnIndex];
+		const float X = Margin + ColumnIndex * (NodeWidth + ColumnGap);
+		FGraphColumn& Column = Columns.AddDefaulted_GetRef();
+		const TSharedRef<SVerticalBox> Stack = SNew(SVerticalBox);
+		const TSharedRef<SWidget> Heading = SNew(SBox).MinDesiredHeight(HeadingMinimumHeight).VAlign(VAlign_Center)
+		[
+			SNew(STextBlock).Text(Text(Names[ColumnIndex])).ColorAndOpacity(PhaseColor(Phase))
+			.Font_Lambda([this] { return GraphFont(true); }).WrapTextAt(NodeWidth - 8).WrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping)
+		];
+		Column.Heading = Heading;
+		Stack->AddSlot().AutoHeight().Padding(0, HeadingTopPadding, 0, 0)[Heading];
 		if (Current)
 		{
 			for (int32 Index = 0; Index < Current->Stages.Num();)
@@ -312,42 +332,39 @@ void SSpatialProgramEditor::RebuildGraph()
 				}
 				const int32 GroupEnd = IsGroup(Entry.Kind) ? FindGroupEnd(Current->Stages, Index) : Index;
 				const int32 End = GroupEnd == INDEX_NONE ? Index : GroupEnd;
-				const float Height = StageHeight(Index, End);
-				Place(Canvas, MakeStageCard(Index, End, NodeWidth, false), X, Y, NodeWidth, Height);
-				if (!bHasNode && Previous)
-				{
-					Links.Add({*Previous, FVector2D(X - 4, Y + HeaderHeight + 12), false});
-				}
-				if (LastBottom)
-				{
-					Links.Add({*LastBottom, FVector2D(X + NodeWidth * 0.5F, Y - 3), true});
-				}
-				Previous = FVector2D(X + NodeWidth + 4, Y + HeaderHeight + 12);
-				LastBottom = FVector2D(X + NodeWidth * 0.5F, Y + Height + 3);
-				Y += Height + NodeGap;
-				bHasNode = true;
+				const TSharedRef<SWidget> Card = MakeStageCard(Index, End, NodeWidth, false);
+				Column.Cards.Add(Card);
+				Stack->AddSlot().AutoHeight().Padding(0, 0, 0, NodeGap)[Card];
 				Index = End + 1;
 			}
 		}
-		if (!bHasNode)
+		if (Column.Cards.IsEmpty())
 		{
-			Place(Canvas, SNew(SBorder).BorderImage(FStyle::Brush(TEXT("Chrome"))).HAlign(HAlign_Center).VAlign(VAlign_Center)
-				[Hint(Text(TEXT("No stages")))], X, Y, NodeWidth, 58);
-			Y += 58 + NodeGap;
+			// Leave candidate flow visible through a phase without stages.
+			Stack->AddSlot().AutoHeight().Padding(0, 56, 0, NodeGap)
+			[
+				SNew(SBox).MinDesiredHeight(35)
+				[
+					SNew(SBorder).BorderImage(FStyle::Brush(TEXT("Chrome"))).HAlign(HAlign_Center).VAlign(VAlign_Center)
+					[SNew(STextBlock).Text(Text(TEXT("No stages"))).Font_Lambda([this] { return GraphFont(false); })
+						.ColorAndOpacity(FStyle::Color(TEXT("Muted"))).WrapTextAt(NodeWidth - 12)]
+				]
+			];
 		}
 		if (Current)
 		{
-			Place(Canvas, MakeAddMenu(Text(AddNames[Column]), FOnGetContent::CreateSP(this, &SSpatialProgramEditor::MakeStageMenu, Phase, int64(0))),
-				X, Y, NodeWidth, AddHeight);
+			Stack->AddSlot().AutoHeight().Padding(0, 0, 0, 15)
+			[MakeAddMenu(Text(AddNames[ColumnIndex]), FOnGetContent::CreateSP(this, &SSpatialProgramEditor::MakeStageMenu, Phase, int64(0)), NodeWidth - 22)];
 		}
-		MaximumY = FMath::Max(MaximumY, Y + AddHeight + 15);
+		Canvas->AddSlot().Anchors(FAnchors(0, 0)).Alignment(FVector2D::ZeroVector).Offset(FMargin(X, 0, 0, 0)).AutoSize(true)
+		[SNew(SBox).WidthOverride(NodeWidth)[Stack]];
 	}
-	GraphHeight = MaximumY;
-	GraphContent->SetContent(SNew(SBox).WidthOverride(CanvasWidth).HeightOverride(GraphHeight)
+	GraphContent->SetContent(SNew(SBox).WidthOverride(CanvasWidth).MinDesiredHeight(360)
 		[
-			SNew(SOverlay)
-			+ SOverlay::Slot()[SNew(SProgramGraphSurface).Size(FVector2D(CanvasWidth, GraphHeight)).Links(MoveTemp(Links))]
-			+ SOverlay::Slot()[Canvas]
+			SNew(SInvalidationPanel)
+			[
+				SNew(SProgramGraphSurface).Columns(MoveTemp(Columns))[Canvas]
+			]
 		]);
 }
 
@@ -402,7 +419,7 @@ bool SSpatialProgramEditor::IsStageSelected(int64 Id) const
 
 FSlateColor SSpatialProgramEditor::StageOutline(int64 Id) const
 {
-	if (Issues.ContainsByPredicate([this, Id](const FProgramIssue& Issue) { return Issue.Branch == BranchIndex && Issue.StageId == Id; }))
+	if (const TSet<int64>* Invalid = InvalidStagesByBranch.Find(BranchIndex); Invalid && Invalid->Contains(Id))
 	{
 		return FStyle::Color(TEXT("Error"));
 	}
@@ -414,15 +431,40 @@ FReply SSpatialProgramEditor::FitGraph()
 	if (GraphViewport)
 	{
 		const float Available = static_cast<float>(GraphViewport->GetCachedGeometry().GetLocalSize().X);
-		Zoom = FMath::Clamp((Available - 15) / CanvasWidth, 0.5F, 1.0F);
+		SetGraphZoom(FMath::Clamp((Available - 15) / CanvasWidth, 0.5F, 1.0F));
 	}
 	return FReply::Handled();
 }
 
 FReply SSpatialProgramEditor::ZoomGraph(float Delta)
 {
-	Zoom = FMath::Clamp(Zoom + Delta, 0.5F, 1.35F);
+	SetGraphZoom(Zoom + Delta);
 	return FReply::Handled();
+}
+
+void SSpatialProgramEditor::SetGraphZoom(float NewZoom)
+{
+	NewZoom = FMath::Clamp(NewZoom, 0.5F, 1.35F);
+	if (FMath::IsNearlyEqual(Zoom, NewZoom))
+	{
+		return;
+	}
+	Zoom = NewZoom;
+	if (GraphContent)
+	{
+		GraphContent->Invalidate(EInvalidateWidgetReason::Layout | EInvalidateWidgetReason::Prepass);
+	}
+	Invalidate(EInvalidateWidgetReason::Layout);
+}
+
+FSlateFontInfo SSpatialProgramEditor::GraphFont(bool bBold) const
+{
+	// Keep captions readable when the graph is zoomed out. Auto-height columns accommodate the extra lines.
+	static const FSlateFontInfo Regular = FAppStyle::GetFontStyle(TEXT("NormalFont"));
+	static const FSlateFontInfo Bold = FAppStyle::GetFontStyle(TEXT("NormalFontBold"));
+	FSlateFontInfo Font = bBold ? Bold : Regular;
+	Font.Size = FMath::Max(11, FMath::CeilToInt(10.0F / FMath::Max(Zoom, 0.5F)));
+	return Font;
 }
 
 FText SSpatialProgramEditor::ZoomText() const

@@ -3,6 +3,7 @@
 #include "Spatial/SpatialProgramEditorModel.h"
 #include "SpatialEditorWidgets.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/Views/SListView.h"
 
 class SBox;
 class SScrollBox;
@@ -24,12 +25,24 @@ public:
 	void Refresh();
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+#if WITH_DEV_AUTOMATION_TESTS
+	TSharedPtr<SButton> MakePaletteButtonForAutomation(ENexusSpatialProgramStageKind Kind);
+	void FlushRefreshForAutomation();
+#endif
 
 private:
 	using EKind = ENexusSpatialProgramStageKind;
 	using EInput = ENexusSpatialProgramInputKind;
 	enum class ESelection : uint8 { Stage, Input, Test, Settings };
 	struct FTestReport { bool bPassed = false; FString Detail; };
+	struct FPaletteEntry
+	{
+		EProgramPhase Phase;
+		FText Caption;
+		TOptional<EKind> Kind;
+		bool bHeading = false;
+	};
+	using FPaletteItem = TSharedPtr<FPaletteEntry>;
 
 	TSharedRef<SWidget> MakeToolbar();
 	TSharedRef<SWidget> MakeAssetHeader();
@@ -39,6 +52,9 @@ private:
 	TSharedRef<SWidget> MakeTests();
 	void RebuildStructure();
 	void RebuildPalette();
+	TSharedRef<ITableRow> MakePaletteRow(FPaletteItem Item, const TSharedRef<STableViewBase>& Owner);
+	TSharedRef<SButton> MakePaletteButton(const FPaletteEntry& Entry);
+	FReply ActivatePaletteStage(EKind Kind);
 	void RebuildGraph();
 	void RebuildInspector();
 	void RebuildTests();
@@ -46,9 +62,8 @@ private:
 
 	TSharedRef<SWidget> MakeRow(FText Name, FText Detail, TAttribute<bool> Selected, FOnClicked Action);
 	TSharedRef<SWidget> MakeStageMenu(EProgramPhase Phase, int64 ParentGroup = 0);
-	TSharedRef<SWidget> MakeAddMenu(FText Caption, FOnGetContent Content);
+	TSharedRef<SWidget> MakeAddMenu(FText Caption, FOnGetContent Content, float WrapWidth = 0.0F);
 	TSharedRef<SWidget> MakeStageCard(int32 Index, int32 End, float Width, bool bNested);
-	float StageHeight(int32 Index, int32 End) const;
 	FText StageDescription(const FNexusSpatialProgramStage& Stage) const;
 	FText InputLabel(int64 Id) const;
 	FText MetricLabel(int32 Slot) const;
@@ -56,7 +71,9 @@ private:
 	bool IsStageSelected(int64 Id) const;
 	FReply FitGraph();
 	FReply ZoomGraph(float Delta);
+	void SetGraphZoom(float NewZoom);
 	FText ZoomText() const;
+	FSlateFontInfo GraphFont(bool bBold) const;
 
 	TSharedRef<SWidget> MakeStageInspector(const FNexusSpatialProgramStage& Selected);
 	TSharedRef<SWidget> MakeInputInspector(const FNexusSpatialProgramInput& Selected);
@@ -106,7 +123,6 @@ private:
 	ESelection Selection = ESelection::Settings;
 	int64 SelectedId = 0;
 	float Zoom = 1.0F;
-	float GraphHeight = 390.0F;
 	FString PaletteFilter;
 	FName FocusField;
 	FText ActionNotice;
@@ -115,12 +131,15 @@ private:
 	bool bRebuildAll = false;
 	bool bRevealGraphSelection = false;
 	TArray<FProgramIssue> Issues;
+	TMap<int32, TSet<int64>> InvalidStagesByBranch;
 	TMap<int32, FTestReport> TestReports;
 	TMap<FName, TWeakPtr<SWidget>> InspectorFields;
 	TMap<int64, TWeakPtr<SWidget>> GraphNodes;
 	TSharedPtr<SVerticalBox> BranchList;
 	TSharedPtr<SVerticalBox> InputList;
-	TSharedPtr<SVerticalBox> PaletteList;
+	TArray<FPaletteItem> PaletteItems;
+	TArray<FPaletteItem> VisiblePaletteItems;
+	TSharedPtr<SListView<FPaletteItem>> PaletteList;
 	TSharedPtr<SBox> GraphContent;
 	TSharedPtr<SBox> GraphViewport;
 	TSharedPtr<SScrollBox> GraphHorizontal;
