@@ -4,6 +4,9 @@
 #include "AssetDefinitionRegistry.h"
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/InputChord.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "Input/Events.h"
 #include "Spatial/NexusSpatialQuery.h"
 #include "Spatial/NexusSpatialQueryProgram.h"
 #include "Spatial/SpatialProgramEditorModel.h"
@@ -282,6 +285,121 @@ bool FSpatialEditorWidgetTest::RunTest(const FString&)
 	{
 		AddError(TEXT("Deduplicate palette entry was missing."));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpatialEditorShortcutsTest, "NexusAI.Spatial.Editor.GraphShortcuts",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSpatialEditorShortcutsTest::RunTest(const FString&)
+{
+	using namespace Editor;
+	using ENode = ENexusSpatialGraphNodeKind;
+	if (!FSlateApplication::IsInitialized())
+	{
+		AddInfo(TEXT("Slate is unavailable in this automation host."));
+		return true;
+	}
+	UNexusSpatialQueryProgram* Program = NewObject<UNexusSpatialQueryProgram>(GetTransientPackage(), NAME_None, RF_Transactional);
+	Program->Branches.AddDefaulted();
+	AddInput(*Program, EInput::Point);
+	AddStage(*Program, 0, EKind::GeneratePoint);
+	AddStage(*Program, 0, EKind::MeasureDistance);
+	AddStage(*Program, 0, EKind::Score);
+	FText MigrationError;
+	if (!TestTrue(TEXT("Legacy authoring migrates"), Program->EnsureAuthoringGraph(MigrationError)))
+	{
+		return false;
+	}
+	const FGuid Generator = FindStageNode(*Program, EKind::GeneratePoint);
+	const auto FindNode = [Program](FGuid Id)
+	{
+		return Program->AuthoringGraph.Nodes.FindByPredicate([Id](const auto& Node) { return Node.Id == Id; });
+	};
+	const FIntPoint HorizontalPosition(12345, -900);
+	Program->AuthoringGraph.LayoutVersion = 0;
+	for (FNexusSpatialGraphNode& Node : Program->AuthoringGraph.Nodes)
+	{
+		if (Node.Id == Generator)
+		{
+			Node.Position = HorizontalPosition;
+		}
+	}
+	TSharedPtr<SWidget> Workspace = MakeSpatialWorkspaceForAutomation(*Program);
+	if (!TestTrue(TEXT("Spatial workspace constructs"), Workspace.IsValid()))
+	{
+		return false;
+	}
+	const auto* GeneratorNode = FindNode(Generator);
+	TestTrue(TEXT("Opening a previously authored horizontal graph upgrades its layout"), GeneratorNode &&
+		GeneratorNode->Position != HorizontalPosition && Program->AuthoringGraph.LayoutVersion == FNexusSpatialQueryGraph::CurrentLayoutVersion);
+
+	Workspace.Reset();
+	const FIntPoint ManualPosition(850, 1500);
+	for (FNexusSpatialGraphNode& Node : Program->AuthoringGraph.Nodes)
+	{
+		if (Node.Id == Generator)
+		{
+			Node.Position = ManualPosition;
+		}
+	}
+	Workspace = MakeSpatialWorkspaceForAutomation(*Program);
+	if (!TestTrue(TEXT("Current layout workspace reopens"), Workspace.IsValid()))
+	{
+		return false;
+	}
+	GeneratorNode = FindNode(Generator);
+	TestTrue(TEXT("Reopening an upgraded graph preserves manual node placement"), GeneratorNode && GeneratorNode->Position == ManualPosition);
+	Workspace->SlatePrepass(1.0F);
+	const FInputChord CommentChord(EKeys::C);
+	const FIntPoint FirstPosition(-640, 320);
+	const FIntPoint SecondPosition(-640, 640);
+	const auto CreateComment = [&](const FIntPoint& Position)
+	{
+		const int32 BeforeCount = Program->AuthoringGraph.Nodes.Num();
+		TestTrue(TEXT("C + left mouse invokes the graph's comment shortcut"), SpawnSpatialGraphShortcutForAutomation(
+			Workspace.ToSharedRef(), CommentChord, FVector2f(Position.X, Position.Y)));
+		FlushSpatialWorkspaceForAutomation(Workspace.ToSharedRef());
+		TestEqual(TEXT("Comment shortcut authors exactly one node"), Program->AuthoringGraph.Nodes.Num(), BeforeCount + 1);
+		const auto* Comment = Program->AuthoringGraph.Nodes.FindByPredicate([Position](const auto& Node)
+		{
+			return Node.Kind == ENode::Comment && Node.Position == Position;
+		});
+		TestTrue(TEXT("Comment is placed at the graph click position"), Comment != nullptr);
+		return Comment ? Comment->Id : FGuid{};
+	};
+	const FGuid FirstComment = CreateComment(FirstPosition);
+	const FGuid SecondComment = CreateComment(SecondPosition);
+	if (!FirstComment.IsValid() || !SecondComment.IsValid())
+	{
+		return false;
+	}
+	const FKeyEvent DeleteKey(EKeys::Delete, FModifierKeysState(), 0, false, 0, 0);
+	const TArray<FGuid> BothComments{FirstComment, SecondComment};
+	TestTrue(TEXT("Native graph accepts multi-node selection"), SelectSpatialGraphNodesForAutomation(Workspace.ToSharedRef(), BothComments));
+	TestTrue(TEXT("Delete shortcut is handled"), ProcessSpatialGraphShortcutForAutomation(Workspace.ToSharedRef(), DeleteKey));
+	FlushSpatialWorkspaceForAutomation(Workspace.ToSharedRef());
+	TestTrue(TEXT("Delete removes all selected comments"), !FindNode(FirstComment) && !FindNode(SecondComment));
+	if (!TestTrue(TEXT("Delete can be undone as one transaction"), GEditor && GEditor->UndoTransaction() &&
+		FindNode(FirstComment) && FindNode(SecondComment)))
+	{
+		return false;
+	}
+	RefreshSpatialWorkspaceForAutomation(Workspace.ToSharedRef());
+
+	const TArray<FGuid> CutSelection{FirstComment};
+	TestTrue(TEXT("Cut has a selected graph node"), SelectSpatialGraphNodesForAutomation(Workspace.ToSharedRef(), CutSelection));
+	const FModifierKeysState ControlDown(false, false, true, false, false, false, false, false, false);
+	const FKeyEvent CutKey(EKeys::X, ControlDown, 0, false, 0, 0);
+	FString PreviousClipboard;
+	FPlatformApplicationMisc::ClipboardPaste(PreviousClipboard);
+	const bool bCutHandled = ProcessSpatialGraphShortcutForAutomation(Workspace.ToSharedRef(), CutKey);
+	FPlatformApplicationMisc::ClipboardCopy(*PreviousClipboard);
+	TestTrue(TEXT("Ctrl + X shortcut is handled"), bCutHandled);
+	FlushSpatialWorkspaceForAutomation(Workspace.ToSharedRef());
+	TestTrue(TEXT("Cut removes only the selected comment"), !FindNode(FirstComment) && FindNode(SecondComment));
+	TestTrue(TEXT("Cut can be undone"), GEditor && GEditor->UndoTransaction() && FindNode(FirstComment));
+	TestTrue(TEXT("Comment commands preserve query validation"), ValidateProgram(*Program).IsEmpty());
 	return true;
 }
 

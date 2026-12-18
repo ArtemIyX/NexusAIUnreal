@@ -1,7 +1,9 @@
 #include "Spatial/SSpatialNativeGraph.h"
 
 #include "EdGraph/EdGraphPin.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "Framework/Commands/InputChord.h"
 #include "Framework/Commands/UICommandList.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "JsonObjectConverter.h"
@@ -26,10 +28,6 @@ const FNexusSpatialGraphLink* FindOutputLink(const FNexusSpatialQueryGraph& Grap
 	});
 }
 
-const FNexusSpatialGraphNode* FindRecord(const FNexusSpatialQueryGraph& Graph, FGuid Id)
-{
-	return Graph.Nodes.FindByPredicate([Id](const FNexusSpatialGraphNode& Node) { return Node.Id == Id; });
-}
 }
 
 void SSpatialNativeGraph::Construct(const FArguments& InArgs)
@@ -39,27 +37,35 @@ void SSpatialNativeGraph::Construct(const FArguments& InArgs)
 	Graph->Asset = InArgs._Asset;
 	Graph->Schema = UNexusSpatialEdGraphSchema::StaticClass();
 	Graph->OnAuthoringChanged = InArgs._OnGraphChanged;
+	if (UNexusSpatialQueryProgram* Asset = Graph->Asset.Get(); Asset && Asset->AuthoringGraph.LayoutVersion == 0)
+	{
+		Asset->Modify();
+		LayoutSpatialGraphVertically(Asset->AuthoringGraph);
+		Asset->MarkPackageDirty();
+	}
 	Graph->RebuildProjection();
 
-	const TSharedRef<FUICommandList> Commands = MakeShared<FUICommandList>();
+	// GraphEditor appends additional command lists through weak references.
+	CommandList = MakeShared<FUICommandList>();
 	const FGenericCommands& Generic = FGenericCommands::Get();
-	Commands->MapAction(Generic.Delete, FExecuteAction::CreateSP(this, &SSpatialNativeGraph::ExecuteDelete),
+	CommandList->MapAction(Generic.Delete, FExecuteAction::CreateSP(this, &SSpatialNativeGraph::ExecuteDelete),
 		FCanExecuteAction::CreateSP(this, &SSpatialNativeGraph::CanDelete));
-	Commands->MapAction(Generic.Copy, FExecuteAction::CreateSP(this, &SSpatialNativeGraph::Copy),
+	CommandList->MapAction(Generic.Copy, FExecuteAction::CreateSP(this, &SSpatialNativeGraph::Copy),
 		FCanExecuteAction::CreateSP(this, &SSpatialNativeGraph::CanCopy));
-	Commands->MapAction(Generic.Cut, FExecuteAction::CreateSP(this, &SSpatialNativeGraph::Cut),
+	CommandList->MapAction(Generic.Cut, FExecuteAction::CreateSP(this, &SSpatialNativeGraph::Cut),
 		FCanExecuteAction::CreateSP(this, &SSpatialNativeGraph::CanCopy));
-	Commands->MapAction(Generic.Paste, FExecuteAction::CreateSP(this, &SSpatialNativeGraph::Paste));
-	Commands->MapAction(Generic.Duplicate, FExecuteAction::CreateSP(this, &SSpatialNativeGraph::Duplicate),
+	CommandList->MapAction(Generic.Paste, FExecuteAction::CreateSP(this, &SSpatialNativeGraph::Paste));
+	CommandList->MapAction(Generic.Duplicate, FExecuteAction::CreateSP(this, &SSpatialNativeGraph::Duplicate),
 		FCanExecuteAction::CreateSP(this, &SSpatialNativeGraph::CanCopy));
 
 	SGraphEditor::FGraphEditorEvents Events;
 	Events.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP(this, &SSpatialNativeGraph::SelectionChanged);
+	Events.OnSpawnNodeByShortcutAtLocation = SGraphEditor::FOnSpawnNodeByShortcutAtLocation::CreateSP(this, &SSpatialNativeGraph::SpawnNodeByShortcut);
 	ChildSlot
 	[
 		SAssignNew(GraphEditor, SGraphEditor)
 		.GraphToEdit(Graph.Get())
-		.AdditionalCommands(Commands)
+		.AdditionalCommands(CommandList)
 		.GraphEvents(Events)
 		.IsEditable(true)
 		.AutoExpandActionMenu(true)
@@ -205,7 +211,8 @@ FReply SSpatialNativeGraph::AddBranch()
 		if (Branch)
 		{
 			Definition.Kind = ENexusSpatialGraphNodeKind::Result;
-			Graph->AddDefinition(Definition, FVector2f(Branch->NodePosX + 600.f, Branch->NodePosY));
+			constexpr float StageSpacing = 260.f;
+			Graph->AddDefinition(Definition, FVector2f(Branch->NodePosX, Branch->NodePosY + StageSpacing));
 			if (UEdGraphNode* Previous = Graph->FindNode(Tail))
 			{
 				Graph->GetSchema()->TryCreateConnection(Previous->FindPin(TEXT("FallbackOut"), EGPD_Output),
@@ -240,12 +247,31 @@ FReply SSpatialNativeGraph::AddResult()
 
 FReply SSpatialNativeGraph::AddComment()
 {
+	return AddCommentAt(NewNodePosition());
+}
+
+FReply SSpatialNativeGraph::AddCommentAt(const FVector2f& Location)
+{
 	FNexusSpatialGraphNode Definition;
 	Definition.Kind = ENexusSpatialGraphNodeKind::Comment;
 	Definition.Label = TEXT("Comment");
 	Definition.Size = FIntPoint(340, 220);
-	AddDefinition(MoveTemp(Definition));
-	return FReply::Handled();
+	if (UEdGraphNode* Node = Graph->AddDefinition(MoveTemp(Definition), Location))
+	{
+		GraphEditor->ClearSelectionSet();
+		GraphEditor->SetNodeSelection(Node, true);
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
+FReply SSpatialNativeGraph::SpawnNodeByShortcut(FInputChord Chord, const FVector2f& Location)
+{
+	if (Chord.Key == EKeys::C && !Chord.HasAnyModifierKeys() && !FSlateApplication::Get().IsDragDropping())
+	{
+		return AddCommentAt(Location);
+	}
+	return FReply::Unhandled();
 }
 
 TSet<FGuid> SSpatialNativeGraph::SelectedIds() const
@@ -332,21 +358,28 @@ FNexusSpatialQueryGraph SSpatialNativeGraph::CopySelected() const
 
 void SSpatialNativeGraph::Copy()
 {
+	CopyToClipboard();
+}
+
+bool SSpatialNativeGraph::CopyToClipboard()
+{
+	const UNexusSpatialQueryProgram* Asset = Graph->Asset.Get();
 	const FNexusSpatialQueryGraph Clipboard = CopySelected();
 	FString Json;
-	if (!Clipboard.Nodes.IsEmpty() && FJsonObjectConverter::UStructToJsonObjectString(Clipboard, Json))
+	if (!Asset || Clipboard.Nodes.IsEmpty() || !FJsonObjectConverter::UStructToJsonObjectString(Clipboard, Json))
 	{
-		if (const UNexusSpatialQueryProgram* Asset = Graph->Asset.Get())
-		{
-			FPlatformApplicationMisc::ClipboardCopy(*(FString(ClipboardPrefix) + Asset->GetPathName() + TEXT("\n") + Json));
-		}
+		return false;
 	}
+	FPlatformApplicationMisc::ClipboardCopy(*(FString(ClipboardPrefix) + Asset->GetPathName() + TEXT("\n") + Json));
+	return true;
 }
 
 void SSpatialNativeGraph::Cut()
 {
-	Copy();
-	DeleteSelected();
+	if (CopyToClipboard())
+	{
+		DeleteSelected();
+	}
 }
 
 void SSpatialNativeGraph::Paste()
@@ -456,60 +489,53 @@ FReply SSpatialNativeGraph::AutoLayout()
 	}
 	const FScopedTransaction Transaction(LOCTEXT("AutoLayout", "Auto-layout spatial graph"));
 	Asset->Modify();
-	FNexusSpatialQueryGraph& Model = Asset->AuthoringGraph;
-	TSet<FGuid> Placed;
-	auto Place = [&Model, &Placed](FGuid Id, FIntPoint Position)
-	{
-		if (FNexusSpatialGraphNode* Node = Model.Nodes.FindByPredicate([Id](const FNexusSpatialGraphNode& Item) { return Item.Id == Id; }))
-		{
-			Node->Position = Position;
-			Placed.Add(Id);
-		}
-	};
-	const FNexusSpatialGraphNode* Root = Model.Nodes.FindByPredicate([](const FNexusSpatialGraphNode& Item)
-	{
-		return Item.Kind == ENexusSpatialGraphNodeKind::Root;
-	});
-	int32 Row = 0;
-	if (Root)
-	{
-		FGuid Branch = Root->Id;
-		Place(Branch, FIntPoint(0, 0));
-		while (const FNexusSpatialGraphLink* Fallback = FindOutputLink(Model, Branch, ENexusSpatialGraphPin::FallbackOut))
-		{
-			Branch = Fallback->To;
-			if (Placed.Contains(Branch) || !FindRecord(Model, Branch))
-			{
-				break;
-			}
-			Place(Branch, FIntPoint(320, Row));
-			FGuid Stage = Branch;
-			int32 Column = 640;
-			while (const FNexusSpatialGraphLink* Link = FindOutputLink(Model, Stage, ENexusSpatialGraphPin::FlowOut))
-			{
-				Stage = Link->To;
-				if (Placed.Contains(Stage) || !FindRecord(Model, Stage))
-				{
-					break;
-				}
-				Place(Stage, FIntPoint(Column, Row));
-				Column += 320;
-			}
-			Row += 300;
-		}
-	}
-	int32 UnplacedColumn = 0;
-	for (FNexusSpatialGraphNode& Record : Model.Nodes)
-	{
-		if (!Placed.Contains(Record.Id) && Record.Kind != ENexusSpatialGraphNodeKind::Comment)
-		{
-			Record.Position = FIntPoint(UnplacedColumn * 320, Record.Kind == ENexusSpatialGraphNodeKind::Context ? -300 : Row);
-			++UnplacedColumn;
-		}
-	}
+	LayoutSpatialGraphVertically(Asset->AuthoringGraph);
 	Asset->MarkPackageDirty();
 	Graph->CopyLayoutFromAsset();
 	return FReply::Handled();
 }
+
+bool SSpatialNativeGraph::AreAllReferenceWiresVisible() const
+{
+	return Graph->bShowAllReferenceWires;
+}
+
+void SSpatialNativeGraph::SetAllReferenceWiresVisible(bool bVisible)
+{
+	if (Graph->bShowAllReferenceWires != bVisible)
+	{
+		Graph->bShowAllReferenceWires = bVisible;
+		GraphEditor->Invalidate(EInvalidateWidgetReason::Paint);
+	}
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+bool SSpatialNativeGraph::SelectNodesForAutomation(TConstArrayView<FGuid> NodeIds)
+{
+	GraphEditor->ClearSelectionSet();
+	for (const FGuid& NodeId : NodeIds)
+	{
+		if (UEdGraphNode* Node = Graph->FindNode(NodeId))
+		{
+			GraphEditor->SetNodeSelection(Node, true);
+		}
+		else
+		{
+			return false;
+		}
+	}
+	return SelectedIds().Num() == NodeIds.Num();
+}
+
+bool SSpatialNativeGraph::ProcessShortcutForAutomation(const FKeyEvent& Event)
+{
+	return CommandList->ProcessCommandBindings(Event);
+}
+
+bool SSpatialNativeGraph::SpawnShortcutForAutomation(const FInputChord& Chord, const FVector2f& Location)
+{
+	return SpawnNodeByShortcut(Chord, Location).IsEventHandled();
+}
+#endif
 }
 #undef LOCTEXT_NAMESPACE

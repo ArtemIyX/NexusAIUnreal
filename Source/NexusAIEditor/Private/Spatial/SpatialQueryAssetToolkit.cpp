@@ -196,6 +196,24 @@ UEdGraph* GetSpatialEdGraphForAutomation(const TSharedRef<SWidget>& Workspace)
 		? StaticCastSharedRef<SSpatialProgramEditor>(Workspace)->GetEdGraphForAutomation() : nullptr;
 }
 
+bool SelectSpatialGraphNodesForAutomation(const TSharedRef<SWidget>& Workspace, TConstArrayView<FGuid> NodeIds)
+{
+	return Workspace->GetType() == FName(TEXT("SSpatialProgramEditor")) &&
+		StaticCastSharedRef<SSpatialProgramEditor>(Workspace)->SelectNodesForAutomation(NodeIds);
+}
+
+bool ProcessSpatialGraphShortcutForAutomation(const TSharedRef<SWidget>& Workspace, const FKeyEvent& Event)
+{
+	return Workspace->GetType() == FName(TEXT("SSpatialProgramEditor")) &&
+		StaticCastSharedRef<SSpatialProgramEditor>(Workspace)->ProcessShortcutForAutomation(Event);
+}
+
+bool SpawnSpatialGraphShortcutForAutomation(const TSharedRef<SWidget>& Workspace, const FInputChord& Chord, const FVector2f& Location)
+{
+	return Workspace->GetType() == FName(TEXT("SSpatialProgramEditor")) &&
+		StaticCastSharedRef<SSpatialProgramEditor>(Workspace)->SpawnShortcutForAutomation(Chord, Location);
+}
+
 void RefreshSpatialWorkspaceForAutomation(const TSharedRef<SWidget>& Workspace)
 {
 	if (Workspace->GetType() == FName(TEXT("SSpatialProgramEditor")))

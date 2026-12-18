@@ -1,5 +1,6 @@
 #include "SSpatialProgramEditor.h"
 #include "SSpatialNativeGraph.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SSplitter.h"
 
 namespace Nexus::Spatial::Editor
@@ -33,7 +34,28 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeGraphWorkspace()
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(SBorder).BorderImage(FStyle::Brush(TEXT("CategoryHeader"))).Padding(FMargin(10, 7))
-			[Hint(Text(TEXT("Wire candidate stages and typed inputs. Fallback links run when the preceding branch is empty.")))]
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+				[Hint(Text(TEXT("Stages run top to bottom. Fallback runs left to right when empty. Ctrl+X cuts, Delete removes, C + click comments.")))]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)
+				[
+					SNew(SCheckBox)
+					.IsChecked_Lambda([this]
+					{
+						return NativeGraph && NativeGraph->AreAllReferenceWiresVisible() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+					.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
+					{
+						if (NativeGraph)
+						{
+							NativeGraph->SetAllReferenceWiresVisible(State == ECheckBoxState::Checked);
+						}
+					})
+					.ToolTipText(Text(TEXT("Show every typed context, scalar and measurement connection. When unchecked, references appear on interaction.")))
+					[Hint(Text(TEXT("All reference wires")))]
+				]
+			]
 		];
 	return SNew(SSplitter).Orientation(Orient_Vertical).PhysicalSplitterHandleSize(4)
 		+ SSplitter::Slot().Value(0.76F).MinSize(260)[GraphPanel]
@@ -81,6 +103,21 @@ FText SSpatialProgramEditor::ConnectedSourceLabel(ENexusSpatialGraphPin Pin) con
 UEdGraph* SSpatialProgramEditor::GetEdGraphForAutomation() const
 {
 	return NativeGraph ? NativeGraph->GetEdGraph() : nullptr;
+}
+
+bool SSpatialProgramEditor::SelectNodesForAutomation(TConstArrayView<FGuid> NodeIds)
+{
+	return NativeGraph && NativeGraph->SelectNodesForAutomation(NodeIds);
+}
+
+bool SSpatialProgramEditor::ProcessShortcutForAutomation(const FKeyEvent& Event)
+{
+	return NativeGraph && NativeGraph->ProcessShortcutForAutomation(Event);
+}
+
+bool SSpatialProgramEditor::SpawnShortcutForAutomation(const FInputChord& Chord, const FVector2f& Location)
+{
+	return NativeGraph && NativeGraph->SpawnShortcutForAutomation(Chord, Location);
 }
 #endif
 }

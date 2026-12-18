@@ -170,6 +170,7 @@ bool FSpatialGraphMigrationTest::RunTest(const FString&)
 	for (UNexusSpatialQueryProgram* RoundTrip : {Loaded, Copy})
 	{
 		TestEqual(TEXT("Graph version survives serialization"), RoundTrip->AuthoringGraph.Version, Asset->AuthoringGraph.Version);
+		TestEqual(TEXT("Graph layout version survives serialization"), RoundTrip->AuthoringGraph.LayoutVersion, Asset->AuthoringGraph.LayoutVersion);
 		TestEqual(TEXT("Graph node count survives serialization"), RoundTrip->AuthoringGraph.Nodes.Num(), Asset->AuthoringGraph.Nodes.Num());
 		TestEqual(TEXT("Graph edge count survives serialization"), RoundTrip->AuthoringGraph.Links.Num(), Asset->AuthoringGraph.Links.Num());
 		const FNexusSpatialGraphNode* Node = RoundTrip->AuthoringGraph.Nodes.FindByPredicate([MovedNode](const auto& Entry)
@@ -195,6 +196,110 @@ bool FSpatialGraphMigrationTest::RunTest(const FString&)
 			InvalidLegacy->Branches.Num() == Legacy.Num() && InvalidLegacy->Branches[0].Stages.Num() == Legacy[0].Stages.Num() &&
 			InvalidLegacy->AcquireRevision().get() == Previous.get());
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpatialGraphVerticalLayoutTest, "NexusAI.Spatial.Program.Graph.VerticalLayout",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSpatialGraphVerticalLayoutTest::RunTest(const FString&)
+{
+	using ENode = ENexusSpatialGraphNodeKind;
+	UNexusSpatialQueryProgram* Asset = MakeLegacyProgram();
+	FText Error;
+	if (!TestTrue(TEXT("Legacy query cooks and migrates"), Asset->RecookAuthoring().Status == ESpatialStatus::Ready &&
+		Asset->EnsureAuthoringGraph(Error)))
+	{
+		return false;
+	}
+	const FSpatialProgramLease Original = Asset->AcquireRevision();
+	FNexusSpatialQueryGraph& Graph = Asset->AuthoringGraph;
+	TestEqual(TEXT("Legacy migration generates the current vertical layout"), Graph.LayoutVersion, FNexusSpatialQueryGraph::CurrentLayoutVersion);
+	const FNexusSpatialGraphNode* Primary = Graph.Nodes.FindByPredicate([](const auto& Node)
+	{
+		return Node.Kind == ENode::Branch && Node.Label == TEXT("Primary");
+	});
+	const FNexusSpatialGraphNode* Fallback = Graph.Nodes.FindByPredicate([](const auto& Node)
+	{
+		return Node.Kind == ENode::Branch && Node.Label == TEXT("Fallback");
+	});
+	const FNexusSpatialGraphNode* Root = Graph.Nodes.FindByPredicate([](const auto& Node) { return Node.Kind == ENode::Root; });
+	if (!TestTrue(TEXT("Graph contains root and both ordered branches"), Root && Primary && Fallback))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Root is centered above the ordered alternatives"), Root->Position.Y < Primary->Position.Y &&
+		Primary->Position.Y == Fallback->Position.Y && Primary->Position.X < Fallback->Position.X &&
+		Root->Position.X == (Primary->Position.X + Fallback->Position.X) / 2);
+	const auto FindNode = [&Graph](FGuid Id)
+	{
+		return Graph.Nodes.FindByPredicate([Id](const auto& Node) { return Node.Id == Id; });
+	};
+	for (const FNexusSpatialGraphLink& Link : Graph.Links)
+	{
+		const auto* From = FindNode(Link.From);
+		const auto* To = FindNode(Link.To);
+		if (!TestTrue(TEXT("Every layout link retains its endpoints"), From && To))
+		{
+			return false;
+		}
+		if (Link.FromPin == EPin::FlowOut)
+		{
+			TestTrue(TEXT("Candidate flow stays in the same column and progresses downward"), From->Position.X == To->Position.X &&
+				From->Position.Y < To->Position.Y);
+		}
+		else if (Link.ToPin == EPin::PredicateIn)
+		{
+			TestTrue(TEXT("Group predicate is indented to the right of its parent"), From->Position.X > To->Position.X);
+		}
+	}
+	const auto* FirstPredicate = FindNode(StageGuid(Graph, 15));
+	const auto* SecondPredicate = FindNode(StageGuid(Graph, 16));
+	if (!TestTrue(TEXT("Ordered predicate nodes exist"), FirstPredicate && SecondPredicate))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Sibling predicates are stacked in authoring order"), FirstPredicate->Position.X == SecondPredicate->Position.X &&
+		FirstPredicate->Position.Y < SecondPredicate->Position.Y);
+	const int32 OriginalLinkCount = Graph.Links.Num();
+	FNexusSpatialGraphNode& Comment = Graph.Nodes.AddDefaulted_GetRef();
+	Comment.Id = FGuid::NewGuid();
+	Comment.Kind = ENode::Comment;
+	Comment.Position = FIntPoint(170, -720);
+	const FGuid CommentId = Comment.Id;
+	const FIntPoint CommentPosition = Comment.Position;
+
+	TMap<FGuid, FIntPoint> FirstLayout;
+	for (const FNexusSpatialGraphNode& Node : Graph.Nodes)
+	{
+		FirstLayout.Add(Node.Id, Node.Position);
+	}
+	Algo::Reverse(Graph.Nodes);
+	Algo::Reverse(Graph.Links);
+	Graph.LayoutVersion = 0;
+	LayoutSpatialGraphVertically(Graph);
+	TestEqual(TEXT("Explicit layout marks the graph with the current layout version"), Graph.LayoutVersion, FNexusSpatialQueryGraph::CurrentLayoutVersion);
+	TestEqual(TEXT("Layout preserves link count"), Graph.Links.Num(), OriginalLinkCount);
+	for (const FNexusSpatialGraphNode& Node : Graph.Nodes)
+	{
+		const FIntPoint* Previous = FirstLayout.Find(Node.Id);
+		TestTrue(TEXT("Layout is deterministic despite reordered graph storage"), Previous && *Previous == Node.Position);
+	}
+	const auto* MovedComment = FindNode(CommentId);
+	TestTrue(TEXT("Automatic layout preserves authored comment placement"), MovedComment && MovedComment->Position == CommentPosition);
+	TestTrue(TEXT("Vertical layout leaves cooked bytes identical"), Asset->RecookAuthoring().Status == ESpatialStatus::Ready &&
+		EqualBytes(Original, Asset->AcquireRevision()));
+
+	FNexusSpatialQueryGraph InvalidDraft = Graph;
+	InvalidDraft.LayoutVersion = 0;
+	FNexusSpatialGraphNode& Orphan = InvalidDraft.Nodes.AddDefaulted_GetRef();
+	Orphan.Id = FGuid::NewGuid();
+	Orphan.Kind = ENode::Stage;
+	const FGuid OrphanId = Orphan.Id;
+	InvalidDraft.Links.Add({OrphanId, EPin::FlowOut, OrphanId, EPin::FlowIn, 0});
+	LayoutSpatialGraphVertically(InvalidDraft);
+	TestTrue(TEXT("Layout preserves malformed draft nodes and cyclic links for repair"), InvalidDraft.Nodes.Num() == Graph.Nodes.Num() + 1 &&
+		InvalidDraft.Links.Num() == Graph.Links.Num() + 1 && InvalidDraft.LayoutVersion == FNexusSpatialQueryGraph::CurrentLayoutVersion);
 	return true;
 }
 

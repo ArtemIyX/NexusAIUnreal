@@ -1,11 +1,12 @@
 #pragma once
 
 #include "GraphEditor.h"
+#include "Spatial/NexusSpatialEdGraph.h"
 #include "Spatial/NexusSpatialQueryGraphCompiler.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Widgets/SCompoundWidget.h"
 
-class UNexusSpatialEdGraph;
+class FUICommandList;
 
 namespace Nexus::Spatial::Editor
 {
@@ -32,11 +33,19 @@ public:
 	FReply AddComment();
 	FReply DeleteSelected();
 	FReply AutoLayout();
+	bool AreAllReferenceWiresVisible() const;
+	void SetAllReferenceWiresVisible(bool bVisible);
+#if WITH_DEV_AUTOMATION_TESTS
+	bool SelectNodesForAutomation(TConstArrayView<FGuid> NodeIds);
+	bool ProcessShortcutForAutomation(const FKeyEvent& Event);
+	bool SpawnShortcutForAutomation(const FInputChord& Chord, const FVector2f& Location);
+#endif
 
 private:
 	void SelectionChanged(const FGraphPanelSelectionSet& Selected);
 	void ExecuteDelete();
 	void Copy();
+	bool CopyToClipboard();
 	void Cut();
 	void Paste();
 	void Duplicate();
@@ -47,8 +56,11 @@ private:
 	void PasteGraph(const FNexusSpatialQueryGraph& Clipboard);
 	FVector2f NewNodePosition() const;
 	void AddDefinition(FNexusSpatialGraphNode Definition);
+	FReply AddCommentAt(const FVector2f& Location);
+	FReply SpawnNodeByShortcut(FInputChord Chord, const FVector2f& Location);
 
 	TStrongObjectPtr<UNexusSpatialEdGraph> Graph;
+	TSharedPtr<FUICommandList> CommandList;
 	TSharedPtr<SGraphEditor> GraphEditor;
 	FOnSpatialGraphNodeSelected NodeSelected;
 };

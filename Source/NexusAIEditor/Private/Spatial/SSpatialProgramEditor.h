@@ -10,6 +10,7 @@ class SBox;
 class SScrollBox;
 class SVerticalBox;
 class UEdGraph;
+struct FInputChord;
 
 namespace Nexus::Spatial::Editor
 {
@@ -31,6 +32,9 @@ public:
 	TSharedPtr<SButton> MakePaletteButtonForAutomation(ENexusSpatialProgramStageKind Kind);
 	void FlushRefreshForAutomation();
 	UEdGraph* GetEdGraphForAutomation() const;
+	bool SelectNodesForAutomation(TConstArrayView<FGuid> NodeIds);
+	bool ProcessShortcutForAutomation(const FKeyEvent& Event);
+	bool SpawnShortcutForAutomation(const FInputChord& Chord, const FVector2f& Location);
 #endif
 
 private:

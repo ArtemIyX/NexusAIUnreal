@@ -6,6 +6,8 @@
 class SWidget;
 class SButton;
 class UEdGraph;
+struct FKeyEvent;
+struct FInputChord;
 enum class ENexusSpatialProgramStageKind : uint8;
 
 namespace Nexus::Spatial::Editor
@@ -18,5 +20,8 @@ NEXUSAIEDITOR_API TSharedPtr<SButton> MakeSpatialPaletteButtonForAutomation(cons
 NEXUSAIEDITOR_API void FlushSpatialWorkspaceForAutomation(const TSharedRef<SWidget>& Workspace);
 NEXUSAIEDITOR_API UEdGraph* GetSpatialEdGraphForAutomation(const TSharedRef<SWidget>& Workspace);
 NEXUSAIEDITOR_API void RefreshSpatialWorkspaceForAutomation(const TSharedRef<SWidget>& Workspace);
+NEXUSAIEDITOR_API bool SelectSpatialGraphNodesForAutomation(const TSharedRef<SWidget>& Workspace, TConstArrayView<FGuid> NodeIds);
+NEXUSAIEDITOR_API bool ProcessSpatialGraphShortcutForAutomation(const TSharedRef<SWidget>& Workspace, const FKeyEvent& Event);
+NEXUSAIEDITOR_API bool SpawnSpatialGraphShortcutForAutomation(const TSharedRef<SWidget>& Workspace, const FInputChord& Chord, const FVector2f& Location);
 }
 #endif

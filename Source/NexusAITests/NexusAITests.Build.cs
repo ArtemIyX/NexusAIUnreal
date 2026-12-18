@@ -36,6 +36,8 @@ public class NexusAITests : ModuleRules
             PrivateDependencyModuleNames.Add("UnrealEd");
             PrivateDependencyModuleNames.Add("AssetDefinition");
             PrivateDependencyModuleNames.Add("AssetRegistry");
+            PrivateDependencyModuleNames.Add("ApplicationCore");
+            PrivateDependencyModuleNames.Add("InputCore");
         }
         PrivateDependencyModuleNames.Add("NexusBeliefs");
         PrivateDependencyModuleNames.Add("NavigationSystem");
