@@ -25,6 +25,19 @@ namespace
 // Only a model-to-graph projection replacement invalidates every visual node.
 bool bReplacingProjection = false;
 
+// Display colors are specified in sRGB and converted to Slate's linear color space.
+FLinearColor GraphColor(uint8 Red, uint8 Green, uint8 Blue)
+{
+	return FLinearColor::FromSRGBColor(FColor(Red, Green, Blue));
+}
+
+const FLinearColor GraphBodyColor = GraphColor(28, 30, 36);
+const FLinearColor GraphTextColor = GraphColor(248, 249, 252);
+const FLinearColor GraphSecondaryTextColor = GraphColor(213, 219, 231);
+const FLinearColor GraphAccentColor = GraphColor(185, 166, 255);
+const FLinearColor GraphOutlineColor = GraphColor(70, 75, 87);
+const FLinearColor GraphErrorColor = GraphColor(255, 146, 137);
+
 FName PinName(ENexusSpatialGraphPin Pin)
 {
 	static const FName Names[] = {
@@ -310,11 +323,11 @@ public:
 		const bool bFocused = !InputPin || IsFocused(OutputPin) || IsFocused(InputPin);
 		const UEdGraphSchema* Schema = OutputPin->GetSchema();
 		Params.WireColor = Schema ? Schema->GetPinTypeColor(OutputPin->PinType) : FLinearColor::White;
-		Params.WireThickness = bReference ? 1.25f : 2.5f;
+		Params.WireThickness = bReference ? 1.5f : 2.25f;
 		Params.bUserFlag1 = bReference && !bShowAllReferenceWires && !bFocused;
 		if (bReference && !bFocused)
 		{
-			Params.WireColor.A *= 0.45f;
+			Params.WireColor.A *= 0.65f;
 		}
 		if (!HoveredPins.IsEmpty() && InputPin)
 		{
@@ -403,65 +416,71 @@ public:
 			.WidthOverride(260.0f)
 			[
 				SNew(SBorder)
-				.BorderImage(FAppStyle::GetBrush("Graph.StateNode.Body"))
+				.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
 				.BorderBackgroundColor(this, &SSpatialGraphNode::FrameColor)
 				.Padding(2.0f)
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+					SNew(SBorder)
+					.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+					.BorderBackgroundColor(GraphBodyColor)
+					.Padding(0.0f)
 					[
-						SAssignNew(TopPins, SHorizontalBox)
-					]
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SNew(SBorder)
-						.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
-						.BorderBackgroundColor(GraphNode->GetNodeTitleColor())
-						.Padding(FMargin(9.0f, 5.0f))
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 						[
-							SNew(SVerticalBox)
-							+ SVerticalBox::Slot().AutoHeight()
+							SAssignNew(TopPins, SHorizontalBox)
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(SBorder)
+							.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+							.BorderBackgroundColor(GraphNode->GetNodeTitleColor())
+							.Padding(FMargin(9.0f, 5.0f))
 							[
-								SNew(STextBlock)
-								.Text(NodeCategory(GraphNode))
-								.Font(FAppStyle::GetFontStyle("SmallFont"))
-								.ColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.85f))
-							]
-							+ SVerticalBox::Slot().AutoHeight()
-							[
-								CreateTitleWidget(Title)
-							]
-							+ SVerticalBox::Slot().AutoHeight()
-							[
-								Title
+								SNew(SVerticalBox)
+								+ SVerticalBox::Slot().AutoHeight()
+								[
+									SNew(STextBlock)
+									.Text(NodeCategory(GraphNode))
+									.Font(FAppStyle::GetFontStyle("SmallFont"))
+									.ColorAndOpacity(GraphSecondaryTextColor)
+								]
+								+ SVerticalBox::Slot().AutoHeight()
+								[
+									CreateTitleWidget(Title)
+								]
+								+ SVerticalBox::Slot().AutoHeight()
+								[
+									Title
+								]
 							]
 						]
-					]
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SNew(SBorder)
-						.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
-						.BorderBackgroundColor(FLinearColor(0.045f, 0.047f, 0.055f))
-						.Padding(FMargin(3.0f, 4.0f))
+						+ SVerticalBox::Slot().AutoHeight()
 						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().FillWidth(1.0f)
+							SNew(SBorder)
+							.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+							.BorderBackgroundColor(GraphBodyColor)
+							.Padding(FMargin(3.0f, 4.0f))
 							[
-								SAssignNew(LeftNodeBox, SVerticalBox)
-							]
-							+ SHorizontalBox::Slot().FillWidth(1.0f)
-							[
-								SAssignNew(RightNodeBox, SVerticalBox)
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot().FillWidth(1.0f)
+								[
+									SAssignNew(LeftNodeBox, SVerticalBox)
+								]
+								+ SHorizontalBox::Slot().FillWidth(1.0f)
+								[
+									SAssignNew(RightNodeBox, SVerticalBox)
+								]
 							]
 						]
-					]
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						ErrorReporting->AsWidget()
-					]
-					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-					[
-						SAssignNew(BottomPins, SHorizontalBox)
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							ErrorReporting->AsWidget()
+						]
+						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+						[
+							SAssignNew(BottomPins, SHorizontalBox)
+						]
 					]
 				]
 			]
@@ -482,6 +501,11 @@ public:
 	}
 
 protected:
+	virtual FLinearColor GetNodeTitleTextColor() const override
+	{
+		return GraphTextColor;
+	}
+
 	virtual TOptional<ETextOverflowPolicy> GetNameOverflowPolicy() const override
 	{
 		return ETextOverflowPolicy::Ellipsis;
@@ -518,7 +542,8 @@ protected:
 		const TSharedRef<SWidget> Label = SNew(STextBlock)
 			.Text_Lambda(Caption)
 			.ToolTipText_Lambda(Caption)
-			.Font(FAppStyle::GetFontStyle("SmallFont"))
+			.ColorAndOpacity(GraphTextColor)
+			.Font(FAppStyle::GetFontStyle("NormalFont"))
 			.OverflowPolicy(ETextOverflowPolicy::Ellipsis);
 
 		TSharedPtr<SVerticalBox>& Pins = Side == ESpatialPinSide::Left ? LeftNodeBox : RightNodeBox;
@@ -541,9 +566,13 @@ private:
 	{
 		if (const TSharedPtr<SGraphPanel> Panel = GetOwnerPanel(); Panel && Panel->SelectionManager.SelectedNodes.Contains(GraphNode))
 		{
-			return FLinearColor(0.68f, 0.44f, 1.0f);
+			return GraphAccentColor;
 		}
-		return FLinearColor(0.17f, 0.18f, 0.22f);
+		if (GraphNode->bHasCompilerMessage)
+		{
+			return GraphErrorColor;
+		}
+		return IsHovered() ? GraphColor(116, 121, 142) : GraphOutlineColor;
 	}
 
 	TSharedPtr<SHorizontalBox> TopPins;
@@ -587,7 +616,8 @@ UEdGraphNode* ProjectNode(UNexusSpatialEdGraph& Graph, const FNexusSpatialGraphN
 	{
 		auto* Comment = NewObject<UNexusSpatialEdGraphComment>(&Graph, NAME_None, RF_Transient);
 		Comment->NodeComment = Record.Label.ToString();
-		Comment->CommentColor = FLinearColor(0.16f, 0.10f, 0.24f);
+		Comment->CommentColor = GraphColor(71, 61, 91);
+		Comment->CommentColor.A = 0.5f;
 		Node = Comment;
 	}
 	else
@@ -976,14 +1006,14 @@ FLinearColor UNexusSpatialEdGraphNode::GetNodeTitleColor() const
 	{
 		switch (PhaseOf(Record->Stage.Kind))
 		{
-		case EProgramPhase::Generate: return FLinearColor(0.08f, 0.32f, 0.37f);
-		case EProgramPhase::Transform: return FLinearColor(0.14f, 0.25f, 0.42f);
-		case EProgramPhase::Measure: return FLinearColor(0.34f, 0.19f, 0.55f);
-		case EProgramPhase::Filter: return FLinearColor(0.47f, 0.26f, 0.08f);
-		case EProgramPhase::Score: return FLinearColor(0.10f, 0.36f, 0.25f);
+		case EProgramPhase::Generate: return GraphColor(27, 54, 57);
+		case EProgramPhase::Transform: return GraphColor(34, 47, 65);
+		case EProgramPhase::Measure: return GraphColor(48, 39, 64);
+		case EProgramPhase::Filter: return GraphColor(61, 46, 31);
+		case EProgramPhase::Score: return GraphColor(29, 55, 45);
 		}
 	}
-	return FLinearColor(0.31f, 0.19f, 0.47f);
+	return GraphColor(45, 37, 61);
 }
 
 FText UNexusSpatialEdGraphNode::GetTooltipText() const
@@ -1184,14 +1214,35 @@ void UNexusSpatialEdGraphSchema::SetNodePosition(UEdGraphNode* Node, const FVect
 FLinearColor UNexusSpatialEdGraphSchema::GetPinTypeColor(const FEdGraphPinType& PinType) const
 {
 	const FName Category = PinType.PinCategory;
-	if (Category == PinCategory(ESpatialGraphPinType::Fallback)) return FLinearColor(0.72f, 0.52f, 1.0f);
-	if (Category == PinCategory(ESpatialGraphPinType::Candidates)) return FLinearColor::White;
-	if (Category == PinCategory(ESpatialGraphPinType::Point)) return FLinearColor(0.24f, 0.80f, 0.92f);
-	if (Category == PinCategory(ESpatialGraphPinType::PointSet)) return FLinearColor(0.29f, 0.55f, 1.0f);
-	if (Category == PinCategory(ESpatialGraphPinType::Scalar)) return FLinearColor(1.0f, 0.70f, 0.24f);
-	if (Category == PinCategory(ESpatialGraphPinType::Metric)) return FLinearColor(0.90f, 0.53f, 1.0f);
-	if (Category == PinCategory(ESpatialGraphPinType::Predicate)) return FLinearColor(0.42f, 0.90f, 0.61f);
-	return FLinearColor(0.36f, 0.70f, 0.92f);
+	if (Category == PinCategory(ESpatialGraphPinType::Fallback))
+	{
+		return GraphAccentColor;
+	}
+	if (Category == PinCategory(ESpatialGraphPinType::Candidates))
+	{
+		return GraphColor(227, 230, 238);
+	}
+	if (Category == PinCategory(ESpatialGraphPinType::Point))
+	{
+		return GraphColor(104, 206, 214);
+	}
+	if (Category == PinCategory(ESpatialGraphPinType::PointSet))
+	{
+		return GraphColor(125, 168, 240);
+	}
+	if (Category == PinCategory(ESpatialGraphPinType::Scalar))
+	{
+		return GraphColor(236, 190, 120);
+	}
+	if (Category == PinCategory(ESpatialGraphPinType::Metric))
+	{
+		return GraphColor(203, 155, 241);
+	}
+	if (Category == PinCategory(ESpatialGraphPinType::Predicate))
+	{
+		return GraphColor(132, 220, 170);
+	}
+	return GraphColor(113, 195, 230);
 }
 
 void UNexusSpatialEdGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const
