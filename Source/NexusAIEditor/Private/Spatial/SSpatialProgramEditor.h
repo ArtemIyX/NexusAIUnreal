@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Spatial/SpatialProgramEditorModel.h"
+#include "Spatial/NexusSpatialQueryGraphCompiler.h"
 #include "SpatialEditorWidgets.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
@@ -8,11 +9,12 @@
 class SBox;
 class SScrollBox;
 class SVerticalBox;
-class SScaleBox;
-class SConstraintCanvas;
+class UEdGraph;
 
 namespace Nexus::Spatial::Editor
 {
+class SSpatialNativeGraph;
+
 class SSpatialProgramEditor final : public SCompoundWidget
 {
 public:
@@ -28,12 +30,13 @@ public:
 #if WITH_DEV_AUTOMATION_TESTS
 	TSharedPtr<SButton> MakePaletteButtonForAutomation(ENexusSpatialProgramStageKind Kind);
 	void FlushRefreshForAutomation();
+	UEdGraph* GetEdGraphForAutomation() const;
 #endif
 
 private:
 	using EKind = ENexusSpatialProgramStageKind;
 	using EInput = ENexusSpatialProgramInputKind;
-	enum class ESelection : uint8 { Stage, Input, Test, Settings };
+	enum class ESelection : uint8 { Stage, Input, GraphNode, Test, Settings };
 	struct FTestReport { bool bPassed = false; FString Detail; };
 	struct FPaletteEntry
 	{
@@ -41,6 +44,8 @@ private:
 		FText Caption;
 		TOptional<EKind> Kind;
 		bool bHeading = false;
+		TOptional<FNexusSpatialProgramStage> Defaults;
+		FText ToolTip;
 	};
 	using FPaletteItem = TSharedPtr<FPaletteEntry>;
 
@@ -54,31 +59,23 @@ private:
 	void RebuildPalette();
 	TSharedRef<ITableRow> MakePaletteRow(FPaletteItem Item, const TSharedRef<STableViewBase>& Owner);
 	TSharedRef<SButton> MakePaletteButton(const FPaletteEntry& Entry);
-	FReply ActivatePaletteStage(EKind Kind);
 	void RebuildGraph();
 	void RebuildInspector();
 	void RebuildTests();
 	void RebuildValidation();
 
 	TSharedRef<SWidget> MakeRow(FText Name, FText Detail, TAttribute<bool> Selected, FOnClicked Action);
-	TSharedRef<SWidget> MakeStageMenu(EProgramPhase Phase, int64 ParentGroup = 0);
 	TSharedRef<SWidget> MakeAddMenu(FText Caption, FOnGetContent Content, float WrapWidth = 0.0F);
-	TSharedRef<SWidget> MakeStageCard(int32 Index, int32 End, float Width, bool bNested);
-	FText StageDescription(const FNexusSpatialProgramStage& Stage) const;
+	FText ConnectedSourceLabel(ENexusSpatialGraphPin Pin) const;
 	FText InputLabel(int64 Id) const;
-	FText MetricLabel(int32 Slot) const;
-	FSlateColor StageOutline(int64 Id) const;
-	bool IsStageSelected(int64 Id) const;
-	FReply FitGraph();
-	FReply ZoomGraph(float Delta);
-	void SetGraphZoom(float NewZoom);
-	FText ZoomText() const;
-	FSlateFontInfo GraphFont(bool bBold) const;
+	void OnNativeNodeSelected(FGuid Id);
+	void OnNativeGraphChanged();
 
 	TSharedRef<SWidget> MakeStageInspector(const FNexusSpatialProgramStage& Selected);
 	TSharedRef<SWidget> MakeInputInspector(const FNexusSpatialProgramInput& Selected);
 	TSharedRef<SWidget> MakeTestInspector(const FNexusSpatialProgramTestCase& Selected);
 	TSharedRef<SWidget> MakeSettingsInspector();
+	TSharedRef<SWidget> MakeGraphNodeInspector(const FNexusSpatialGraphNode& Node);
 	TSharedRef<SWidget> InspectorTitle(FText Title, FText Detail);
 	TSharedRef<SWidget> InspectorField(FName Key, FText Caption, const TSharedRef<SWidget>& Control, FText Help = {});
 	template<typename ValueType>
@@ -86,24 +83,20 @@ private:
 	TSharedRef<SWidget> StagePicker(FName Key, FText Caption, TArray<FChoice> Entries,
 		TFunction<int64(const FNexusSpatialProgramStage&)> Get, TFunction<void(FNexusSpatialProgramStage&, int64)> Set, FText Help = {});
 	TSharedRef<SWidget> VectorEditor(FVector Value, TFunction<void(FVector)> Set);
-	TArray<FChoice> ContextChoices(EKind Kind, bool bParameter) const;
-	TArray<FChoice> MetricChoices() const;
 	TSharedRef<SWidget> MakeScoreCurve(const FNexusSpatialProgramStage& Stage);
 	TSharedRef<SWidget> MakeTestBinding(int32 TestIndex, const FNexusSpatialProgramTestInput& Binding);
 
 	void Select(ESelection Kind, int64 Id);
-	FReply SelectBranch(int32 Index);
+	FReply SelectGraphNode(FGuid Id);
 	FReply AddBranch();
 	FReply AddContextInput(EInput Kind);
-	FReply AddProgramStage(EKind Kind, int64 ParentGroup = 0);
 	FReply DeleteSelected();
-	FReply MoveSelected(int32 Direction);
-	FReply MoveBranch(int32 Direction);
+	FReply DeleteInputDefinition();
 	FReply AddTest();
 	FReply RunTests(bool bSelectedOnly = false);
 	FReply Validate();
 	FReply Save();
-	FReply RevealIssue(const FProgramIssue& Issue);
+	FReply RevealIssue(const FSpatialGraphIssue& Issue);
 	void Edit(FText TransactionLabel, FName Property, TFunction<bool(UNexusSpatialQueryProgram&)> Change);
 	void EditStage(FName Property, int64 StageId, TFunction<void(FNexusSpatialProgramStage&)> Change);
 	void EditTest(int32 Index, TFunction<void(FNexusSpatialProgramTestCase&)> Change);
@@ -113,37 +106,37 @@ private:
 	void UpdateValidation(bool bExplicit);
 	FText StatusText() const;
 	FSlateColor StatusColor() const;
-	const FNexusSpatialProgramBranch* Branch() const;
+	const FNexusSpatialGraphNode* GraphNode(FGuid Id) const;
+	const FNexusSpatialGraphNode* StageNode(int64 Id) const;
+	TArray<FGuid> OrderedBranches() const;
+	TArray<FNexusSpatialGraphLink> OrderedPredicates(FGuid GroupId) const;
+	FReply ReorderPredicate(FGuid GroupId, FGuid ChildId, int32 Direction);
 	const FNexusSpatialProgramStage* Stage(int64 Id) const;
 	const FNexusSpatialProgramInput* Input(int64 Id) const;
 
 	TWeakObjectPtr<UNexusSpatialQueryProgram> Asset;
 	FSimpleDelegate OnSave;
-	int32 BranchIndex = 0;
 	ESelection Selection = ESelection::Settings;
 	int64 SelectedId = 0;
-	float Zoom = 1.0F;
+	FGuid SelectedGraphId;
 	FString PaletteFilter;
 	FName FocusField;
 	FText ActionNotice;
 	bool bValidated = false;
+	bool bValidationPending = false;
 	bool bRefreshQueued = false;
 	bool bRebuildAll = false;
-	bool bRevealGraphSelection = false;
-	TArray<FProgramIssue> Issues;
-	TMap<int32, TSet<int64>> InvalidStagesByBranch;
+	bool bProjectGraph = false;
+	bool bRefreshingGraph = false;
+	TArray<FSpatialGraphIssue> Issues;
 	TMap<int32, FTestReport> TestReports;
 	TMap<FName, TWeakPtr<SWidget>> InspectorFields;
-	TMap<int64, TWeakPtr<SWidget>> GraphNodes;
 	TSharedPtr<SVerticalBox> BranchList;
 	TSharedPtr<SVerticalBox> InputList;
 	TArray<FPaletteItem> PaletteItems;
 	TArray<FPaletteItem> VisiblePaletteItems;
 	TSharedPtr<SListView<FPaletteItem>> PaletteList;
-	TSharedPtr<SBox> GraphContent;
-	TSharedPtr<SBox> GraphViewport;
-	TSharedPtr<SScrollBox> GraphHorizontal;
-	TSharedPtr<SScrollBox> GraphVertical;
+	TSharedPtr<SSpatialNativeGraph> NativeGraph;
 	TSharedPtr<SBox> InspectorContent;
 	TSharedPtr<SBox> InspectorFooter;
 	TSharedPtr<SVerticalBox> TestsContent;

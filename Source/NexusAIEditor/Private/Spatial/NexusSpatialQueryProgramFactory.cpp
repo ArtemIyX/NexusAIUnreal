@@ -28,7 +28,7 @@ uint32 UNexusSpatialQueryProgramFactory::GetMenuCategories() const
 }
 
 UObject* UNexusSpatialQueryProgramFactory::FactoryCreateNew(UClass* Class, UObject* Parent, FName Name, EObjectFlags Flags,
-	UObject*, FFeedbackContext*)
+	UObject*, FFeedbackContext* Warn)
 {
 	if (!Class || !Class->IsChildOf(SupportedClass))
 	{
@@ -62,6 +62,11 @@ UObject* UNexusSpatialQueryProgramFactory::FactoryCreateNew(UClass* Class, UObje
 	Score.Maximum = 25.0;
 	Score.bPreferLowerValues = true;
 	Branch.Stages.Add(Score);
+	FText MigrationError;
+	if (!Asset->EnsureAuthoringGraph(MigrationError) && Warn)
+	{
+		Warn->Logf(TEXT("Could not initialize the Custom Spatial Query graph: %s"), *MigrationError.ToString());
+	}
 	return Asset;
 }
 

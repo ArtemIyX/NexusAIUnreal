@@ -1,4 +1,5 @@
 #include "SSpatialProgramEditor.h"
+#include "SSpatialNativeGraph.h"
 #include "Rendering/DrawElements.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/SLeafWidget.h"
@@ -97,9 +98,9 @@ TSharedRef<SWidget> SSpatialProgramEditor::InspectorField(FName Key, FText Capti
 	return SNew(SBorder).Padding(FMargin(4, 2))
 		.BorderImage_Lambda([this, Key]
 		{
-			const bool bIssue = Issues.ContainsByPredicate([this, Key](const FProgramIssue& Issue)
+			const bool bIssue = Issues.ContainsByPredicate([this, Key](const FSpatialGraphIssue& Issue)
 			{
-				return Issue.Field == Key && ((Selection == ESelection::Stage && Issue.StageId == SelectedId) || (Selection == ESelection::Settings && Issue.StageId == 0));
+				return Issue.Field == Key && ((Issue.NodeId.IsValid() && Issue.NodeId == SelectedGraphId) || (!Issue.NodeId.IsValid() && Selection == ESelection::Settings));
 			});
 			return FStyle::Brush(bIssue ? TEXT("ValidationField") : TEXT("Panel"));
 		})
@@ -146,43 +147,10 @@ TSharedRef<SWidget> SSpatialProgramEditor::StagePicker(FName Key, FText Caption,
 	return InspectorField(Key, MoveTemp(Caption), Picker, MoveTemp(Help));
 }
 
-TArray<FChoice> SSpatialProgramEditor::ContextChoices(EKind Kind, bool bParameter) const
+FText SSpatialProgramEditor::InputLabel(int64 Id) const
 {
-	TArray<FChoice> Result;
-	if (bParameter || Kind == EKind::MeasureCustom)
-	{
-		Result.Add({0, Text(TEXT("None"))});
-	}
-	if (!Asset.IsValid())
-	{
-		return Result;
-	}
-	for (const auto& Entry : Asset->Inputs)
-	{
-		const bool bCompatible = bParameter ? Entry.Kind == EInput::Scalar :
-			Kind == EKind::GeneratePointSet ? Entry.Kind == EInput::PointSet :
-			PhaseOf(Kind) == EProgramPhase::Generate ? Entry.Kind == EInput::Point :
-			Entry.Kind == EInput::Point || Entry.Kind == EInput::PointSet;
-		Result.Add({Entry.Id, Text(FString::Printf(TEXT("%s · %s"), *Entry.Label.ToString(), *InputKindName(Entry.Kind).ToString())),
-			bCompatible ? FText::GetEmpty() : Text(TEXT("This input type is incompatible."))});
-	}
-	return Result;
-}
-
-TArray<FChoice> SSpatialProgramEditor::MetricChoices() const
-{
-	TArray<FChoice> Result;
-	if (const auto* Current = Branch())
-	{
-		for (const auto& Entry : Current->Stages)
-		{
-			if (PhaseOf(Entry.Kind) == EProgramPhase::Measure)
-			{
-				Result.Add({Entry.MetricSlot, Text(FString::Printf(TEXT("%s · M%d"), *Entry.Label.ToString(), Entry.MetricSlot))});
-			}
-		}
-	}
-	return Result;
+	const auto* Entry = Input(Id);
+	return Entry ? FText::FromName(Entry->Label) : Text(FString::Printf(TEXT("Missing input %lld"), Id));
 }
 
 TSharedRef<SWidget> SSpatialProgramEditor::VectorEditor(FVector Value, TFunction<void(FVector)> Set)
@@ -282,9 +250,8 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeStageInspector(const FNexusSpatia
 	{
 		Fields->AddSlot().AutoHeight()
 		[
-			StagePicker(TEXT("InputId"), Text(TEXT("Context input")), ContextChoices(Kind, false),
-				[](const auto& S) { return S.InputId; }, [](auto& S, int64 V) { S.InputId = V; },
-				Text(TEXT("Select a typed input supplied by the query caller.")))
+			InspectorField(TEXT("InputId"), Text(TEXT("Context input")), Hint(ConnectedSourceLabel(ENexusSpatialGraphPin::ContextIn)),
+				Text(TEXT("Connect a typed context node to this stage's context pin.")))
 		];
 	}
 	if (Kind == EKind::GenerateRing || Kind == EKind::GenerateGrid)
@@ -309,8 +276,15 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeStageInspector(const FNexusSpatia
 	}
 	if (Phase == EProgramPhase::Measure)
 	{
-		Fields->AddSlot().AutoHeight()[StageNumber(TEXT("MetricSlot"), Text(TEXT("Metric slot")), &FNexusSpatialProgramStage::MetricSlot,
-			Text(TEXT("Filters and scores can reuse this measurement.")))];
+		const TSharedRef<SWidget> SlotControl = Entry.MetricSlot < 0
+			? StaticCastSharedRef<SWidget>(Hint(Text(TEXT("Automatic"))))
+			: StaticCastSharedRef<SWidget>(Button(Text(FString::Printf(TEXT("Slot %d · Use automatic"), Entry.MetricSlot)), FOnClicked::CreateLambda([this, Id]
+			{
+				EditStage(TEXT("MetricSlot"), Id, [](auto& S) { S.MetricSlot = -1; });
+				return FReply::Handled();
+			})));
+		Fields->AddSlot().AutoHeight()[InspectorField(TEXT("MetricSlot"), Text(TEXT("Metric output")), SlotControl,
+			Text(TEXT("Connect the metric output to filters and scores. Automatic allocation avoids duplicate slots.")))];
 		if (Kind == EKind::MeasureDistance || Kind == EKind::MeasurePathDistance || Kind == EKind::MeasureVisibility)
 		{
 			Fields->AddSlot().AutoHeight()[StagePicker(TEXT("Reduction"), Text(TEXT("Context reduction")),
@@ -326,8 +300,8 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeStageInspector(const FNexusSpatia
 	}
 	if (Kind == EKind::FilterRange || Kind == EKind::Score)
 	{
-		Fields->AddSlot().AutoHeight()[StagePicker(TEXT("MetricSlot"), Text(TEXT("Measurement")), MetricChoices(),
-			[](const auto& S) { return static_cast<int64>(S.MetricSlot); }, [](auto& S, int64 V) { S.MetricSlot = static_cast<int32>(V); })];
+		Fields->AddSlot().AutoHeight()[InspectorField(TEXT("MetricSlot"), Text(TEXT("Measurement")), Hint(ConnectedSourceLabel(ENexusSpatialGraphPin::MetricIn)),
+			Text(TEXT("Connect a metric output from a measurement node.")))];
 		Fields->AddSlot().AutoHeight()
 		[TwoFields(StageNumber(TEXT("Minimum"), Text(TEXT("Minimum")), &FNexusSpatialProgramStage::Minimum),
 			StageNumber(TEXT("Maximum"), Text(TEXT("Maximum")), &FNexusSpatialProgramStage::Maximum))];
@@ -336,9 +310,8 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeStageInspector(const FNexusSpatia
 	{
 		Fields->AddSlot().AutoHeight()
 		[
-			StagePicker(TEXT("ParameterInputId"), Text(TEXT("Scalar parameter")), ContextChoices(Kind, true),
-				[](const auto& S) { return S.ParameterInputId; }, [](auto& S, int64 V) { S.ParameterInputId = V; },
-				Kind == EKind::MeasureCustom ? Text(TEXT("Optional scalar offsets the extension argument.")) : Text(TEXT("Optional scalar offsets the minimum.")))
+			InspectorField(TEXT("ParameterInputId"), Text(TEXT("Scalar parameter")), Hint(ConnectedSourceLabel(ENexusSpatialGraphPin::ScalarIn)),
+				Kind == EKind::MeasureCustom ? Text(TEXT("An optional scalar connection offsets the extension argument.")) : Text(TEXT("An optional scalar connection offsets the minimum.")))
 		];
 	}
 	if (IsGroup(Kind))
@@ -353,7 +326,31 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeStageInspector(const FNexusSpatia
 		Fields->AddSlot().AutoHeight().Padding(4, 5)[Hint(Text(Kind == EKind::BeginAll ? TEXT("Every child rule must pass.") :
 			Kind == EKind::BeginAny ? TEXT("At least one child rule must pass.") : TEXT("Invert exactly one child rule.")))];
 		Fields->AddSlot().AutoHeight().Padding(4, 6)
-		[MakeAddMenu(Text(TEXT("+ Add child rule")), FOnGetContent::CreateSP(this, &SSpatialProgramEditor::MakeStageMenu, EProgramPhase::Filter, Id))];
+		[Hint(Text(TEXT("Connect child predicates to the group input. Reorder children here to control short-circuit evaluation.")))];
+		const FGuid GroupId = SelectedGraphId;
+		const TArray<FNexusSpatialGraphLink> Children = OrderedPredicates(GroupId);
+		for (int32 Index = 0; Index < Children.Num(); ++Index)
+		{
+			const FGuid ChildId = Children[Index].From;
+			const FNexusSpatialGraphNode* Child = GraphNode(ChildId);
+			const FText Caption = Child ? (Child->Stage.Label.IsNone() ? StageName(Child->Stage.Kind) : FText::FromName(Child->Stage.Label)) : Text(TEXT("Missing predicate"));
+			Fields->AddSlot().AutoHeight().Padding(4, 2)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1)
+				[Button(Caption, FOnClicked::CreateSP(this, &SSpatialProgramEditor::SelectGraphNode, ChildId))]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(3, 0)
+				[
+					SNew(SBox).IsEnabled(Index > 0)
+					[Button(Text(TEXT("↑")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::ReorderPredicate, GroupId, ChildId, -1))]
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(SBox).IsEnabled(Index + 1 < Children.Num())
+					[Button(Text(TEXT("↓")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::ReorderPredicate, GroupId, ChildId, 1))]
+				]
+			];
+		}
 	}
 	if (Kind == EKind::EndGroup)
 	{
@@ -377,7 +374,38 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeInputInspector(const FNexusSpatia
 			{
 				if (auto* Current = Query.Inputs.FindByPredicate([Id](const auto& Candidate) { return Candidate.Id == Id; }))
 				{
+					const EInput PreviousKind = Current->Kind;
 					Apply(*Current);
+					TSet<FGuid> ContextNodes;
+					for (auto& Node : Query.AuthoringGraph.Nodes)
+					{
+						if (Node.Kind == ENexusSpatialGraphNodeKind::Context && Node.InputId == Id)
+						{
+							Node.Label = Current->Label;
+							ContextNodes.Add(Node.Id);
+						}
+					}
+					if (Current->Kind != PreviousKind)
+					{
+						TArray<FNexusSpatialGraphLink> Recheck;
+						Query.AuthoringGraph.Links.RemoveAll([&ContextNodes, &Recheck](const auto& Link)
+						{
+							if (ContextNodes.Contains(Link.From))
+							{
+								Recheck.Add(Link);
+								return true;
+							}
+							return false;
+						});
+						for (const auto& Link : Recheck)
+						{
+							FText Reason;
+							if (CanConnectSpatialGraphPins(Query, Link, Reason))
+							{
+								Query.AuthoringGraph.Links.Add(Link);
+							}
+						}
+					}
 					return true;
 				}
 				return false;
@@ -407,9 +435,11 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeInputInspector(const FNexusSpatia
 					[this, Id] { const auto* Current = Input(Id); return Current ? static_cast<int64>(Current->Kind) : 0; },
 					ChoiceList({{0, TEXT("Point")}, {1, TEXT("Point set")}, {2, TEXT("Scalar")}}),
 					[Change](int64 Value) { Change([Value](auto& Target) { Target.Kind = static_cast<EInput>(Value); }); }),
-					Text(TEXT("Supplied by the caller when a cooked query runs.")))
+					Text(TEXT("Supplied by the caller. Changing the type disconnects incompatible graph links.")))
 			])
-		];
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6)
+		[Button(Text(TEXT("Show / Add Context Node")), FOnClicked::CreateLambda([this, Id] { return NativeGraph->AddContext(Id); }))];
 }
 
 TSharedRef<SWidget> SSpatialProgramEditor::MakeTestBinding(int32 TestIndex, const FNexusSpatialProgramTestInput& Binding)
@@ -586,35 +616,46 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeSettingsInspector()
 			+ SVerticalBox::Slot().AutoHeight()[Setting(TEXT("RayLimit"), Text(TEXT("Ray limit")), &UNexusSpatialQueryProgram::RayLimit)]
 			+ SVerticalBox::Slot().AutoHeight()[Setting(TEXT("SearchNodeLimit"), Text(TEXT("Search node limit")), &UNexusSpatialQueryProgram::SearchNodeLimit)])
 	];
-	if (const FNexusSpatialProgramBranch* Current = Branch())
+	return Form;
+}
+
+TSharedRef<SWidget> SSpatialProgramEditor::MakeGraphNodeInspector(const FNexusSpatialGraphNode& Node)
+{
+	const FGuid Id = Node.Id;
+	const bool bBranch = Node.Kind == ENexusSpatialGraphNodeKind::Branch;
+	const bool bComment = Node.Kind == ENexusSpatialGraphNodeKind::Comment;
+	const bool bResult = Node.Kind == ENexusSpatialGraphNodeKind::Result;
+	const FText Caption = Text(bBranch ? TEXT("Branch") : bComment ? TEXT("Comment") : bResult ? TEXT("Result") : TEXT("Context"));
+	const FText Help = Text(bBranch ? TEXT("Connect its fallback output to the next branch. The first branch yielding candidates succeeds.")
+		: bResult ? TEXT("Candidates reaching this result are returned using query result limits.")
+		: bComment ? TEXT("Document a portion of the query graph.") : TEXT("This context node references a missing input. Delete it and create a typed input."));
+	const TSharedRef<SVerticalBox> Form = SNew(SVerticalBox);
+	Form->AddSlot().AutoHeight()[InspectorTitle(Caption, Help)];
+	if (Node.Kind == ENexusSpatialGraphNodeKind::Context)
 	{
-		const int32 Index = BranchIndex;
-		Form->AddSlot().AutoHeight()
-		[
-			Section(Text(TEXT("Selected branch")), SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[Field(Text(TEXT("Branch label")), Name([this] { return Branch() ? FText::FromName(Branch()->Label) : FText::GetEmpty(); },
-				[this, Index](FText Value)
+		Form->AddSlot().AutoHeight()[InspectorField(TEXT("InputId"), Text(TEXT("Context input")), Hint(InputLabel(Node.InputId)))];
+	}
+	if (bBranch || bComment)
+	{
+		Form->AddSlot().AutoHeight()[InspectorField(TEXT("Label"), Text(TEXT("Label")), Name(
+			[this, Id] { const auto* Current = GraphNode(Id); return Current ? FText::FromName(Current->Label) : FText::GetEmpty(); },
+			[this, Id](FText Value)
+			{
+				const FName NewName(*Value.ToString().TrimStartAndEnd());
+				if (const auto* Current = GraphNode(Id); Current && Current->Label != NewName)
 				{
-					const FName NewName(*Value.ToString().TrimStartAndEnd());
-					if (Branch() && Index == BranchIndex && Branch()->Label != NewName)
-					{
-						Edit(Text(TEXT("Rename branch")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, Branches), [Index, NewName](auto& Query)
+					Edit(Text(TEXT("Rename graph node")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, AuthoringGraph),
+						[Id, NewName](auto& Query)
 						{
-							if (!Query.Branches.IsValidIndex(Index))
+							if (auto* Entry = Query.AuthoringGraph.Nodes.FindByPredicate([Id](const auto& Candidate) { return Candidate.Id == Id; }))
 							{
-								return false;
+								Entry->Label = NewName;
+								return true;
 							}
-							Query.Branches[Index].Label = NewName;
-							return true;
+							return false;
 						});
-					}
-				}, Text(TEXT("Branch label"))), Text(TEXT("Branches run in order; an empty branch triggers the next.")))]
-			+ SVerticalBox::Slot().AutoHeight().Padding(4)
-			[
-				TwoFields(Button(Text(TEXT("Move earlier")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::MoveBranch, -1)),
-					Button(Text(TEXT("Move later")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::MoveBranch, 1)))
-			])
-		];
+				}
+			}, Caption))];
 	}
 	return Form;
 }
@@ -630,18 +671,28 @@ void SSpatialProgramEditor::RebuildInspector()
 		if (const auto* Selected = Stage(SelectedId))
 		{
 			Content = MakeStageInspector(*Selected);
-			Footer = SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth()[Button(Text(TEXT("Delete Stage")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::DeleteSelected), false, true)]
-				+ SHorizontalBox::Slot().FillWidth(1)
-				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)[Button(Text(TEXT("↑")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::MoveSelected, -1))]
-				+ SHorizontalBox::Slot().AutoWidth()[Button(Text(TEXT("↓")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::MoveSelected, 1))];
+			Footer = Button(Text(TEXT("Delete Stage")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::DeleteSelected), false, true);
 		}
 		break;
 	case ESelection::Input:
 		if (const auto* Selected = Input(SelectedId))
 		{
 			Content = MakeInputInspector(*Selected);
-			Footer = Button(Text(TEXT("Delete Input")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::DeleteSelected), false, true);
+			Footer = SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 5)
+				[
+					SNew(SBox).Visibility(SelectedGraphId.IsValid() ? EVisibility::Visible : EVisibility::Collapsed)
+					[Button(Text(TEXT("Remove Context Node")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::DeleteSelected), false, true)]
+				]
+				+ SVerticalBox::Slot().AutoHeight()
+				[Button(Text(TEXT("Delete Input Definition")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::DeleteInputDefinition), false, true)];
+		}
+		break;
+	case ESelection::GraphNode:
+		if (const auto* Node = GraphNode(SelectedGraphId))
+		{
+			Content = MakeGraphNodeInspector(*Node);
+			Footer = Button(Text(TEXT("Delete Node")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::DeleteSelected), false, true);
 		}
 		break;
 	case ESelection::Test:
@@ -656,10 +707,6 @@ void SSpatialProgramEditor::RebuildInspector()
 		break;
 	case ESelection::Settings:
 		Content = MakeSettingsInspector();
-		if (Branch())
-		{
-			Footer = Button(Text(TEXT("Delete Branch")), FOnClicked::CreateSP(this, &SSpatialProgramEditor::DeleteSelected), false, true);
-		}
 		break;
 	}
 	InspectorContent->SetContent(Content);

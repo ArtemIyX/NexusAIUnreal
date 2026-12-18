@@ -190,6 +190,20 @@ TSharedPtr<SButton> MakeSpatialPaletteButtonForAutomation(const TSharedRef<SWidg
 	return StaticCastSharedRef<SSpatialProgramEditor>(Workspace)->MakePaletteButtonForAutomation(Kind);
 }
 
+UEdGraph* GetSpatialEdGraphForAutomation(const TSharedRef<SWidget>& Workspace)
+{
+	return Workspace->GetType() == FName(TEXT("SSpatialProgramEditor"))
+		? StaticCastSharedRef<SSpatialProgramEditor>(Workspace)->GetEdGraphForAutomation() : nullptr;
+}
+
+void RefreshSpatialWorkspaceForAutomation(const TSharedRef<SWidget>& Workspace)
+{
+	if (Workspace->GetType() == FName(TEXT("SSpatialProgramEditor")))
+	{
+		StaticCastSharedRef<SSpatialProgramEditor>(Workspace)->Refresh();
+	}
+}
+
 void FlushSpatialWorkspaceForAutomation(const TSharedRef<SWidget>& Workspace)
 {
 	if (Workspace->GetType() == FName(TEXT("SSpatialProgramEditor")))

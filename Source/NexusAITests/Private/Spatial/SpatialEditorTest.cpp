@@ -14,7 +14,10 @@
 #include "HAL/PlatformTime.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Layout/Children.h"
-#include "Layout/ArrangedChildren.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphPin.h"
+#include "EdGraph/EdGraphSchema.h"
 
 namespace Nexus::Spatial::Tests
 {
@@ -69,67 +72,25 @@ int32 CountWidgets(const TSharedRef<SWidget>& Root, const FString& TypePrefix)
 	return Count;
 }
 
-bool TextFitsLayout(const TSharedRef<SWidget>& Widget, const FGeometry& Geometry)
+UEdGraphPin* FindNativePin(UEdGraph& Graph, FGuid NodeId, FName PinName)
 {
-	if (Widget->GetType() == FName(TEXT("STextBlock")))
+	for (UEdGraphNode* Node : Graph.Nodes)
 	{
-		const FVector2D Desired = Widget->GetDesiredSize();
-		const FVector2D Actual = Geometry.GetLocalSize();
-		if (Desired.Y > Actual.Y + 1.0F || Desired.X > Actual.X + 1.0F)
+		if (Node && Node->NodeGuid == NodeId)
 		{
-			UE_LOG(LogTemp, Display, TEXT("Graph label '%s' desired %s, allotted %s"), *StaticCastSharedRef<STextBlock>(Widget)->GetText().ToString(), *Desired.ToString(), *Actual.ToString());
-			return false;
+			return Node->FindPin(PinName);
 		}
 	}
-	FArrangedChildren Children(EVisibility::All);
-	Widget->ArrangeChildren(Geometry, Children);
-	for (int32 Index = 0; Index < Children.Num(); ++Index)
-	{
-		const FArrangedWidget& Child = Children[Index];
-		if (!TextFitsLayout(Child.Widget, Child.Geometry))
-		{
-			return false;
-		}
-	}
-	return true;
+	return nullptr;
 }
 
-bool CanvasFitsChildren(const TSharedRef<SWidget>& Root, float LayoutScale = 1.0F)
+FGuid FindStageNode(const UNexusSpatialQueryProgram& Program, EKind Kind)
 {
-	const TSharedPtr<SWidget> Canvas = FindWidget(Root, TEXT("SConstraintCanvas"));
-	if (!Canvas)
+	const FNexusSpatialGraphNode* Node = Program.AuthoringGraph.Nodes.FindByPredicate([Kind](const auto& Entry)
 	{
-		return false;
-	}
-	Canvas->SlatePrepass(LayoutScale);
-	FArrangedChildren Arranged(EVisibility::All);
-	Canvas->ArrangeChildren(FGeometry::MakeRoot(Canvas->GetDesiredSize(), FSlateLayoutTransform(LayoutScale)), Arranged);
-	for (int32 Index = 0; Index < Arranged.Num(); ++Index)
-	{
-		const FArrangedWidget& Child = Arranged[Index];
-		if (Child.Geometry.GetLocalSize().Y + 1.0F < Child.Widget->GetDesiredSize().Y || !TextFitsLayout(Child.Widget, Child.Geometry))
-		{
-			return false;
-		}
-	}
-	return Arranged.Num() > 0;
-}
-
-bool GraphFontsReadable(const TSharedRef<SWidget>& Root, float Zoom)
-{
-	if (Root->GetType() == FName(TEXT("STextBlock")))
-	{
-		return StaticCastSharedRef<STextBlock>(Root)->GetFont().Size * Zoom >= 9.9F;
-	}
-	FChildren* Children = Root->GetAllChildren();
-	for (int32 Index = 0; Index < Children->Num(); ++Index)
-	{
-		if (!GraphFontsReadable(Children->GetChildAt(Index), Zoom))
-		{
-			return false;
-		}
-	}
-	return true;
+		return Entry.Kind == ENexusSpatialGraphNodeKind::Stage && Entry.Stage.Kind == Kind;
+	});
+	return Node ? Node->Id : FGuid{};
 }
 
 TSharedPtr<SButton> FindButton(const TSharedRef<SWidget>& Root, const FString& Caption)
@@ -253,39 +214,15 @@ bool FSpatialEditorWidgetTest::RunTest(const FString&)
 		HasText(Standard.ToSharedRef(), TEXT("Scoring weights")) && HasText(Standard.ToSharedRef(), TEXT("Execution budgets")));
 	TestTrue(TEXT("Custom editor includes graph palette and saved test panel"),
 		HasText(Graph.ToSharedRef(), TEXT("Stage palette")) && HasText(Graph.ToSharedRef(), TEXT("Saved test cases")));
-	TestTrue(TEXT("Canvas slots fit long node captions, nested groups and native add controls"), CanvasFitsChildren(Graph.ToSharedRef()));
-	TestTrue(TEXT("Graph labels fit at reduced zoom"), CanvasFitsChildren(Graph.ToSharedRef(), 0.8F));
-	TestTrue(TEXT("Graph labels fit at elevated DPI"), CanvasFitsChildren(Graph.ToSharedRef(), 1.25F));
+	TestTrue(TEXT("Custom workspace uses native GraphEditor"), FindWidget(Graph.ToSharedRef(), TEXT("SGraphEditor")).IsValid());
 	TestTrue(TEXT("Stage palette is virtualized"), FindWidget(Graph.ToSharedRef(), TEXT("SListView")).IsValid());
-	const TSharedPtr<SButton> ZoomOut = FindButton(Graph.ToSharedRef(), TEXT("−"));
-	const TSharedPtr<SWidget> ZoomBar = ZoomOut ? ZoomOut->GetParentWidget() : nullptr;
-	const TSharedPtr<SButton> ZoomIn = ZoomBar ? FindButton(ZoomBar.ToSharedRef(), TEXT("+")) : nullptr;
-	if (TestTrue(TEXT("Graph provides zoom controls"), ZoomOut.IsValid() && ZoomIn.IsValid()))
+	TestTrue(TEXT("Opening the workspace migrates the persisted graph"), Program->AuthoringGraph.Version == FNexusSpatialQueryGraph::CurrentVersion);
+	UEdGraph* Native = GetSpatialEdGraphForAutomation(Graph.ToSharedRef());
+	if (!TestTrue(TEXT("Native graph projects the authored nodes"), Native && Native->Nodes.Num() == Program->AuthoringGraph.Nodes.Num()))
 	{
-		for (int32 Step = 0; Step < 5; ++Step)
-		{
-			ZoomOut->SimulateClick();
-		}
-		Graph->SlatePrepass(1.0F);
-		TestTrue(TEXT("All text fits at the 50 percent zoom limit"), CanvasFitsChildren(Graph.ToSharedRef(), 0.5F));
-		if (const auto Canvas = FindWidget(Graph.ToSharedRef(), TEXT("SConstraintCanvas")))
-		{
-			TestTrue(TEXT("Graph text remains at least ten logical font units at minimum zoom"), GraphFontsReadable(Canvas.ToSharedRef(), 0.5F));
-		}
-		TestTrue(TEXT("Minimum zoom fits at 125 percent DPI"), CanvasFitsChildren(Graph.ToSharedRef(), 0.625F));
-		for (int32 Step = 1; Step <= 9; ++Step)
-		{
-			ZoomIn->SimulateClick();
-			const float Zoom = FMath::Min(0.5F + 0.1F * Step, 1.35F);
-			Graph->SlatePrepass(1.0F);
-			TestTrue(FString::Printf(TEXT("All text fits at %.0f percent zoom"), Zoom * 100), CanvasFitsChildren(Graph.ToSharedRef(), Zoom));
-			if (const auto Canvas = FindWidget(Graph.ToSharedRef(), TEXT("SConstraintCanvas")))
-			{
-				TestTrue(FString::Printf(TEXT("Readable text size at %.0f percent zoom"), Zoom * 100), GraphFontsReadable(Canvas.ToSharedRef(), Zoom));
-			}
-		}
-		TestTrue(TEXT("Maximum zoom fits at 125 percent DPI"), CanvasFitsChildren(Graph.ToSharedRef(), 1.35F * 1.25F));
+		return false;
 	}
+	TestTrue(TEXT("Migrated program is valid"), ValidateProgram(*Program).IsEmpty());
 	if (const TSharedPtr<SButton> Firing = FindButton(Standard.ToSharedRef(), TEXT("Find Firing Position")))
 	{
 		Firing->SimulateClick();
@@ -300,13 +237,46 @@ bool FSpatialEditorWidgetTest::RunTest(const FString&)
 	if (const TSharedPtr<SButton> Add = MakeSpatialPaletteButtonForAutomation(Graph.ToSharedRef(), EKind::Deduplicate))
 	{
 		Add->SimulateClick();
-		TestTrue(TEXT("Native graph palette adds the stage"),
-			Program->Branches[0].Stages.ContainsByPredicate([](const auto& Entry) { return Entry.Kind == EKind::Deduplicate; }));
-		TestTrue(TEXT("Edited graph remains cookable"), ValidateProgram(*Program).IsEmpty());
+		FlushSpatialWorkspaceForAutomation(Graph.ToSharedRef());
+		const FGuid Added = FindStageNode(*Program, EKind::Deduplicate);
+		if (!TestTrue(TEXT("Native graph palette adds a persisted node"), Added.IsValid()))
+		{
+			return false;
+		}
+		TestFalse(TEXT("An unconnected stage is diagnosed"), ValidateProgram(*Program).IsEmpty());
 		TestTrue(TEXT("Graph stage addition is undoable"), GEditor && GEditor->UndoTransaction() &&
-			!Program->Branches[0].Stages.ContainsByPredicate([](const auto& Entry) { return Entry.Kind == EKind::Deduplicate; }));
+			!FindStageNode(*Program, EKind::Deduplicate).IsValid());
 		TestTrue(TEXT("Graph stage addition is redoable"), GEditor && GEditor->RedoTransaction() &&
-			Program->Branches[0].Stages.ContainsByPredicate([](const auto& Entry) { return Entry.Kind == EKind::Deduplicate; }));
+			FindStageNode(*Program, EKind::Deduplicate) == Added);
+		RefreshSpatialWorkspaceForAutomation(Graph.ToSharedRef());
+		Native = GetSpatialEdGraphForAutomation(Graph.ToSharedRef());
+		if (!TestNotNull(TEXT("Native graph after undo and redo"), Native))
+		{
+			return false;
+		}
+		const FGuid Generator = FindStageNode(*Program, EKind::GeneratePoint);
+		const FGuid Measurement = FindStageNode(*Program, EKind::MeasureDistance);
+		const UEdGraphSchema* Schema = Native->GetSchema();
+		UEdGraphPin* Out = FindNativePin(*Native, Generator, TEXT("FlowOut"));
+		UEdGraphPin* In = FindNativePin(*Native, Measurement, TEXT("FlowIn"));
+		if (!TestTrue(TEXT("Native nodes expose the authored flow pins"), Schema && Out && In && Out->LinkedTo.Contains(In)))
+		{
+			return false;
+		}
+		Schema->BreakSinglePinLink(Out, In);
+		FlushSpatialWorkspaceForAutomation(Graph.ToSharedRef());
+		const auto Connect = [&](const FGuid From, const FGuid To)
+		{
+			UEdGraph* Current = GetSpatialEdGraphForAutomation(Graph.ToSharedRef());
+			UEdGraphPin* Source = Current ? FindNativePin(*Current, From, TEXT("FlowOut")) : nullptr;
+			UEdGraphPin* Target = Current ? FindNativePin(*Current, To, TEXT("FlowIn")) : nullptr;
+			return Source && Target && Current->GetSchema()->TryCreateConnection(Source, Target);
+		};
+		TestTrue(TEXT("Schema connects the new stage after the generator"), Connect(Generator, Added));
+		FlushSpatialWorkspaceForAutomation(Graph.ToSharedRef());
+		TestTrue(TEXT("Schema reconnects the measurement"), Connect(Added, Measurement));
+		FlushSpatialWorkspaceForAutomation(Graph.ToSharedRef());
+		TestTrue(TEXT("Schema connections repair the authored query"), ValidateProgram(*Program).IsEmpty());
 	}
 	else
 	{
@@ -342,7 +312,7 @@ bool FSpatialEditorPaletteTest::RunTest(const FString&)
 		return false;
 	}
 	Graph->SlatePrepass(1);
-	const TSharedPtr<SWidget> Canvas = FindWidget(Graph.ToSharedRef(), TEXT("SConstraintCanvas"));
+	const TSharedPtr<SWidget> Canvas = FindWidget(Graph.ToSharedRef(), TEXT("SGraphEditor"));
 	const TSharedPtr<SWidget> ListWidget = FindWidget(Graph.ToSharedRef(), TEXT("SListView"));
 	const TSharedPtr<SWidget> SearchWidget = FindWidget(Graph.ToSharedRef(), TEXT("SSearchBox"));
 	if (!TestTrue(TEXT("Large graph has a canvas, virtualized list and search"), Canvas.IsValid() && ListWidget.IsValid() && SearchWidget.IsValid()))
@@ -383,10 +353,10 @@ bool FSpatialEditorPaletteTest::RunTest(const FString&)
 	Search->SetText(FText::GetEmpty());
 	TickPalette();
 	TestTrue(TEXT("Clearing search restores the entries"), MakeSpatialPaletteButtonForAutomation(Graph.ToSharedRef(), EKind::GenerateRing).IsValid());
-	TestTrue(TEXT("Scrolling and filtering never reconstruct the large graph canvas"), FindWidget(Graph.ToSharedRef(), TEXT("SConstraintCanvas")) == Canvas);
-	const int32 OriginalStageCount = Program->Branches[0].Stages.Num();
-	AddInfo(FString::Printf(TEXT("Headless Slate palette, %d-stage graph, 180 x 160 viewport: %d scroll updates, mean %.3f ms, worst %.3f ms, search %.3f ms."),
-		OriginalStageCount, ScrollUpdates, TotalMilliseconds / ScrollUpdates, WorstMilliseconds, FilterMilliseconds));
+	TestTrue(TEXT("Scrolling and filtering never reconstruct the large graph canvas"), FindWidget(Graph.ToSharedRef(), TEXT("SGraphEditor")) == Canvas);
+	const int32 OriginalNodeCount = Program->AuthoringGraph.Nodes.Num();
+	AddInfo(FString::Printf(TEXT("Headless Slate palette, %d-node graph, 180 x 160 viewport: %d scroll updates, mean %.3f ms, worst %.3f ms, search %.3f ms."),
+		OriginalNodeCount, ScrollUpdates, TotalMilliseconds / ScrollUpdates, WorstMilliseconds, FilterMilliseconds));
 	if (const auto Add = MakeSpatialPaletteButtonForAutomation(Graph.ToSharedRef(), EKind::Deduplicate))
 	{
 		const double AddStart = FPlatformTime::Seconds();
@@ -394,9 +364,9 @@ bool FSpatialEditorPaletteTest::RunTest(const FString&)
 		FlushSpatialWorkspaceForAutomation(Graph.ToSharedRef());
 		Graph->SlatePrepass(1);
 		const double AddMilliseconds = (FPlatformTime::Seconds() - AddStart) * 1000;
-		TestEqual(TEXT("Palette click adds one stage to the large graph"), Program->Branches[0].Stages.Num(), OriginalStageCount + 1);
+		TestEqual(TEXT("Palette click adds one stage to the large graph"), Program->AuthoringGraph.Nodes.Num(), OriginalNodeCount + 1);
 		TestTrue(TEXT("Adding a stage preserves the virtualized palette instance"), FindWidget(Graph.ToSharedRef(), TEXT("SListView")) == ListWidget);
-		TestTrue(TEXT("Large graph remains valid after an interactive stage addition"), ValidateProgram(*Program).IsEmpty());
+		TestFalse(TEXT("New stage needs a candidate connection"), ValidateProgram(*Program).IsEmpty());
 		AddInfo(FString::Printf(TEXT("Palette click, model update, deferred Slate refresh and layout: %.3f ms."), AddMilliseconds));
 	}
 	else

@@ -1,4 +1,10 @@
 #include "SSpatialProgramEditor.h"
+#include "SSpatialNativeGraph.h"
+#include "Spatial/SpatialGraphNodeRegistry.h"
+#include "IDetailsView.h"
+#include "PropertyEditorModule.h"
+#include "Modules/ModuleManager.h"
+#include "Algo/Count.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"
 #include "Framework/Application/SlateApplication.h"
@@ -47,10 +53,32 @@ void SSpatialProgramEditor::Construct(const FArguments& Arguments)
 {
 	Asset = Arguments._Asset;
 	OnSave = Arguments._OnSave;
-	if (Branch() && !Branch()->Stages.IsEmpty())
+	FText MigrationError;
+	if (!Asset.IsValid() || !Asset->EnsureAuthoringGraph(MigrationError))
 	{
-		Selection = ESelection::Stage;
-		SelectedId = Branch()->Stages[0].Id;
+		// Failed migration preserves the original definition. Allow repairing it with asset details.
+		FDetailsViewArgs DetailArgs;
+		DetailArgs.bAllowSearch = true;
+		const TSharedRef<IDetailsView> Details = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor")).CreateDetailView(DetailArgs);
+		Details->SetObject(Asset.Get());
+		if (MigrationError.IsEmpty())
+		{
+			MigrationError = Text(TEXT("The query asset is unavailable."));
+		}
+		ChildSlot
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(8)
+			[SNew(STextBlock).Text(MigrationError).ColorAndOpacity(FStyle::Color(TEXT("Error"))).AutoWrapText(true)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(8)
+			[Hint(Text(Asset.IsValid() && Asset->AuthoringGraph.Version != 0
+				? TEXT("Open the asset with a compatible version of Nexus AI.")
+				: TEXT("Repair the legacy authoring data, save it and reopen the editor to migrate the query.")))]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(8)
+			[Button(Text(TEXT("Save")), FOnClicked::CreateLambda([this] { OnSave.ExecuteIfBound(); return FReply::Handled(); }))]
+			+ SVerticalBox::Slot().FillHeight(1)[Details]
+		];
+		return;
 	}
 	ChildSlot
 	[
@@ -80,16 +108,7 @@ void SSpatialProgramEditor::Construct(const FArguments& Arguments)
 	RebuildInspector();
 	RebuildTests();
 	RebuildValidation();
-	RegisterActiveTimer(0.05F, FWidgetActiveTimerDelegate::CreateLambda([this, Attempts = 0](double, float) mutable
-	{
-		if (GraphViewport && GraphViewport->GetCachedGeometry().GetLocalSize().X > 0)
-		{
-			static_cast<void>(FitGraph());
-			SetGraphZoom(FMath::Max(Zoom, 0.8F));
-			return EActiveTimerReturnType::Stop;
-		}
-		return ++Attempts < 3 ? EActiveTimerReturnType::Continue : EActiveTimerReturnType::Stop;
-	}));
+	NativeGraph->SetIssues(Issues);
 }
 
 TSharedRef<SWidget> SSpatialProgramEditor::MakeToolbar()
@@ -135,7 +154,7 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeAssetHeader()
 			[SNew(STextBlock).Text_Lambda([this] { return Asset.IsValid() ? Text(FString::Printf(TEXT("ID %lld · Revision %lld"), Asset->QueryId, Asset->Revision)) : FText::GetEmpty(); })]
 		]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-		[SNew(STextBlock).Text_Lambda([this] { return Asset.IsValid() ? Text(FString::Printf(TEXT("%d branches · %d inputs"), Asset->Branches.Num(), Asset->Inputs.Num())) : FText::GetEmpty(); }).ColorAndOpacity(FStyle::Color(TEXT("Muted")))]
+		[SNew(STextBlock).Text_Lambda([this] { return Asset.IsValid() ? Text(FString::Printf(TEXT("%d branches · %d inputs"), Algo::CountIf(Asset->AuthoringGraph.Nodes, [](const FNexusSpatialGraphNode& Node) { return Node.Kind == ENexusSpatialGraphNodeKind::Branch; }), Asset->Inputs.Num())) : FText::GetEmpty(); }).ColorAndOpacity(FStyle::Color(TEXT("Muted")))]
 	];
 }
 
@@ -153,10 +172,7 @@ TSharedRef<SWidget> SSpatialProgramEditor::MakeAddMenu(FText Caption, FOnGetCont
 		.ButtonContent()
 		[
 			SNew(STextBlock).Text(MoveTemp(Caption)).WrapTextAt(WrapWidth).WrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping)
-				.Justification(ETextJustify::Center).Font_Lambda([this, WrapWidth]
-				{
-					return WrapWidth > 0 ? GraphFont(false) : FAppStyle::GetFontStyle(TEXT("NormalFont"));
-				}).ColorAndOpacity(FStyle::Color(TEXT("Text")))
+				.Justification(ETextJustify::Center).Font(FAppStyle::GetFontStyle(TEXT("NormalFont"))).ColorAndOpacity(FStyle::Color(TEXT("Text")))
 		];
 }
 
@@ -235,15 +251,31 @@ void SSpatialProgramEditor::RebuildStructure()
 	{
 		return;
 	}
-	for (int32 Index = 0; Index < Asset->Branches.Num(); ++Index)
+	const TArray<FGuid> Branches = OrderedBranches();
+	for (int32 Index = 0; Index < Branches.Num(); ++Index)
 	{
-		const FNexusSpatialProgramBranch& Entry = Asset->Branches[Index];
+		const FGuid Id = Branches[Index];
+		const FNexusSpatialGraphNode* Entry = GraphNode(Id);
 		BranchList->AddSlot().AutoHeight().Padding(0, 2)
 		[
-			MakeRow(Entry.Label.IsNone() ? Text(FString::Printf(TEXT("Branch %d"), Index + 1)) : FText::FromName(Entry.Label),
-				Text(FString::Printf(TEXT("%s · %d stages"), Index == 0 ? TEXT("Primary") : TEXT("Fallback"), Entry.Stages.Num())),
-				TAttribute<bool>::CreateLambda([this, Index] { return BranchIndex == Index; }),
-				FOnClicked::CreateSP(this, &SSpatialProgramEditor::SelectBranch, Index))
+			MakeRow(Entry->Label.IsNone() ? Text(FString::Printf(TEXT("Branch %d"), Index + 1)) : FText::FromName(Entry->Label),
+				Text(Index == 0 ? TEXT("Primary") : TEXT("Fallback")),
+				TAttribute<bool>::CreateLambda([this, Id] { return SelectedGraphId == Id; }),
+				FOnClicked::CreateSP(this, &SSpatialProgramEditor::SelectGraphNode, Id))
+		];
+	}
+	for (const FNexusSpatialGraphNode& Entry : Asset->AuthoringGraph.Nodes)
+	{
+		if (Entry.Kind != ENexusSpatialGraphNodeKind::Branch || Branches.Contains(Entry.Id))
+		{
+			continue;
+		}
+		const FGuid Id = Entry.Id;
+		BranchList->AddSlot().AutoHeight().Padding(0, 2)
+		[
+			MakeRow(Entry.Label.IsNone() ? Text(TEXT("Branch")) : FText::FromName(Entry.Label), Text(TEXT("Unconnected branch")),
+				TAttribute<bool>::CreateLambda([this, Id] { return SelectedGraphId == Id; }),
+				FOnClicked::CreateSP(this, &SSpatialProgramEditor::SelectGraphNode, Id))
 		];
 	}
 	for (const FNexusSpatialProgramInput& Entry : Asset->Inputs)
@@ -256,9 +288,9 @@ void SSpatialProgramEditor::RebuildStructure()
 				FOnClicked::CreateLambda([this, Id] { Select(ESelection::Input, Id); return FReply::Handled(); }))
 		];
 	}
-	if (Asset->Branches.IsEmpty())
+	if (Branches.IsEmpty())
 	{
-		BranchList->AddSlot().AutoHeight().Padding(8)[Hint(Text(TEXT("Add a branch to start authoring.")))];
+		BranchList->AddSlot().AutoHeight().Padding(8)[Hint(Text(TEXT("Connect the root fallback output to a branch.")))];
 	}
 	if (Asset->Inputs.IsEmpty())
 	{
@@ -283,19 +315,48 @@ void SSpatialProgramEditor::RebuildPalette()
 			}
 			PaletteItems.Add(MakeShared<FPaletteEntry>(FPaletteEntry{Phase, Text(TEXT("No matching stages")), {}}));
 		}
+		TArray<FSpatialGraphNodeDescriptor> Extensions = FSpatialGraphNodeRegistry::GetRegistered();
+		Extensions.StableSort([](const FSpatialGraphNodeDescriptor& Left, const FSpatialGraphNodeDescriptor& Right)
+		{
+			return Left.Category.ToString() < Right.Category.ToString();
+		});
+		FText PreviousCategory;
+		for (const FSpatialGraphNodeDescriptor& Entry : Extensions)
+		{
+			const FText Category = Entry.Category.IsEmpty() ? Text(TEXT("C++ Extensions")) : Entry.Category;
+			if (!Category.EqualTo(PreviousCategory))
+			{
+				if (!PreviousCategory.IsEmpty())
+				{
+					PaletteItems.Add(MakeShared<FPaletteEntry>(FPaletteEntry{EProgramPhase::Measure, Text(TEXT("No matching extensions")), {}}));
+				}
+				PaletteItems.Add(MakeShared<FPaletteEntry>(FPaletteEntry{EProgramPhase::Measure, Category, {}, true}));
+				PreviousCategory = Category;
+			}
+			FPaletteEntry Item{PhaseOf(Entry.Defaults.Kind), Entry.Label, Entry.Defaults.Kind};
+			Item.Defaults = Entry.Defaults;
+			Item.ToolTip = Entry.ToolTip;
+			PaletteItems.Add(MakeShared<FPaletteEntry>(MoveTemp(Item)));
+		}
+		if (!Extensions.IsEmpty())
+		{
+			PaletteItems.Add(MakeShared<FPaletteEntry>(FPaletteEntry{EProgramPhase::Measure, Text(TEXT("No matching extensions")), {}}));
+		}
 	}
 	VisiblePaletteItems.Reset();
 	bool bHasMatch = false;
+	bool bCategoryMatches = false;
 	for (const FPaletteItem& Item : PaletteItems)
 	{
 		if (Item->bHeading)
 		{
 			VisiblePaletteItems.Add(Item);
 			bHasMatch = false;
+			bCategoryMatches = Item->Caption.ToString().Contains(PaletteFilter, ESearchCase::IgnoreCase);
 		}
 		else if (Item->Kind.IsSet())
 		{
-			if (PaletteFilter.IsEmpty() || Item->Caption.ToString().Contains(PaletteFilter, ESearchCase::IgnoreCase))
+			if (PaletteFilter.IsEmpty() || bCategoryMatches || Item->Caption.ToString().Contains(PaletteFilter, ESearchCase::IgnoreCase) || Item->ToolTip.ToString().Contains(PaletteFilter, ESearchCase::IgnoreCase))
 			{
 				VisiblePaletteItems.Add(Item);
 				bHasMatch = true;
@@ -312,11 +373,18 @@ void SSpatialProgramEditor::RebuildPalette()
 
 TSharedRef<SButton> SSpatialProgramEditor::MakePaletteButton(const FPaletteEntry& Entry)
 {
-	const EKind Kind = Entry.Kind.GetValue();
+	FNexusSpatialProgramStage Defaults;
+	Defaults.Kind = Entry.Kind.GetValue();
+	Defaults.Label = FName(*StageName(Defaults.Kind).ToString());
+	Defaults.MetricSlot = -1;
+	if (Entry.Defaults.IsSet())
+	{
+		Defaults = Entry.Defaults.GetValue();
+	}
 	return SNew(SButton).ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
 		.HAlign(HAlign_Left).VAlign(VAlign_Center).ContentPadding(FMargin(8, 5))
-		.OnClicked(FOnClicked::CreateSP(this, &SSpatialProgramEditor::ActivatePaletteStage, Kind))
-		.ToolTipText(Entry.Caption)
+		.OnClicked_Lambda([this, Defaults] { return NativeGraph->AddStage(Defaults); })
+		.ToolTipText(Entry.ToolTip.IsEmpty() ? Entry.Caption : Entry.ToolTip)
 		[
 			SNew(STextBlock).Text(Entry.Caption).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 				.ColorAndOpacity(FStyle::Color(TEXT("Text")))
@@ -331,13 +399,6 @@ TSharedRef<ITableRow> SSpatialProgramEditor::MakePaletteRow(FPaletteItem Item, c
 			.Padding(FMargin(7, 5))[Hint(Item->Caption)]);
 	return SNew(STableRow<FPaletteItem>, Owner).Style(FStyle::Row()).ShowSelection(false).Padding(0)
 		[SNew(SBox).MinDesiredHeight(29)[Content]];
-}
-
-FReply SSpatialProgramEditor::ActivatePaletteStage(EKind Kind)
-{
-	const FNexusSpatialProgramStage* Selected = Selection == ESelection::Stage ? Stage(SelectedId) : nullptr;
-	const int64 Group = Selected && IsGroup(Selected->Kind) && PhaseOf(Kind) == EProgramPhase::Filter ? Selected->Id : 0;
-	return AddProgramStage(Kind, Group);
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -361,23 +422,6 @@ void SSpatialProgramEditor::FlushRefreshForAutomation()
 	}
 }
 #endif
-
-TSharedRef<SWidget> SSpatialProgramEditor::MakeStageMenu(EProgramPhase Phase, int64 ParentGroup)
-{
-	const TSharedRef<SVerticalBox> Menu = SNew(SVerticalBox);
-	for (EKind Kind : KindsForPhase(Phase))
-	{
-		Menu->AddSlot().AutoHeight().Padding(2)
-		[
-			Button(StageName(Kind), FOnClicked::CreateLambda([this, Kind, ParentGroup]
-			{
-				FSlateApplication::Get().DismissAllMenus();
-				return AddProgramStage(Kind, ParentGroup);
-			}))
-		];
-	}
-	return SNew(SBorder).BorderImage(FStyle::Brush(TEXT("Chrome"))).Padding(5)[Menu];
-}
 
 TSharedRef<SWidget> SSpatialProgramEditor::MakeDetails()
 {
@@ -453,15 +497,28 @@ void SSpatialProgramEditor::RebuildTests()
 	}
 }
 
-const FNexusSpatialProgramBranch* SSpatialProgramEditor::Branch() const
+const FNexusSpatialGraphNode* SSpatialProgramEditor::GraphNode(FGuid Id) const
 {
-	return Asset.IsValid() && Asset->Branches.IsValidIndex(BranchIndex) ? &Asset->Branches[BranchIndex] : nullptr;
+	return Asset.IsValid() ? Asset->AuthoringGraph.Nodes.FindByPredicate([Id](const auto& Entry) { return Entry.Id == Id; }) : nullptr;
+}
+
+const FNexusSpatialGraphNode* SSpatialProgramEditor::StageNode(int64 Id) const
+{
+	return Asset.IsValid() ? Asset->AuthoringGraph.Nodes.FindByPredicate([Id](const auto& Entry)
+	{
+		return Entry.Kind == ENexusSpatialGraphNodeKind::Stage && Entry.Stage.Id == Id;
+	}) : nullptr;
 }
 
 const FNexusSpatialProgramStage* SSpatialProgramEditor::Stage(int64 Id) const
 {
-	const auto* Current = Branch();
-	return Current ? Current->Stages.FindByPredicate([Id](const auto& Entry) { return Entry.Id == Id; }) : nullptr;
+	const auto* Selected = GraphNode(SelectedGraphId);
+	if (Selected && Selected->Kind == ENexusSpatialGraphNodeKind::Stage && Selected->Stage.Id == Id)
+	{
+		return &Selected->Stage;
+	}
+	const auto* Node = StageNode(Id);
+	return Node ? &Node->Stage : nullptr;
 }
 
 const FNexusSpatialProgramInput* SSpatialProgramEditor::Input(int64 Id) const
@@ -469,41 +526,151 @@ const FNexusSpatialProgramInput* SSpatialProgramEditor::Input(int64 Id) const
 	return Asset.IsValid() ? Asset->Inputs.FindByPredicate([Id](const auto& Entry) { return Entry.Id == Id; }) : nullptr;
 }
 
+TArray<FGuid> SSpatialProgramEditor::OrderedBranches() const
+{
+	TArray<FGuid> Branches;
+	const auto* Root = Asset.IsValid() ? Asset->AuthoringGraph.Nodes.FindByPredicate([](const auto& Entry)
+	{
+		return Entry.Kind == ENexusSpatialGraphNodeKind::Root;
+	}) : nullptr;
+	if (!Root)
+	{
+		return Branches;
+	}
+	FGuid Current = Root->Id;
+	while (const auto* Link = Asset->AuthoringGraph.Links.FindByPredicate([Current](const auto& Entry)
+	{
+		return Entry.From == Current && Entry.FromPin == ENexusSpatialGraphPin::FallbackOut && Entry.ToPin == ENexusSpatialGraphPin::FallbackIn;
+	}))
+	{
+		const auto* Node = GraphNode(Link->To);
+		if (!Node || Node->Kind != ENexusSpatialGraphNodeKind::Branch || Branches.Contains(Node->Id))
+		{
+			break;
+		}
+		Current = Node->Id;
+		Branches.Add(Current);
+	}
+	return Branches;
+}
+
+TArray<FNexusSpatialGraphLink> SSpatialProgramEditor::OrderedPredicates(FGuid GroupId) const
+{
+	TArray<FNexusSpatialGraphLink> Result;
+	if (Asset.IsValid())
+	{
+		for (const auto& Link : Asset->AuthoringGraph.Links)
+		{
+			if (Link.To == GroupId && Link.ToPin == ENexusSpatialGraphPin::PredicateIn)
+			{
+				Result.Add(Link);
+			}
+		}
+	}
+	Result.StableSort([](const auto& Left, const auto& Right) { return Left.Order < Right.Order; });
+	return Result;
+}
+
+FReply SSpatialProgramEditor::ReorderPredicate(FGuid GroupId, FGuid ChildId, int32 Direction)
+{
+	TArray<FNexusSpatialGraphLink> Ordered = OrderedPredicates(GroupId);
+	const int32 Current = Ordered.IndexOfByPredicate([ChildId](const auto& Entry) { return Entry.From == ChildId; });
+	if (Ordered.IsValidIndex(Current) && Ordered.IsValidIndex(Current + Direction))
+	{
+		Ordered.Swap(Current, Current + Direction);
+		Edit(Text(TEXT("Reorder filter predicates")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, AuthoringGraph),
+			[GroupId, Ordered = MoveTemp(Ordered)](UNexusSpatialQueryProgram& Query)
+			{
+				for (auto& Link : Query.AuthoringGraph.Links)
+				{
+					if (Link.To == GroupId && Link.ToPin == ENexusSpatialGraphPin::PredicateIn)
+					{
+						const int32 Index = Ordered.IndexOfByPredicate([&Link](const auto& Entry) { return Entry.From == Link.From; });
+						if (Index != INDEX_NONE)
+						{
+							Link.Order = Index;
+						}
+					}
+				}
+				return true;
+			});
+	}
+	return FReply::Handled();
+}
+
 void SSpatialProgramEditor::Select(ESelection Kind, int64 Id)
 {
-	if (Selection == Kind && SelectedId == Id)
+	if (Selection == Kind && SelectedId == Id && Kind != ESelection::Settings)
 	{
 		return;
 	}
-	const int64 PreviousStage = Selection == ESelection::Stage ? SelectedId : 0;
 	Selection = Kind;
 	SelectedId = Id;
-	for (const int64 StageId : {PreviousStage, Kind == ESelection::Stage ? Id : int64(0)})
+	SelectedGraphId.Invalidate();
+	if (Kind == ESelection::Input && Asset.IsValid())
 	{
-		if (const auto* Node = GraphNodes.Find(StageId))
+		const auto* Node = Asset->AuthoringGraph.Nodes.FindByPredicate([Id](const auto& Entry)
 		{
-			if (const TSharedPtr<SWidget> Widget = Node->Pin())
-			{
-				Widget->Invalidate(EInvalidateWidgetReason::Paint);
-			}
+			return Entry.Kind == ENexusSpatialGraphNodeKind::Context && Entry.InputId == Id;
+		});
+		if (Node)
+		{
+			SelectedGraphId = Node->Id;
 		}
+	}
+	{
+		TGuardValue<bool> SelectionGuard(bRefreshingGraph, true);
+		NativeGraph->SelectNode(SelectedGraphId);
 	}
 	ActionNotice = FText::GetEmpty();
 	FocusField = NAME_None;
 	RequestRefresh(false);
 }
 
-FReply SSpatialProgramEditor::SelectBranch(int32 Index)
+FReply SSpatialProgramEditor::SelectGraphNode(FGuid Id)
 {
-	if (Asset.IsValid() && Asset->Branches.IsValidIndex(Index))
-	{
-		BranchIndex = Index;
-		Selection = Branch()->Stages.IsEmpty() ? ESelection::Settings : ESelection::Stage;
-		SelectedId = Branch()->Stages.IsEmpty() ? 0 : Branch()->Stages[0].Id;
-		bRevealGraphSelection = true;
-		RequestRefresh();
-	}
+	NativeGraph->SelectNode(Id);
+	OnNativeNodeSelected(Id);
 	return FReply::Handled();
+}
+
+void SSpatialProgramEditor::OnNativeNodeSelected(FGuid Id)
+{
+	if (bRefreshingGraph || SelectedGraphId == Id)
+	{
+		return;
+	}
+	SelectedGraphId = Id;
+	const FNexusSpatialGraphNode* Node = GraphNode(Id);
+	Selection = ESelection::Settings;
+	SelectedId = 0;
+	if (Node)
+	{
+		if (Node->Kind == ENexusSpatialGraphNodeKind::Stage)
+		{
+			Selection = ESelection::Stage;
+			SelectedId = Node->Stage.Id;
+		}
+		else if (Node->Kind == ENexusSpatialGraphNodeKind::Context && Input(Node->InputId))
+		{
+			Selection = ESelection::Input;
+			SelectedId = Node->InputId;
+		}
+		else if (Node->Kind != ENexusSpatialGraphNodeKind::Root)
+		{
+			Selection = ESelection::GraphNode;
+		}
+	}
+	FocusField = NAME_None;
+	ActionNotice = FText::GetEmpty();
+	RequestRefresh(false);
+}
+
+void SSpatialProgramEditor::OnNativeGraphChanged()
+{
+	TestReports.Reset();
+	bValidationPending = true;
+	RequestRefresh();
 }
 
 void SSpatialProgramEditor::Edit(FText TransactionLabel, FName Property, TFunction<bool(UNexusSpatialQueryProgram&)> Change)
@@ -527,6 +694,7 @@ void SSpatialProgramEditor::Edit(FText TransactionLabel, FName Property, TFuncti
 		FPropertyChangedEvent Event(Changed, EPropertyChangeType::ValueSet);
 		Query->PostEditChangeProperty(Event);
 		Query->MarkPackageDirty();
+		bProjectGraph |= Property == GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, AuthoringGraph) || Property == GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, Inputs);
 		TestReports.Reset();
 		UpdateValidation(false);
 		RequestRefresh();
@@ -535,16 +703,32 @@ void SSpatialProgramEditor::Edit(FText TransactionLabel, FName Property, TFuncti
 
 void SSpatialProgramEditor::EditStage(FName, int64 StageId, TFunction<void(FNexusSpatialProgramStage&)> Change)
 {
-	Edit(Text(TEXT("Edit query stage")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, Branches),
-		[this, StageId, Change = MoveTemp(Change)](UNexusSpatialQueryProgram& Query)
+	Edit(Text(TEXT("Edit query stage")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, AuthoringGraph),
+		[this, StageId, NodeId = SelectedGraphId, Change = MoveTemp(Change)](UNexusSpatialQueryProgram& Query)
 		{
-			if (Query.Branches.IsValidIndex(BranchIndex))
+			if (auto* Entry = Query.AuthoringGraph.Nodes.FindByPredicate([StageId, NodeId](const auto& Candidate)
 			{
-				if (auto* Entry = Query.Branches[BranchIndex].Stages.FindByPredicate([StageId](const auto& Candidate) { return Candidate.Id == StageId; }))
+				return Candidate.Id == NodeId && Candidate.Kind == ENexusSpatialGraphNodeKind::Stage && Candidate.Stage.Id == StageId;
+			}))
+			{
+				FNexusSpatialProgramStage Candidate = Entry->Stage;
+				Change(Candidate);
+				if (Candidate.Kind == EKind::BeginNot && Candidate.Kind != Entry->Stage.Kind &&
+					Algo::CountIf(Query.AuthoringGraph.Links, [NodeId](const auto& Link)
+					{
+						return Link.To == NodeId && Link.ToPin == ENexusSpatialGraphPin::PredicateIn;
+					}) > 1)
 				{
-					Change(*Entry);
-					return true;
+					ActionNotice = Text(TEXT("Disconnect extra predicates before changing this group to NOT."));
+					return false;
 				}
+				if (Candidate.Kind != Entry->Stage.Kind && Candidate.Label == FName(*StageName(Entry->Stage.Kind).ToString()))
+				{
+					Candidate.Label = FName(*StageName(Candidate.Kind).ToString());
+				}
+				Entry->Stage = MoveTemp(Candidate);
+				Entry->Label = Entry->Stage.Label;
+				return true;
 			}
 			return false;
 		});
@@ -566,54 +750,56 @@ void SSpatialProgramEditor::EditTest(int32 Index, TFunction<void(FNexusSpatialPr
 
 FReply SSpatialProgramEditor::AddBranch()
 {
-	Edit(Text(TEXT("Add query branch")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, Branches), [this](UNexusSpatialQueryProgram& Query)
-	{
-		if (Query.Branches.Num() >= static_cast<int32>(FSpatialProgramLimits::MaxBranches))
-		{
-			ActionNotice = Text(TEXT("The query has reached the branch limit."));
-			return false;
-		}
-		BranchIndex = Query.Branches.AddDefaulted();
-		Query.Branches.Last().Label = FName(*FString::Printf(TEXT("Branch %d"), BranchIndex + 1));
-		Selection = ESelection::Settings;
-		SelectedId = 0;
-		return true;
-	});
-	return FReply::Handled();
+	return NativeGraph->AddBranch();
 }
 
 FReply SSpatialProgramEditor::AddContextInput(EInput Kind)
 {
 	FSlateApplication::Get().DismissAllMenus();
-	Edit(Text(TEXT("Add context input")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, Inputs), [this, Kind](UNexusSpatialQueryProgram& Query)
+	int64 NewId = 0;
+	const bool bHadPendingProjection = bProjectGraph;
+	FScopedTransaction Transaction(Text(TEXT("Add context input")));
+	Edit(Text(TEXT("Add context input")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, Inputs), [&NewId, Kind](UNexusSpatialQueryProgram& Query)
 	{
-		const int64 Id = AddInput(Query, Kind);
-		if (Id == 0)
-		{
-			ActionNotice = Text(TEXT("The query has reached the context input limit."));
-			return false;
-		}
-		Selection = ESelection::Input;
-		SelectedId = Id;
-		return true;
+		NewId = AddInput(Query, Kind);
+		return NewId != 0;
 	});
+	if (NewId != 0)
+	{
+		bProjectGraph = bHadPendingProjection;
+		return NativeGraph->AddContext(NewId);
+	}
+	Transaction.Cancel();
+	ActionNotice = Text(TEXT("The query has reached the context input limit."));
 	return FReply::Handled();
 }
 
-FReply SSpatialProgramEditor::AddProgramStage(EKind Kind, int64 ParentGroup)
+FReply SSpatialProgramEditor::DeleteInputDefinition()
 {
-	Edit(Text(TEXT("Add query stage")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, Branches), [this, Kind, ParentGroup](UNexusSpatialQueryProgram& Query)
+	Edit(Text(TEXT("Delete context input")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, Inputs), [this](UNexusSpatialQueryProgram& Query)
 	{
-		const int64 Id = AddStage(Query, BranchIndex, Kind, ParentGroup);
-		if (Id == 0)
+		const int32 Removed = Query.Inputs.RemoveAll([this](const auto& Entry) { return Entry.Id == SelectedId; });
+		if (!Removed)
 		{
-			ActionNotice = !Query.Branches.IsValidIndex(BranchIndex) ? Text(TEXT("Add a branch before adding stages."))
-				: Text(TEXT("Cannot add this stage: stage or filter group capacity has been reached."));
 			return false;
 		}
-		Selection = ESelection::Stage;
-		SelectedId = Id;
-		bRevealGraphSelection = true;
+		TSet<FGuid> RemovedNodes;
+		Query.AuthoringGraph.Nodes.RemoveAll([this, &RemovedNodes](const auto& Entry)
+		{
+			if (Entry.Kind == ENexusSpatialGraphNodeKind::Context && Entry.InputId == SelectedId)
+			{
+				RemovedNodes.Add(Entry.Id);
+				return true;
+			}
+			return false;
+		});
+		Query.AuthoringGraph.Links.RemoveAll([&RemovedNodes](const auto& Link)
+		{
+			return RemovedNodes.Contains(Link.From) || RemovedNodes.Contains(Link.To);
+		});
+		SelectedGraphId.Invalidate();
+		Selection = ESelection::Settings;
+		SelectedId = 0;
 		return true;
 	});
 	return FReply::Handled();
@@ -624,26 +810,10 @@ FReply SSpatialProgramEditor::DeleteSelected()
 	switch (Selection)
 	{
 	case ESelection::Stage:
-		Edit(Text(TEXT("Delete query stage")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, Branches), [this](UNexusSpatialQueryProgram& Query)
-		{
-			const bool bRemoved = RemoveStage(Query, BranchIndex, SelectedId);
-			if (bRemoved)
-			{
-				SelectedId = 0;
-				Selection = ESelection::Settings;
-			}
-			return bRemoved;
-		});
-		break;
+	case ESelection::GraphNode:
+		return NativeGraph->DeleteSelected();
 	case ESelection::Input:
-		Edit(Text(TEXT("Delete context input")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, Inputs), [this](UNexusSpatialQueryProgram& Query)
-		{
-			const int32 Removed = Query.Inputs.RemoveAll([this](const auto& Entry) { return Entry.Id == SelectedId; });
-			Selection = ESelection::Settings;
-			SelectedId = 0;
-			return Removed > 0;
-		});
-		break;
+		return SelectedGraphId.IsValid() ? NativeGraph->DeleteSelected() : DeleteInputDefinition();
 	case ESelection::Test:
 		Edit(Text(TEXT("Delete test case")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, TestCases), [this](UNexusSpatialQueryProgram& Query)
 		{
@@ -658,48 +828,8 @@ FReply SSpatialProgramEditor::DeleteSelected()
 		});
 		break;
 	case ESelection::Settings:
-		Edit(Text(TEXT("Delete query branch")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, Branches), [this](UNexusSpatialQueryProgram& Query)
-		{
-			if (!Query.Branches.IsValidIndex(BranchIndex))
-			{
-				return false;
-			}
-			Query.Branches.RemoveAt(BranchIndex);
-			BranchIndex = FMath::Max(0, BranchIndex - 1);
-			return true;
-		});
 		break;
 	}
-	return FReply::Handled();
-}
-
-FReply SSpatialProgramEditor::MoveSelected(int32 Direction)
-{
-	Edit(Text(TEXT("Reorder query stage")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, Branches),
-		[this, Direction](UNexusSpatialQueryProgram& Query)
-		{
-			if (!MoveStage(Query, BranchIndex, SelectedId, Direction))
-			{
-				ActionNotice = Text(TEXT("Stages can only move within the same phase and filter group."));
-				return false;
-			}
-			return true;
-		});
-	return FReply::Handled();
-}
-
-FReply SSpatialProgramEditor::MoveBranch(int32 Direction)
-{
-	Edit(Text(TEXT("Reorder query branch")), GET_MEMBER_NAME_CHECKED(UNexusSpatialQueryProgram, Branches), [this, Direction](UNexusSpatialQueryProgram& Query)
-	{
-		if (!Query.Branches.IsValidIndex(BranchIndex) || !Query.Branches.IsValidIndex(BranchIndex + Direction))
-		{
-			return false;
-		}
-		Query.Branches.Swap(BranchIndex, BranchIndex + Direction);
-		BranchIndex += Direction;
-		return true;
-	});
 	return FReply::Handled();
 }
 
@@ -718,8 +848,14 @@ FReply SSpatialProgramEditor::AddTest()
 		Entry.Label = FName(*FString::Printf(TEXT("Test %d"), Query.TestCases.Num()));
 		SyncTestBindings(Query, Entry);
 		Selection = ESelection::Test;
+		SelectedGraphId.Invalidate();
 		return true;
 	});
+	if (Selection == ESelection::Test)
+	{
+		TGuardValue<bool> SelectionGuard(bRefreshingGraph, true);
+		NativeGraph->SelectNode(FGuid());
+	}
 	return FReply::Handled();
 }
 
@@ -766,18 +902,28 @@ void SSpatialProgramEditor::NormalizeSelection()
 	{
 		return;
 	}
-	BranchIndex = FMath::Clamp(BranchIndex, 0, FMath::Max(0, Asset->Branches.Num() - 1));
-	if ((Selection == ESelection::Stage && !Stage(SelectedId)) ||
+	if ((Selection == ESelection::Stage && !GraphNode(SelectedGraphId)) ||
 		(Selection == ESelection::Input && !Input(SelectedId)) ||
+		(Selection == ESelection::GraphNode && !GraphNode(SelectedGraphId)) ||
 		(Selection == ESelection::Test && !Asset->TestCases.IsValidIndex(static_cast<int32>(SelectedId))))
 	{
 		Selection = ESelection::Settings;
 		SelectedId = 0;
+		SelectedGraphId.Invalidate();
+	}
+	if (SelectedGraphId.IsValid() && !GraphNode(SelectedGraphId))
+	{
+		SelectedGraphId.Invalidate();
 	}
 }
 
 void SSpatialProgramEditor::Refresh()
 {
+	if (!NativeGraph)
+	{
+		return;
+	}
+	bProjectGraph = true;
 	TestReports.Reset();
 	UpdateValidation(true);
 	RequestRefresh();
@@ -797,26 +943,19 @@ EActiveTimerReturnType SSpatialProgramEditor::RefreshDeferred(double, float)
 {
 	bRefreshQueued = false;
 	NormalizeSelection();
+	if (bValidationPending)
+	{
+		UpdateValidation(false);
+	}
 	if (bRebuildAll)
 	{
 		RebuildStructure();
 		RebuildGraph();
+		NativeGraph->SetIssues(Issues);
 		RebuildTests();
 		RebuildValidation();
 	}
 	bRebuildAll = false;
-	if (bRevealGraphSelection && Selection == ESelection::Stage)
-	{
-		if (const auto* Node = GraphNodes.Find(SelectedId))
-		{
-			if (const auto Widget = Node->Pin())
-			{
-				GraphHorizontal->ScrollDescendantIntoView(Widget, true);
-				GraphVertical->ScrollDescendantIntoView(Widget, true);
-			}
-		}
-	}
-	bRevealGraphSelection = false;
 	RebuildInspector();
 	if (!FocusField.IsNone())
 	{
@@ -825,7 +964,10 @@ EActiveTimerReturnType SSpatialProgramEditor::RefreshDeferred(double, float)
 			if (const auto Widget = Field->Pin())
 			{
 				InspectorScroll->ScrollDescendantIntoView(Widget, true, EDescendantScrollDestination::Center);
-				FSlateApplication::Get().SetKeyboardFocus(Widget, EFocusCause::SetDirectly);
+				if (Widget->SupportsKeyboardFocus())
+				{
+					FSlateApplication::Get().SetKeyboardFocus(Widget, EFocusCause::SetDirectly);
+				}
 			}
 		}
 		FocusField = NAME_None;
@@ -835,13 +977,13 @@ EActiveTimerReturnType SSpatialProgramEditor::RefreshDeferred(double, float)
 
 void SSpatialProgramEditor::UpdateValidation(bool bExplicit)
 {
-	Issues = Asset.IsValid() ? ValidateProgram(*Asset) : TArray<FProgramIssue>{};
-	InvalidStagesByBranch.Reset();
-	for (const FProgramIssue& Issue : Issues)
+	bValidationPending = false;
+	Issues.Reset();
+	if (Asset.IsValid())
 	{
-		if (Issue.StageId != 0 && Issue.Branch != INDEX_NONE)
+		for (const FProgramIssue& Issue : ValidateProgram(*Asset))
 		{
-			InvalidStagesByBranch.FindOrAdd(Issue.Branch).Add(Issue.StageId);
+			Issues.Add({Issue.GraphNodeId, Issue.StageId, Issue.Field, Issue.Message});
 		}
 	}
 	ActionNotice = FText::GetEmpty();
@@ -859,7 +1001,7 @@ void SSpatialProgramEditor::RebuildValidation()
 			[SNew(STextBlock).Text(StatusText()).ColorAndOpacity(StatusColor()).AutoWrapText(true)]
 		];
 	}
-	for (const FProgramIssue& Issue : Issues)
+	for (const FSpatialGraphIssue& Issue : Issues)
 	{
 		ValidationContent->AddSlot().AutoHeight().Padding(0, 0, 0, 4)
 		[
@@ -870,22 +1012,18 @@ void SSpatialProgramEditor::RebuildValidation()
 	}
 }
 
-FReply SSpatialProgramEditor::RevealIssue(const FProgramIssue& Issue)
+FReply SSpatialProgramEditor::RevealIssue(const FSpatialGraphIssue& Issue)
 {
-	if (Issue.Branch != INDEX_NONE && Asset.IsValid() && Asset->Branches.IsValidIndex(Issue.Branch))
+	if (Issue.NodeId.IsValid())
 	{
-		BranchIndex = Issue.Branch;
-		Selection = Issue.StageId != 0 ? ESelection::Stage : ESelection::Settings;
-		SelectedId = Issue.StageId;
-		bRevealGraphSelection = true;
+		SelectGraphNode(Issue.NodeId);
 	}
 	else
 	{
-		Selection = ESelection::Settings;
-		SelectedId = 0;
+		Select(ESelection::Settings, 0);
 	}
 	FocusField = Issue.Field;
-	RequestRefresh();
+	RequestRefresh(false);
 	return FReply::Handled();
 }
 
@@ -906,7 +1044,7 @@ FSlateColor SSpatialProgramEditor::StatusColor() const
 
 FReply SSpatialProgramEditor::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
-	if (Event.GetKey() == EKeys::Delete && Selection != ESelection::Settings)
+	if (NativeGraph && Event.GetKey() == EKeys::Delete && Selection != ESelection::Settings)
 	{
 		const TSharedPtr<SWidget> Focused = FSlateApplication::Get().GetKeyboardFocusedWidget();
 		if (!Focused || (!Focused->GetTypeAsString().Contains(TEXT("EditableText")) && !Focused->GetTypeAsString().Contains(TEXT("NumericEntry"))))
