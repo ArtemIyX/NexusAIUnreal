@@ -12,6 +12,7 @@ struct FProgramIssue
 	int64 StageId = 0;
 	FName Field;
 	FText Message;
+	FGuid GraphNodeId;
 };
 
 NEXUSAIEDITOR_API EProgramPhase PhaseOf(ENexusSpatialProgramStageKind Kind);

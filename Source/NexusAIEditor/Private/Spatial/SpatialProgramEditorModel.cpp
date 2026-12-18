@@ -1,4 +1,5 @@
 #include "Spatial/SpatialProgramEditorModel.h"
+#include "Spatial/NexusSpatialQueryGraphCompiler.h"
 #include "Algo/Count.h"
 
 namespace Nexus::Spatial::Editor
@@ -204,7 +205,7 @@ int32 FindGroupEnd(TConstArrayView<FNexusSpatialProgramStage> Stages, int32 Begi
 int64 AddStage(UNexusSpatialQueryProgram& Asset, int32 BranchIndex, EKind Kind, int64 ParentGroup)
 {
 	const int32 AddedCount = IsGroup(Kind) ? 3 : 1;
-	if (!Asset.Branches.IsValidIndex(BranchIndex) || Kind == EKind::EndGroup || TotalStages(Asset) + AddedCount > static_cast<int32>(FLimits::MaxStages))
+	if (Asset.AuthoringGraph.Version != 0 || !Asset.Branches.IsValidIndex(BranchIndex) || Kind == EKind::EndGroup || TotalStages(Asset) + AddedCount > static_cast<int32>(FLimits::MaxStages))
 	{
 		return 0;
 	}
@@ -261,7 +262,7 @@ int64 AddStage(UNexusSpatialQueryProgram& Asset, int32 BranchIndex, EKind Kind, 
 
 bool RemoveStage(UNexusSpatialQueryProgram& Asset, int32 BranchIndex, int64 StageId)
 {
-	if (!Asset.Branches.IsValidIndex(BranchIndex))
+	if (Asset.AuthoringGraph.Version != 0 || !Asset.Branches.IsValidIndex(BranchIndex))
 	{
 		return false;
 	}
@@ -278,7 +279,7 @@ bool RemoveStage(UNexusSpatialQueryProgram& Asset, int32 BranchIndex, int64 Stag
 
 bool MoveStage(UNexusSpatialQueryProgram& Asset, int32 BranchIndex, int64 StageId, int32 Direction)
 {
-	if (!Asset.Branches.IsValidIndex(BranchIndex) || (Direction != -1 && Direction != 1))
+	if (Asset.AuthoringGraph.Version != 0 || !Asset.Branches.IsValidIndex(BranchIndex) || (Direction != -1 && Direction != 1))
 	{
 		return false;
 	}
@@ -348,6 +349,13 @@ int64 AddInput(UNexusSpatialQueryProgram& Asset, EInput Kind)
 			Occupied.Add(Stage.ParameterInputId);
 		}
 	}
+	for (const FNexusSpatialGraphNode& Node : Asset.AuthoringGraph.Nodes)
+	{
+		if (Node.Kind == ENexusSpatialGraphNodeKind::Context)
+		{
+			Occupied.Add(Node.InputId);
+		}
+	}
 	for (const FNexusSpatialProgramTestCase& Test : Asset.TestCases)
 	{
 		for (const FNexusSpatialProgramTestInput& Binding : Test.Inputs)
@@ -389,9 +397,23 @@ void SyncTestBindings(const UNexusSpatialQueryProgram& Asset, FNexusSpatialProgr
 TArray<FProgramIssue> ValidateProgram(const UNexusSpatialQueryProgram& Asset)
 {
 	TArray<FProgramIssue> Issues;
-	const auto Add = [&Issues](int32 Branch, int64 Stage, FName Field, const TCHAR* Message)
+	const auto NodeForStage = [&Asset](int64 StageId)
 	{
-		Issues.Add({Branch, Stage, Field, T(Message)});
+		if (StageId > 0)
+		{
+			if (const auto* Node = Asset.AuthoringGraph.Nodes.FindByPredicate([StageId](const FNexusSpatialGraphNode& Entry)
+			{
+				return Entry.Kind == ENexusSpatialGraphNodeKind::Stage && (Entry.Stage.Id == StageId || Entry.GroupEndId == StageId);
+			}))
+			{
+				return Node->Id;
+			}
+		}
+		return FGuid();
+	};
+	const auto Add = [&Issues, &NodeForStage](int32 Branch, int64 Stage, FName Field, const TCHAR* Message)
+	{
+		Issues.Add({Branch, Stage, Field, T(Message), NodeForStage(Stage)});
 	};
 	if (Asset.QueryId <= 0)
 	{
@@ -416,13 +438,32 @@ TArray<FProgramIssue> ValidateProgram(const UNexusSpatialQueryProgram& Asset)
 	}
 	Check(TEXT("RayLimit"), Asset.RayLimit, FLimits::MaxRays);
 	Check(TEXT("SearchNodeLimit"), Asset.SearchNodeLimit, FLimits::MaxSearchNodes);
-	if (Asset.Branches.IsEmpty())
+	TArray<FNexusSpatialProgramBranch> Lowered;
+	TConstArrayView<FNexusSpatialProgramBranch> Branches(Asset.Branches);
+	if (Asset.AuthoringGraph.Version != 0)
+	{
+		TArray<FSpatialGraphIssue> GraphIssues;
+		if (!CompileSpatialGraphAuthoring(Asset, Lowered, GraphIssues))
+		{
+			for (const FSpatialGraphIssue& Issue : GraphIssues)
+			{
+				Issues.Add({INDEX_NONE, Issue.StageId, Issue.Field, Issue.Message, Issue.NodeId});
+			}
+			if (GraphIssues.IsEmpty())
+			{
+				Add(INDEX_NONE, 0, NAME_None, TEXT("The authoring graph could not be compiled."));
+			}
+			return Issues;
+		}
+		Branches = TConstArrayView<FNexusSpatialProgramBranch>(Lowered);
+	}
+	if (Branches.IsEmpty())
 	{
 		Add(INDEX_NONE, 0, NAME_None, TEXT("Add at least one branch."));
 	}
-	for (int32 BranchIndex = 0; BranchIndex < Asset.Branches.Num(); ++BranchIndex)
+	for (int32 BranchIndex = 0; BranchIndex < Branches.Num(); ++BranchIndex)
 	{
-		const auto& Stages = Asset.Branches[BranchIndex].Stages;
+		const auto& Stages = Branches[BranchIndex].Stages;
 		if (Stages.IsEmpty() || PhaseOf(Stages[0].Kind) != EProgramPhase::Generate)
 		{
 			Add(BranchIndex, 0, NAME_None, TEXT("Branch needs a generator as its first stage."));
@@ -513,9 +554,9 @@ TArray<FProgramIssue> ValidateProgram(const UNexusSpatialQueryProgram& Asset)
 	}))
 	{
 		int32 Branch = INDEX_NONE;
-		for (int32 Index = 0; Index < Asset.Branches.Num(); ++Index)
+		for (int32 Index = 0; Index < Branches.Num(); ++Index)
 		{
-			if (FindStage(Asset.Branches[Index], Diagnostic.StageId) != INDEX_NONE)
+			if (FindStage(Branches[Index], Diagnostic.StageId) != INDEX_NONE)
 			{
 				Branch = Index;
 				break;
@@ -525,7 +566,7 @@ TArray<FProgramIssue> ValidateProgram(const UNexusSpatialQueryProgram& Asset)
 			: Diagnostic.Status == ESpatialStatus::AllocationFailure ? TEXT("Could not allocate the cooked program.")
 			: Diagnostic.Status == ESpatialStatus::UnsupportedVersion ? TEXT("The program version is unsupported.")
 			: TEXT("The query compiler rejected this definition. Check the stage order, references and settings.");
-		Issues.Add({Branch, Diagnostic.StageId, NAME_None, T(Reason)});
+		Issues.Add({Branch, Diagnostic.StageId, NAME_None, T(Reason), NodeForStage(Diagnostic.StageId)});
 	}
 	return Issues;
 }

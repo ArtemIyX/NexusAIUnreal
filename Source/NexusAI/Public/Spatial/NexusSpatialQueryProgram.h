@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
+#include "Math/IntPoint.h"
+#include "Misc/Guid.h"
 #include "Spatial/SpatialProgram.h"
 #include "NexusSpatialQueryProgram.generated.h"
 
@@ -159,6 +161,90 @@ struct FNexusSpatialProgramBranch
 };
 
 UENUM()
+enum class ENexusSpatialGraphNodeKind : uint8
+{
+	Root, Branch, Result, Context, Stage, Comment
+};
+
+UENUM()
+enum class ENexusSpatialGraphPin : uint8
+{
+	FallbackIn, FallbackOut, FlowIn, FlowOut, ContextOut, ContextIn,
+	MetricOut, MetricIn, ScalarIn, PredicateOut, PredicateIn
+};
+
+USTRUCT()
+struct FNexusSpatialGraphNode
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid Id;
+
+	UPROPERTY()
+	ENexusSpatialGraphNodeKind Kind = ENexusSpatialGraphNodeKind::Stage;
+
+	UPROPERTY()
+	FName Label;
+
+	UPROPERTY()
+	int64 InputId = 0;
+
+	UPROPERTY()
+	FNexusSpatialProgramStage Stage;
+
+	// Composite nodes lower to a begin and an end stage. Preserve both stable IDs.
+	UPROPERTY()
+	int64 GroupEndId = 0;
+
+	UPROPERTY()
+	FIntPoint Position = FIntPoint::ZeroValue;
+
+	UPROPERTY()
+	FIntPoint Size = FIntPoint(300, 160);
+};
+
+USTRUCT()
+struct FNexusSpatialGraphLink
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid From;
+
+	UPROPERTY()
+	ENexusSpatialGraphPin FromPin = ENexusSpatialGraphPin::FlowOut;
+
+	UPROPERTY()
+	FGuid To;
+
+	UPROPERTY()
+	ENexusSpatialGraphPin ToPin = ENexusSpatialGraphPin::FlowIn;
+
+	// Predicate inputs are ordered, because filter groups short-circuit.
+	UPROPERTY()
+	int32 Order = 0;
+};
+
+USTRUCT()
+struct FNexusSpatialQueryGraph
+{
+	GENERATED_BODY()
+
+	static constexpr int32 CurrentVersion = 1;
+
+	// Zero identifies the original ordered-array authoring format.
+	UPROPERTY()
+	int32 Version = 0;
+
+	UPROPERTY()
+	TArray<FNexusSpatialGraphNode> Nodes;
+
+	UPROPERTY()
+	TArray<FNexusSpatialGraphLink> Links;
+};
+
+UENUM()
 enum class ENexusSpatialProgramExpectedStatus : uint8
 {
 	Ready,
@@ -256,6 +342,8 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
 	[[nodiscard]] Nexus::Spatial::FSpatialProgramDiagnostic CookAuthoring(Nexus::Spatial::FSpatialProgramLease& Out) const;
 	[[nodiscard]] Nexus::Spatial::FSpatialProgramDiagnostic RecookAuthoring();
+	// Convert legacy stage arrays to a persistent graph on demand.
+	[[nodiscard]] bool EnsureAuthoringGraph(FText& OutError);
 
 	UFUNCTION(CallInEditor, Category = "Authoring")
 	void ValidateQueryProgram();
@@ -280,6 +368,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Authoring", meta = (TitleProperty = "Label", ToolTip = "Ordered alternatives. The next branch only runs if the current branch completes without matches."))
 	TArray<FNexusSpatialProgramBranch> Branches;
+
+	UPROPERTY()
+	FNexusSpatialQueryGraph AuthoringGraph;
 
 	UPROPERTY(EditAnywhere, Category = "Budgets", meta = (ClampMin = "1", ClampMax = "128"))
 	int32 CandidateLimit = 128;

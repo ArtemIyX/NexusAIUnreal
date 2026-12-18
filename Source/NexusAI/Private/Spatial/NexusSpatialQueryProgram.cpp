@@ -1,4 +1,5 @@
 #include "Spatial/NexusSpatialQueryProgram.h"
+#include "Spatial/NexusSpatialQueryGraphCompiler.h"
 #include "Serialization/Archive.h"
 #include "Spatial/SpatialProgramJob.h"
 #include "UObject/LinkerLoad.h"
@@ -389,6 +390,23 @@ void UNexusSpatialQueryProgram::PostEditChangeProperty(FPropertyChangedEvent& Ev
 			OccupiedInputIds.Add(Input.Id);
 		}
 	}
+	for (const FNexusSpatialGraphNode& Node : AuthoringGraph.Nodes)
+	{
+		if (Node.Kind == ENexusSpatialGraphNodeKind::Context && Node.InputId > 0)
+		{
+			OccupiedInputIds.Add(Node.InputId);
+		}
+	}
+	for (const FNexusSpatialProgramTestCase& Test : TestCases)
+	{
+		for (const FNexusSpatialProgramTestInput& Binding : Test.Inputs)
+		{
+			if (Binding.InputId > 0)
+			{
+				OccupiedInputIds.Add(Binding.InputId);
+			}
+		}
+	}
 	int64 NextInputId = 1;
 	for (FNexusSpatialProgramInput& Input : Inputs)
 	{
@@ -432,6 +450,36 @@ void UNexusSpatialQueryProgram::PostEditChangeProperty(FPropertyChangedEvent& Ev
 	Super::PostEditChangeProperty(Event);
 }
 
+bool UNexusSpatialQueryProgram::EnsureAuthoringGraph(FText& OutError)
+{
+	if (AuthoringGraph.Version == FNexusSpatialQueryGraph::CurrentVersion)
+	{
+		OutError = FText::GetEmpty();
+		return true;
+	}
+	if (AuthoringGraph.Version != 0)
+	{
+		OutError = NSLOCTEXT("NexusSpatial", "GraphVersionUnsupported", "The authoring graph version is unsupported.");
+		return false;
+	}
+	FNexusSpatialQueryGraph Candidate;
+	if (!BuildLegacySpatialGraph(*this, Candidate, OutError))
+	{
+		return false;
+	}
+	if (Candidate.Version != FNexusSpatialQueryGraph::CurrentVersion)
+	{
+		OutError = NSLOCTEXT("NexusSpatial", "GraphMigrationInvalid", "The converted graph has an invalid version.");
+		return false;
+	}
+	Modify(false);
+	AuthoringGraph = MoveTemp(Candidate);
+	Branches.Reset();
+	ValidationResult = TEXT("Graph created. Validate Query Program to check the definition.");
+	MarkPackageDirty();
+	return true;
+}
+
 FSpatialProgramDiagnostic UNexusSpatialQueryProgram::CookAuthoring(FSpatialProgramLease& Out) const
 {
 	using FLimits = FSpatialProgramLimits;
@@ -441,7 +489,27 @@ FSpatialProgramDiagnostic UNexusSpatialQueryProgram::CookAuthoring(FSpatialProgr
 	{
 		return {ESpatialStatus::InvalidInput};
 	}
-	if (Inputs.Num() > static_cast<int32>(FLimits::MaxInputs) || Branches.Num() > static_cast<int32>(FLimits::MaxBranches))
+	if (Inputs.Num() > static_cast<int32>(FLimits::MaxInputs))
+	{
+		return {ESpatialStatus::Capacity};
+	}
+	TArray<FNexusSpatialProgramBranch> LoweredBranches;
+	TConstArrayView<FNexusSpatialProgramBranch> AuthoringBranches(Branches);
+	if (AuthoringGraph.Version != 0)
+	{
+		if (AuthoringGraph.Version != FNexusSpatialQueryGraph::CurrentVersion)
+		{
+			return {ESpatialStatus::UnsupportedVersion};
+		}
+		TArray<FSpatialGraphIssue> Issues;
+		if (!CompileSpatialGraphAuthoring(*this, LoweredBranches, Issues))
+		{
+			const int64 FailedStage = Issues.IsEmpty() ? 0 : Issues[0].StageId;
+			return {ESpatialStatus::InvalidInput, InPositiveRange(FailedStage, MAX_uint32) ? static_cast<uint32>(FailedStage) : 0U};
+		}
+		AuthoringBranches = TConstArrayView<FNexusSpatialProgramBranch>(LoweredBranches);
+	}
+	if (AuthoringBranches.Num() > static_cast<int32>(FLimits::MaxBranches))
 	{
 		return {ESpatialStatus::Capacity};
 	}
@@ -458,7 +526,7 @@ FSpatialProgramDiagnostic UNexusSpatialQueryProgram::CookAuthoring(FSpatialProgr
 		}
 		Slots[InputCount++] = {static_cast<uint32>(Input.Id), static_cast<ESpatialProgramInputKind>(Input.Kind)};
 	}
-	for (const FNexusSpatialProgramBranch& Branch : Branches)
+	for (const FNexusSpatialProgramBranch& Branch : AuthoringBranches)
 	{
 		const auto Count = static_cast<std::size_t>(Branch.Stages.Num());
 		if (Count > FLimits::MaxStages - StageCount)
@@ -493,6 +561,16 @@ void UNexusSpatialQueryProgram::ValidateQueryProgram()
 {
 	FSpatialProgramLease Candidate;
 	const FSpatialProgramDiagnostic Diagnostic = CookAuthoring(Candidate);
+	if (Diagnostic.Status != ESpatialStatus::Ready && AuthoringGraph.Version == FNexusSpatialQueryGraph::CurrentVersion)
+	{
+		TArray<FNexusSpatialProgramBranch> Lowered;
+		TArray<FSpatialGraphIssue> Issues;
+		if (!CompileSpatialGraphAuthoring(*this, Lowered, Issues) && !Issues.IsEmpty())
+		{
+			ValidationResult = Issues[0].Message.ToString();
+			return;
+		}
+	}
 	ValidationResult = Diagnostic.Status == ESpatialStatus::Ready
 		? FString::Printf(TEXT("Valid. Cooked program: %llu bytes."), static_cast<unsigned long long>(Candidate->GetBytes().size()))
 		: FString::Printf(TEXT("%s (stage ID %u)."), ProgramStatusText(Diagnostic.Status), Diagnostic.StageId);
